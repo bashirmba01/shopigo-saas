@@ -323,14 +323,15 @@ export default function AIAssistantWidget() {
 
     // 4. Roman Urdu
     const romanUrduWords = [
-      'kardo', 'kar do', 'kr do', 'kro', 'karo', 'karna', 'kese', 'kaise', 'batao', 'kitna', 'kitni',
-      'kitnay', 'hai', 'hain', 'mein', 'ko', 'ka', 'ki', 'ke', 'aur', 'kuch', 'hoga', 'hogi',
+      'kardo', 'kar do', 'kr do', 'kro', 'kr', 'karo', 'karna', 'kese', 'kesy', 'kaise', 'batao', 'bata', 'kitna', 'kitni',
+      'kitnay', 'hai', 'hain', 'ho', 'horha', 'raha', 'rahi', 'mein', 'main', 'mai', 'ko', 'ka', 'ki', 'ke', 'aur', 'kuch', 'hoga', 'hogi',
       'chahiye', 'khatam', 'dalo', 'daal', 'bhai', 'shamil', 'rupay', 'rupe', 'qeemat', 'keemat',
-      'maal', 'tadad', 'tedad', 'aaj', 'kal', 'konsa', 'konsi', 'kahan', 'kab', 'kyun', 'wala', 'wali',
-      'wale', 'bhejo', 'dikhao', 'khol', 'kholo', 'udhar', 'kharcha', 'kharch', 'munafa'
+      'maal', 'tadad', 'tedad', 'aj', 'aaj', 'kal', 'konsa', 'konsi', 'kahan', 'kab', 'kyun', 'wala', 'wali',
+      'wale', 'bhejo', 'dikhao', 'khol', 'kholo', 'udhar', 'kharcha', 'kharch', 'munafa',
+      'khud', 'skty', 'sakte', 'ap', 'aap', 'koi', 'ye', 'yeh', 'wo', 'abi', 'abhi', 'tak', 'nai', 'nahi', 'han', 'haan', 'ji', 'deshbord', 'tarikh', 'waqt'
     ];
     const hits = words.filter((w) => romanUrduWords.includes(w)).length;
-    if (hits >= 1 || /kardo|kese|kaise|batao|kitna|kitnay|hoga|khatam|daal/i.test(lower)) {
+    if (hits >= 1 || /kardo|kese|kesy|kaise|batao|kitna|kitnay|hoga|khatam|daal|khud|skty|horha|kholo|abhi|nahi/i.test(lower)) {
       return 'roman_urdu';
     }
 
@@ -1139,6 +1140,29 @@ export default function AIAssistantWidget() {
         return;
       }
 
+      // 1B. Instant Live Clock / Date query
+      if (/(?:what\s+time|current\s+time|time\s+kya|kya\s+time|kitna\s+baja|kitne\s+baje|aaj\s+kya\s+date|today'?s?\s+date|tarikh|تاریخ|وقت|کتنے بجے)/i.test(lower)) {
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+        const dateStr = now.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        const clockText = qLang === 'roman_urdu' || qLang === 'roman_pashto'
+          ? `🕒 Abhi waqt **${timeStr}** hai aur aaj **${dateStr}** hai.`
+          : qLang === 'ur_script' || qLang === 'pashto'
+            ? `🕒 اس وقت **${timeStr}** بجے ہیں اور آج **${dateStr}** ہے۔`
+            : `🕒 Current time is **${timeStr}** on **${dateStr}**.`;
+        const aiMsg = {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: clockText,
+          speechText: qLang === 'roman_urdu' ? `Abhi ${timeStr} ho rahe hain.` : `Current time is ${timeStr}.`,
+          time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setMessages((prev) => [...prev, aiMsg]);
+        if (ttsEnabled) speakText(aiMsg.speechText || aiMsg.text);
+        setLoading(false);
+        return;
+      }
+
       // 2. Check for Autonomous Expense Creation
       const isExpense = (
         lower.includes('expense') || lower.includes('kharcha') || lower.includes('خرچہ') ||
@@ -1534,13 +1558,16 @@ export default function AIAssistantWidget() {
         });
         if (cloudRes && cloudRes.reply && (cloudRes.mode === 'cloud_llm' || cloudRes.mode === 'news_direct' || !res)) {
           if (cloudRes.mood) setAiMood(cloudRes.mood);
+          if (cloudRes.action?.type === 'navigate' && cloudRes.action?.route) {
+            navigate(cloudRes.action.route);
+          }
           res = {
             answer: cloudRes.reply,
             speechText: cloudRes.speechText,
             emotionHint: cloudRes.emotionHint,
             mode: cloudRes.mode,
             metrics: res?.metrics || [],
-            actions: res?.actions || [],
+            actions: cloudRes.action?.route ? [{ label: `Open ${cloudRes.action.route}`, labelUr: 'اسکرین کھولیں', to: cloudRes.action.route }] : (res?.actions || []),
           };
         }
       }

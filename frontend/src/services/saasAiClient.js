@@ -94,6 +94,13 @@ export async function askSaasCloudCopilot({
 }) {
   const tenant = resolvePortalTenant(product);
   const url = `${getSaasAiApiBase()}/api/ai/copilot`;
+  const now = new Date();
+  const enrichedContext = {
+    ...(liveContext || {}),
+    clientTime: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }),
+    clientDate: now.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' }),
+    clientTimezone: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'PKT'; } })(),
+  };
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -103,7 +110,7 @@ export async function askSaasCloudCopilot({
         tenant,
         prompt,
         history: (history || []).slice(-6),
-        liveContext,
+        liveContext: enrichedContext,
         userRole,
         agentPersona: agentPersona || getSavedAgentPersona(product),
         languageMode: languageMode || getSavedLanguageMode(product),
@@ -167,7 +174,8 @@ function base64ToBlobUrl(b64, mime = 'audio/wav') {
 
 export function formatTextForSpeech(text = '') {
   let clean = String(text || '')
-    .replace(/<\/?speech>/gi, ' ')
+    .replace(/<action>[\s\S]*?(?:<\/action>|$)/gi, ' ')
+    .replace(/<\/?(?:speech|action)>/gi, ' ')
     .replace(/\[[^\]]{1,60}\]\s*/g, ' ')
     .replace(/<[a-z\- ]{2,20}>\s*/gi, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
@@ -200,6 +208,7 @@ export function formatTextForSpeech(text = '') {
     .replace(/([.,!?])\s*(?:[.,!?\-–—]+\s*)+/g, '$1 ')
     .replace(/\s+([.,!?])/g, '$1')
     .replace(/^\s*[.,!?;:\-–—]+\s*/g, '')
+    .replace(/[,;:\s]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 
