@@ -1,0 +1,152 @@
+// Sales: atomic sale creation via saleService (stock decrement + FEFO batch
+// allocation + sale + items in ONE transaction), paginated history, sale
+// detail, and voiding (permission-guarded, restores stock).
+import { query, getClient, nowIso, flags01 } from '../db.js';
+import { newRouter } from '../http.js';
+import { requireAuth, requireTenant } from '../auth.js';
+import { requirePermission, hasPermission } from '../permissions.js';
+import { createSale, todayKey } from '../saleService.js';
+import { logAudit } from '../audit.js';
+
+const router = newRouter();
+router.use(requireAuth, requireTenant);
+
+// POST /api/sales
+router.post('/', async (req, res) => {
+  const b = req.body || {};
+  const discount = Number(b.discount) || 0;
+  const items = Array.isArray(b.items) ? b.items : [];
+  const lineDiscountGiven = items.some((it) => Number(it.line_discount) > 0);
+
+  // Discounts need the 'discount' permission (checked manually in the handler).
+  // Per-line discounts count too, otherwise the check is trivially bypassable.
+  if ((discount > 0 || lineDiscountGiven) && !(await hasPermission(req.user.role, 'discount', req.user.tenantId))) {
+    return res.status(403).json({ error: 'Insufficient permissions' });
+  }
+
+  try {
+    const sale = await createSale({
+      tenantId: req.user.tenantId,
+      branchId: req.user.branchId,
+      items: items.map((it) => ({
+        product_id: it.product_id,
+        variant_id: it.variant_id,
+        qty: it.qty,
+        rate: it.rate,
+        line_discount: it.line_discount,
+      })),
+      discount,
+      promo_code: b.promo_code,
+      promo_code_id: b.promo_code_id,
+      tax: b.tax,
+      payment_method: b.payment_method,
+      tendered: b.tendered,
+      paid_amount: b.paid_amount,
+      due_amount: b.due_amount,
+      due_date: b.due_date,
+      customer_name: b.customer_name,
+      customer_id: b.customer_id,
+      table_id: b.table_id,
+      room_id: b.room_id,
+      cashier_id: req.user.id,
+    });
+    res.status(201).json(sale);
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
+    throw err;
+  }
+});
+
+// POST /api/sales/:id/void {reason} — void a sale, restore stock, audit.
+router.post('/:id/void', requirePermission('void'), async (req, res) => {
+  const id = Number(req.params.id);
+  const tid = req.user.tenantId;
+  const sr = await query('SELECT id, voided, invoice_no, total, customer_id FROM sales WHERE tenant_id = $1 AND id = $2', [tid, id]);
+  const sale = sr.rows[0];
+  if (!sale) return res.status(404).json({ error: 'Sale not found' });
+  if (sale.voided) return res.status(400).json({ error: 'Sale is already voided' });
+
+  const reason = (req.body && req.body.reason) || '';
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    await client.query('UPDATE sales SET voided = true WHERE tenant_id = $1 AND id = $2', [tid, id]);
+    // Restore stock at product/variant level (batch rows are not restored —
+    // consumed batches stay consumed; restoration is best-effort at product level).
+    const ir = await client.query('SELECT product_id, variant_id, qty FROM sale_items WHERE tenant_id = $1 AND sale_id = $2', [tid, id]);
+    for (const it of ir.rows) {
+      if (it.variant_id) {
+        await client.query('UPDATE product_variants SET stock_qty = stock_qty + $1 WHERE tenant_id = $2 AND id = $3', [it.qty, tid, it.variant_id]);
+      } else {
+        await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE tenant_id = $2 AND id = $3', [it.qty, tid, it.product_id]);
+      }
+    }
+    // Reverse the khata entry for customer sales.
+    if (sale.customer_id) {
+      await client.query('UPDATE customers SET balance = balance - $1 WHERE tenant_id = $2 AND id = $3', [sale.total, tid, sale.customer_id]);
+      await client.query(
+        `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, created_at)
+         VALUES ($1, $2, $3, $4, 0, $5, $6, $7)`,
+        [tid, sale.customer_id, todayKey(), `VOID-${sale.invoice_no}`, sale.total, 'Sale voided', nowIso()]
+      );
+    }
+    try {
+      await logAudit(req.user.id, 'sale.void', 'sales', id, { invoice_no: sale.invoice_no, total: sale.total, reason }, tid);
+    } catch { /* best-effort */ }
+    await client.query('COMMIT');
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  res.json({ ok: true, id });
+});
+
+// GET /api/sales?page=1&limit=20 — newest first
+router.get('/', async (req, res) => {
+  const tid = req.user.tenantId;
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+  const offset = (page - 1) * limit;
+  const tr = await query('SELECT COUNT(*) AS c FROM sales WHERE tenant_id = $1', [tid]);
+  const total = Number(tr.rows[0].c);
+  const dr = await query(
+    `SELECT s.*, u.username AS cashier_name,
+       (SELECT COUNT(*) FROM sale_items si WHERE si.tenant_id = $1 AND si.sale_id = s.id) AS item_count
+     FROM sales s LEFT JOIN users u ON u.id = s.cashier_id AND u.tenant_id = $1
+     WHERE s.tenant_id = $1
+     ORDER BY s.id DESC LIMIT $2 OFFSET $3`,
+    [tid, limit, offset]
+  );
+  res.json({ data: dr.rows.map(flags01), total, page, limit });
+});
+
+// GET /api/sales/:id — sale with items (each with product_name)
+router.get('/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const tid = req.user.tenantId;
+  const sr = await query(
+    `SELECT s.*, u.username AS cashier_name, pc.code AS promo_code, c.phone AS customer_phone
+     FROM sales s LEFT JOIN users u ON u.id = s.cashier_id AND u.tenant_id = $1
+     LEFT JOIN promo_codes pc ON pc.id = s.promo_code_id AND pc.tenant_id = $1
+     LEFT JOIN customers c ON c.id = s.customer_id AND c.tenant_id = $1
+     WHERE s.tenant_id = $1 AND s.id = $2`,
+    [tid, id]
+  );
+  const sale = sr.rows[0];
+  if (!sale) return res.status(404).json({ error: 'Sale not found' });
+  const ir = await query(
+    `SELECT si.*, p.name AS product_name, v.variant_name
+     FROM sale_items si
+     JOIN products p ON p.id = si.product_id AND p.tenant_id = $1
+     LEFT JOIN product_variants v ON v.id = si.variant_id AND v.tenant_id = $1
+     WHERE si.tenant_id = $1 AND si.sale_id = $2`,
+    [tid, id]
+  );
+  sale.items = ir.rows;
+  res.json(flags01(sale));
+});
+
+export default router;

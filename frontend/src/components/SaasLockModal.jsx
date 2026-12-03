@@ -1,0 +1,149 @@
+import { useState } from 'react';
+import { getShopigoTenantDomain, shopigoSaasService } from '../services/saasSubscriptionService';
+
+export default function SaasLockModal({ cache, onUnlocked }) {
+  const domain = getShopigoTenantDomain();
+  const [keyInput, setKeyInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [copied, setCopied] = useState(false);
+
+  const isRevoked = Boolean(cache?.isRevoked || cache?.status === 'revoked');
+  const canStartTrial = !isRevoked && (!cache || cache.status === 'unactivated');
+
+  const handleCopyDomain = () => {
+    navigator.clipboard?.writeText(domain).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleCheck = async () => {
+    setLoading(true);
+    setMsg(null);
+    const res = await shopigoSaasService.syncSaasDomainStatus();
+    setLoading(false);
+    if (!shopigoSaasService.isPortalLocked()) {
+      onUnlocked();
+    } else if (!res.online) {
+      setMsg({ ok: false, text: 'Cloud server unreachable. Check internet.' });
+    } else {
+      setMsg({ ok: false, text: 'Portal still waiting for activation from MBA SoftHub Admin.' });
+    }
+  };
+
+  const handleTrial = async () => {
+    setLoading(true);
+    setMsg(null);
+    const res = await shopigoSaasService.startTrial(cache?.clientName);
+    setLoading(false);
+    if (res.success) {
+      onUnlocked();
+    } else {
+      setMsg({ ok: false, text: res.message });
+    }
+  };
+
+  const handleActivate = async (e) => {
+    e.preventDefault();
+    if (!keyInput.trim()) return;
+    setLoading(true);
+    setMsg(null);
+    const res = await shopigoSaasService.activateKey(keyInput.trim(), cache?.clientName);
+    setLoading(false);
+    if (res.success) {
+      onUnlocked();
+    } else {
+      setMsg({ ok: false, text: res.message });
+    }
+  };
+
+  return (
+    <div className="preserve-dark fixed inset-0 z-[120] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 text-slate-100">
+      <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-emerald-500/35 p-6 shadow-2xl space-y-4">
+        <div>
+          <span className="inline-block text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 mb-1.5">
+            {isRevoked ? 'PORTAL REVOKED' : 'SUBSCRIPTION REQUIRED'}
+          </span>
+          <h2 className="text-lg font-black text-white truncate">{cache?.clientName || 'Shopigo Cloud POS'}</h2>
+          <p className="text-xs text-slate-400 truncate">{domain} • MBA SoftHub SaaS</p>
+        </div>
+
+        <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[11px] text-slate-400">Portal Domain</div>
+            <div className="text-xs font-mono font-bold text-emerald-300 truncate">{domain}</div>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyDomain}
+            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 cursor-pointer shrink-0"
+          >
+            {copied ? 'Copied!' : 'Copy'}
+          </button>
+        </div>
+
+        {canStartTrial && (
+          <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-500/30 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-black text-emerald-300">7-Day Free Web Trial</div>
+              <div className="text-[11px] text-slate-300">Full POS, Inventory &amp; Khata free for 7 days.</div>
+            </div>
+            <button
+              type="button"
+              onClick={handleTrial}
+              disabled={loading}
+              className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer shrink-0"
+            >
+              Start Trial
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleActivate} className="space-y-2">
+          <label className="block text-xs font-bold text-slate-300">Enter Cloud SaaS Key</label>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              placeholder="MBA-SAAS-SHP-..."
+              className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none focus:border-emerald-500"
+            />
+            <button
+              type="submit"
+              disabled={loading || !keyInput.trim()}
+              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-black text-xs cursor-pointer shrink-0"
+            >
+              Activate
+            </button>
+          </div>
+        </form>
+
+        {msg && (
+          <div className={`p-2.5 rounded-xl border text-xs font-semibold ${msg.ok ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' : 'bg-rose-950/50 border-rose-500/40 text-rose-300'}`}>
+            {msg.text}
+          </div>
+        )}
+
+        <div className="flex gap-2 pt-1">
+          <a
+            href={`https://wa.me/923037700067?text=${encodeURIComponent(`Assalam-o-Alaikum, please activate Shopigo SaaS Portal: ${domain}`)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs text-center"
+          >
+            WhatsApp Activation
+          </a>
+          <button
+            type="button"
+            onClick={handleCheck}
+            disabled={loading}
+            className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 cursor-pointer"
+          >
+            {loading ? 'Checking...' : 'Check Status'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

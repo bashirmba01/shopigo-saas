@@ -1,0 +1,995 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { api, productsApi, uploadsApi, importApi, assetUrl, fmtRs } from '../api';
+import { useLang } from '../lang';
+import { useToast } from '../toast';
+import {
+  Button, Input, Field, Select, Modal, ConfirmModal, Skeleton,
+  EmptyState, Badge, StockDot, stockStatus, ProductImage, ImageUpload, cx,
+} from '../components/ui';
+import { ImportModal } from '../components/ImportModal';
+import { IconPlus, IconSearch, IconBox, IconTrash, IconImage } from '../components/icons';
+import { getProductPack } from './POS';
+
+const EMPTY_FORM = {
+  name: '', name_ur: '', sku: '', barcode: '', category: '',
+  unit: 'pcs', purchase_rate: '', sale_rate: '', mrp: '',
+  stock_qty: '', min_stock: '5', image_url: '',
+  generic_name: '', batch_no: '', expiry_date: '', rack_location: '',
+  pack: 'all',
+  commodity_type: 'flour', default_bag_kg: '20',
+  brand: '', shade: '', volume: '',
+};
+
+function VariantsEditor({ variants, setVariants, t, pack, lang }) {
+  const update = (i, patch) =>
+    setVariants((vs) => vs.map((v, j) => (j === i ? { ...v, ...patch } : v)));
+
+  const addPreset = (names) => {
+    const newItems = names.map((n) => ({ variant_name: n, price: '', stock_qty: '0' }));
+    setVariants((vs) => [...vs, ...newItems]);
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">{t('prod.variants')}</span>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {['garments', 'school', 'retail', 'campus', 'all'].includes(pack) && (
+            <>
+              <button
+                type="button"
+                onClick={() => addPreset(['S', 'M', 'L', 'XL', 'XXL'])}
+                className="text-[11px] px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold hover:bg-blue-100"
+              >
+                + Sizes (S-XXL)
+              </button>
+              <button
+                type="button"
+                onClick={() => addPreset(['30', '32', '34', '36', '38'])}
+                className="text-[11px] px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold hover:bg-indigo-100"
+              >
+                + Sizes (30-38)
+              </button>
+              <button
+                type="button"
+                onClick={() => addPreset(['Black', 'White', 'Navy Blue', 'Maroon', 'Grey'])}
+                className="text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold hover:bg-slate-200"
+              >
+                + Colors
+              </button>
+            </>
+          )}
+          {['cosmetics', 'all'].includes(pack) && (
+            <button
+              type="button"
+              onClick={() => addPreset(['01 Porcelain', '02 Warm Ivory', '03 Sand Beige', '04 Golden Caramel'])}
+              className="text-[11px] px-2 py-0.5 rounded bg-pink-50 dark:bg-pink-950/50 text-pink-700 dark:text-pink-300 font-bold hover:bg-pink-100"
+            >
+              + Beauty Shades
+            </button>
+          )}
+          {['grocery', 'chakki', 'all'].includes(pack) && (
+            <>
+              <button
+                type="button"
+                onClick={() => addPreset(['Daal Chana (دال چنا)', 'Daal Moong (دال مونگ)', 'Daal Masoor (دال مسور)', 'Daal Maash (دال ماش)', 'Daal Arhar (دال ارہر)', 'Kala Chana (کالا چنا)', 'White Chana (سفید چنا)'])}
+                className="text-[11px] px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-bold hover:bg-amber-100"
+              >
+                + Daal Types (دالیں)
+              </button>
+              <button
+                type="button"
+                onClick={() => addPreset(['1 kg (ایک کلو)', '500g (آدھا کلو)', '250g (پاؤ)', '125g (آدھا پاؤ)', '5 kg Bag (5 کلو)', '10 kg Bag (10 کلو)'])}
+                className="text-[11px] px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold hover:bg-emerald-100"
+              >
+                + Packaging / Weights
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setVariants((vs) => [...vs, { variant_name: '', price: '', stock_qty: '' }])}
+            className="text-xs font-bold text-accent hover:underline"
+          >
+            + {t('prod.addVariant')}
+          </button>
+        </div>
+      </div>
+      {variants.map((v, i) => (
+        <div key={i} className="grid grid-cols-[1fr_90px_80px_36px] gap-2 items-center">
+          <Input
+            value={v.variant_name}
+            onChange={(e) => update(i, { variant_name: e.target.value })}
+            placeholder={t('prod.variantName')}
+          />
+          <Input
+            type="number" min="0" value={v.price}
+            onChange={(e) => update(i, { price: e.target.value })}
+            placeholder={t('prod.price')} className="font-mono"
+          />
+          <Input
+            type="number" min="0" value={v.stock_qty}
+            onChange={(e) => update(i, { stock_qty: e.target.value })}
+            placeholder={t('prod.stock')} className="font-mono"
+          />
+          <button
+            type="button"
+            onClick={() => setVariants((vs) => vs.filter((_, j) => j !== i))}
+            aria-label="Remove variant"
+            className="w-9 h-9 grid place-items-center rounded-[8px] text-muted hover:text-danger hover:bg-red-50 dark:hover:bg-red-500/10"
+          >
+            <IconTrash className="w-4 h-4" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function Products() {
+  const { t, lang } = useLang();
+  const toast = useToast();
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [category, setCategory] = useState('');
+  const [stockFilter, setStockFilter] = useState('all');
+  const [pack, setPack] = useState(() => localStorage.getItem('shopigo_active_pack') || 'retail');
+  const [storeScope, setStoreScope] = useState('current');
+
+  // Category Manager State
+  const [catList, setCatList] = useState([]);
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [catEditing, setCatEditing] = useState(null);
+  const [catName, setCatName] = useState('');
+  const [catNameUr, setCatNameUr] = useState('');
+  const [catIcon, setCatIcon] = useState('📦');
+  const [catPack, setCatPack] = useState('all');
+  const [catSort, setCatSort] = useState('0');
+  const [catSaving, setCatSaving] = useState(false);
+  const [catToDelete, setCatToDelete] = useState(null);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [variants, setVariants] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [toDelete, setToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+
+  const fontCls = lang === 'ur' ? 'font-urdu' : '';
+
+  const loadCategories = async () => {
+    try {
+      const res = await api('/api/categories');
+      if (Array.isArray(res)) setCatList(res);
+    } catch {}
+  };
+
+  useEffect(() => {
+    let alive = true;
+    api('/api/settings')
+      .then((s) => {
+        if (alive && s?.business_pack) {
+          const stored = localStorage.getItem('shopigo_active_pack');
+          if (!stored) setPack(s.business_pack);
+        }
+      })
+      .catch(() => {});
+    loadCategories();
+
+    const handlePackChange = (e) => {
+      const np = e?.detail || localStorage.getItem('shopigo_active_pack');
+      if (np) setPack(np);
+    };
+    window.addEventListener('shopigo_pack_changed', handlePackChange);
+    return () => {
+      alive = false;
+      window.removeEventListener('shopigo_pack_changed', handlePackChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebounced(search.trim()), 300);
+    return () => window.clearTimeout(id);
+  }, [search]);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const res = await productsApi.list({ q: debounced, category });
+      setProducts(Array.isArray(res) ? res : res?.data || []);
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { load(); }, [debounced, category]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const handleProductsUpdated = () => {
+      load();
+    };
+    window.addEventListener('shopigo_products_updated', handleProductsUpdated);
+    return () => window.removeEventListener('shopigo_products_updated', handleProductsUpdated);
+  }, [debounced, category]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const categories = useMemo(() => {
+    const set = new Set();
+    catList.forEach((c) => c.name && set.add(c.name));
+    products.forEach((p) => p.category && set.add(p.category));
+    return [...set].sort();
+  }, [catList, products]);
+
+  const visible = useMemo(() => {
+    return products.filter((p) => {
+      if (p.is_active === false) return false;
+      const rp = getProductPack(p);
+      if (rp === 'hotel') return false;
+      if (storeScope === 'current' && pack && pack !== 'all' && rp !== pack) return false;
+      if (stockFilter === 'low') return stockStatus(p) === 'low';
+      if (stockFilter === 'out') return stockStatus(p) === 'out';
+      return true;
+    });
+  }, [products, storeScope, pack, stockFilter]);
+
+  const openAdd = () => {
+    setEditing(null);
+    setForm({
+      ...EMPTY_FORM,
+      pack: pack || 'all',
+    });
+    setVariants([]);
+    setFormOpen(true);
+  };
+
+  const openEdit = (p) => {
+    setEditing(p);
+    const attrs = p.attributes && typeof p.attributes === 'object' ? p.attributes : {};
+    setForm({
+      name: p.name || '', name_ur: p.name_ur || '', sku: p.sku || '',
+      barcode: p.barcode || '', category: p.category || '', unit: p.unit || 'pcs',
+      purchase_rate: p.purchase_rate ?? '', sale_rate: p.sale_rate ?? '',
+      mrp: p.mrp ?? '', stock_qty: p.stock_qty ?? '', min_stock: p.min_stock ?? '5',
+      image_url: p.image_url || '',
+      generic_name: p.generic_name || '',
+      batch_no: p.batch_no || '',
+      expiry_date: p.expiry_date || '',
+      rack_location: p.rack_location || '',
+      pack: p.pack || getProductPack(p) || pack || 'all',
+      commodity_type: attrs.commodity_type || p.commodity_type || 'flour',
+      default_bag_kg: attrs.default_bag_kg || p.default_bag_kg || '20',
+      brand: attrs.brand || '',
+      shade: attrs.shade || '',
+      volume: attrs.volume || '',
+    });
+    setVariants((p.variants || []).map((v) => ({
+      id: v.id, variant_name: v.variant_name || '', price: v.price ?? '', stock_qty: v.stock_qty ?? '',
+    })));
+    setFormOpen(true);
+  };
+
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  // --- Category Manager Handlers ---
+  const openCatModal = () => {
+    loadCategories();
+    resetCatForm();
+    setCatModalOpen(true);
+  };
+
+  const resetCatForm = () => {
+    setCatEditing(null);
+    setCatName('');
+    setCatNameUr('');
+    setCatIcon('📦');
+    setCatPack(pack || 'all');
+    setCatSort('0');
+  };
+
+  const editCategory = (c) => {
+    setCatEditing(c);
+    setCatName(c.name || '');
+    setCatNameUr(c.name_ur || '');
+    setCatIcon(c.icon || '📦');
+    setCatPack(c.pack || 'all');
+    setCatSort(String(c.sort_order || 0));
+  };
+
+  const saveCategory = async (e) => {
+    e.preventDefault();
+    if (!catName.trim()) return;
+    setCatSaving(true);
+    try {
+      if (catEditing) {
+        await api(`/api/categories/${catEditing.id}`, {
+          method: 'PUT',
+          body: {
+            name: catName.trim(),
+            name_ur: catNameUr.trim() || null,
+            icon: catIcon,
+            pack: catPack,
+            sort_order: Number(catSort) || 0,
+          },
+        });
+        toast.success(lang === 'ur' ? 'زمرہ تبدیل ہو گیا' : 'Category updated');
+      } else {
+        await api('/api/categories', {
+          method: 'POST',
+          body: {
+            name: catName.trim(),
+            name_ur: catNameUr.trim() || null,
+            icon: catIcon,
+            pack: catPack,
+            sort_order: Number(catSort) || 0,
+          },
+        });
+        toast.success(lang === 'ur' ? 'نیا زمرہ شامل ہو گیا' : 'Category added');
+      }
+      resetCatForm();
+      await loadCategories();
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Error saving category');
+    } finally {
+      setCatSaving(false);
+    }
+  };
+
+  const deleteCategory = async () => {
+    if (!catToDelete) return;
+    try {
+      await api(`/api/categories/${catToDelete.id}`, { method: 'DELETE' });
+      toast.success(lang === 'ur' ? 'زمرہ حذف کر دیا گیا' : 'Category deleted');
+      setCatToDelete(null);
+      await loadCategories();
+      await load();
+    } catch (err) {
+      toast.error(err.message || 'Error deleting category');
+    }
+  };
+
+  const save = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const payload = {
+        ...form,
+        pack: form.pack || pack || 'all',
+        attributes: {
+          brand: form.brand || '',
+          shade: form.shade || '',
+          volume: form.volume || '',
+          commodity_type: form.commodity_type || '',
+          default_bag_kg: form.default_bag_kg || '',
+        },
+        purchase_rate: Number(form.purchase_rate) || 0,
+        sale_rate: Number(form.sale_rate) || 0,
+        mrp: Number(form.mrp) || 0,
+        stock_qty: Number(form.stock_qty) || 0,
+        min_stock: Number(form.min_stock) || 0,
+        variants: variants
+          .filter((v) => v.variant_name.trim())
+          .map((v) => ({
+            ...(v.id ? { id: v.id } : {}),
+            variant_name: v.variant_name.trim(),
+            price: Number(v.price) || 0,
+            stock_qty: Number(v.stock_qty) || 0,
+          })),
+      };
+      if (editing) await productsApi.update(editing.id, payload);
+      else await productsApi.create(payload);
+      setFormOpen(false);
+      toast.success(t('prod.saved'));
+      load();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const doDelete = async () => {
+    if (!toDelete) return;
+    setDeleting(true);
+    try {
+      await productsApi.remove(toDelete.id);
+      setToDelete(null);
+      toast.success(t('prod.deleted'));
+      load();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const activeFormPack = form.pack || pack || 'retail';
+
+  return (
+    <div className="space-y-4 pb-16">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className={cx('text-2xl font-extrabold text-[#111418] dark:text-gray-100', fontCls)}>{t('prod.title')}</h1>
+        <div className="flex gap-2 flex-wrap">
+          <Button variant="secondary" onClick={openCatModal} className="flex items-center gap-1.5">
+            <span>📂</span>
+            <span className={fontCls}>{lang === 'ur' ? 'زمرہ جات (Categories)' : 'Manage Categories'}</span>
+          </Button>
+          <Button variant="secondary" onClick={() => setImportOpen(true)} className="flex items-center gap-1.5">
+            <span>📥</span>
+            <span>{lang === 'ur' ? 'امپورٹ ایکسل' : 'Import Excel'}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              try {
+                toast.success(lang === 'ur' ? 'ایکسل فائل ڈاؤنلوڈ ہو رہی ہے...' : 'Downloading Excel export...');
+                await importApi.export('products', { format: 'xlsx' });
+              } catch (err) {
+                toast.error(err.message || 'Export failed');
+              }
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <span>📤</span>
+            <span>{lang === 'ur' ? 'ایکسپورٹ ایکسل' : 'Export Excel'}</span>
+          </Button>
+          <Button onClick={openAdd}>
+            <IconPlus className="w-5 h-5" /> {t('prod.add')}
+          </Button>
+        </div>
+      </div>
+
+      {/* Business Suite Context & Scope Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20">
+        <div className="flex items-center gap-3">
+          <span className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xl shadow-sm">
+            {pack === 'chakki' ? '🌾' : pack === 'cosmetics' ? '💄' : pack === 'grocery' ? '🛒' : pack === 'garments' ? '👗' : pack === 'hardware' ? '🔧' : '🏬'}
+          </span>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-black text-[#111418] dark:text-gray-100">
+                {pack === 'chakki'
+                  ? (lang === 'ur' ? 'آٹا چکی و ملنگ اسٹور انوینٹری' : 'Atta Chakki & Flour Mills Inventory')
+                  : pack === 'cosmetics'
+                  ? (lang === 'ur' ? 'کاسمیٹکس و بیوٹی اسٹور انوینٹری' : 'Cosmetics & Beauty Store Inventory')
+                  : pack === 'grocery'
+                  ? (lang === 'ur' ? 'سپر کریانہ و گروسری انوینٹری' : 'Grocery & Mart Inventory')
+                  : pack === 'garments'
+                  ? (lang === 'ur' ? 'گارمنٹس و کلوتھنگ انوینٹری' : 'Garments & Apparel Inventory')
+                  : pack === 'hardware'
+                  ? (lang === 'ur' ? 'ہارڈویئر و سینیٹری انوینٹری' : 'Hardware & Sanitary Inventory')
+                  : (lang === 'ur' ? 'ریٹیل اسٹور انوینٹری' : 'Retail Store Inventory')}
+              </span>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                {visible.length} {lang === 'ur' ? 'آئٹمز' : 'items'}
+              </span>
+            </div>
+            <p className="text-xs text-muted">
+              {storeScope === 'current'
+                ? (lang === 'ur' ? 'صرف منتخب کاروباری ماڈیول کی متعلقہ مصنوعات دکھائی جا رہی ہیں' : 'Showing products isolated exclusively for the active business suite')
+                : (lang === 'ur' ? 'تمام کاروباری ماڈیولز کی مشترکہ مصنوعات دکھائی جا رہی ہیں' : 'Showing combined inventory across all suites')}
+            </p>
+          </div>
+        </div>
+
+        {/* Scope Pill Toggle */}
+        <div className="flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-sm text-xs font-bold shrink-0">
+          <button
+            type="button"
+            onClick={() => setStoreScope('current')}
+            className={cx(
+              'px-3 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer',
+              storeScope === 'current'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            )}
+          >
+            {lang === 'ur' ? '🌾 صرف موجودہ اسٹور' : '🎯 Current Store Only'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setStoreScope('all')}
+            className={cx(
+              'px-3 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer',
+              storeScope === 'all'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            )}
+          >
+            {lang === 'ur' ? '🌐 تمام اسٹورز' : '🌐 All Stores'}
+          </button>
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="card p-3 flex flex-wrap gap-3 items-center">
+        <div className="relative flex-1 min-w-[220px]">
+          <IconSearch className="w-5 h-5 absolute start-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('prod.search')} className="ps-10" />
+        </div>
+        <Select value={category} onChange={(e) => setCategory(e.target.value)} className="!w-auto">
+          <option value="">{t('prod.category')}: {t('common.all')}</option>
+          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+        </Select>
+        <div className="flex rounded-[8px] border border-line dark:border-white/10 overflow-hidden">
+          {['all', 'low', 'out'].map((f) => (
+            <button
+              key={f}
+              onClick={() => setStockFilter(f)}
+              className={cx(
+                'px-4 min-h-[44px] text-sm font-bold transition',
+                stockFilter === f
+                  ? 'bg-accent text-white'
+                  : 'bg-white dark:bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10'
+              )}
+            >
+              {t(`prod.${f}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="card overflow-hidden">
+        {loading ? (
+          <div className="p-4 space-y-3">
+            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-12" />)}
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              icon={<IconBox className="w-7 h-7" />}
+              title={t('prod.noProducts')}
+              message={t('prod.noProductsHint')}
+              actionLabel={t('prod.add')}
+              onAction={openAdd}
+            />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px]">
+              <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
+                <tr>
+                  <th className="th">{t('prod.name')}</th>
+                  <th className="th">{t('prod.skuBarcode')}</th>
+                  <th className="th">{t('prod.category')}</th>
+                  <th className="th text-end">{t('prod.price')}</th>
+                  <th className="th text-end">{t('prod.stock')}</th>
+                  <th className="th text-end">{t('common.actions')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line dark:divide-white/10">
+                {visible.map((p) => {
+                  const st = stockStatus(p);
+                  return (
+                    <tr key={p.id} className="hover:bg-gray-50/70 dark:hover:bg-white/5 transition">
+                      <td className="td">
+                        <div className="flex items-center gap-3">
+                          <ProductImage product={p} size={40} />
+                          <div className="min-w-0">
+                            <div className="font-bold text-[#111418] dark:text-gray-100 truncate">{p.name}</div>
+                            {p.generic_name && (
+                              <div className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">{p.generic_name}</div>
+                            )}
+                            {p.name_ur && <div className="text-xs text-muted font-urdu">{p.name_ur}</div>}
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              {(p.variants || []).length > 0 && (
+                                <Badge tone="accent">{p.variants.length} variants</Badge>
+                              )}
+                              {(p.batch_no || p.expiry_date) && (
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-muted">
+                                  {p.batch_no ? `B:${p.batch_no} ` : ''}{p.expiry_date ? `Exp:${p.expiry_date}` : ''}
+                                </span>
+                              )}
+                              {p.rack_location && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">
+                                  {p.rack_location}
+                                </span>
+                              )}
+                              {storeScope === 'all' && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 uppercase tracking-wider">
+                                  {getProductPack(p)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="td text-sm text-muted font-mono">{p.sku || p.barcode || '—'}</td>
+                      <td className="td"><Badge>{p.category || '—'}</Badge></td>
+                      <td className="td text-end font-mono font-bold">{fmtRs(p.sale_rate)}</td>
+                      <td className="td text-end">
+                        <span className="inline-flex items-center gap-2 font-mono font-bold">
+                          <StockDot product={p} />
+                          <span className={st === 'out' ? 'text-danger' : st === 'low' ? 'text-warn' : ''}>
+                            {p.stock_qty}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="td text-end whitespace-nowrap">
+                        <button onClick={() => openEdit(p)} className="min-h-[40px] px-3 text-sm font-bold text-accent hover:underline">
+                          {t('common.edit')}
+                        </button>
+                        <button onClick={() => setToDelete(p)} className="min-h-[40px] px-3 text-sm font-bold text-danger hover:underline">
+                          {t('common.delete')}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Add/Edit modal */}
+      <Modal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={editing ? t('prod.edit') : t('prod.add')}
+        wide
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>{t('common.cancel')}</Button>
+            <Button onClick={save} disabled={saving || !form.name.trim()}>
+              {saving ? '…' : t('common.save')}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={save} className="grid sm:grid-cols-2 gap-4">
+          <div className="sm:col-span-2">
+            <Field label={t('prod.image')}>
+              <ImageUpload value={form.image_url} onChange={(url) => setForm((f) => ({ ...f, image_url: url }))} />
+            </Field>
+          </div>
+
+          <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
+            <div>
+              <div className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                {lang === 'ur' ? '🏢 کاروباری شعبہ / بزنس پیک (Business Module)' : '🏢 Target Business Suite / Store Module'}
+              </div>
+              <div className="text-[11px] text-muted">
+                {lang === 'ur' ? 'یہ پروڈکٹ صرف منتخب کاروبار کے پی او ایس اور انوینٹری میں ظاہر ہوگی' : 'This item will appear exclusively in this suite POS & inventory'}
+              </div>
+            </div>
+            <select
+              value={form.pack || pack || 'all'}
+              onChange={set('pack')}
+              className="text-xs font-bold px-3 py-1.5 rounded-lg border border-line dark:border-white/10 bg-white dark:bg-card text-foreground"
+            >
+              <option value="chakki">🌾 آٹا چکی و فلور ملز (Atta Chakki)</option>
+              <option value="cosmetics">💄 کاسمیٹکس و بیوٹی (Cosmetics)</option>
+              <option value="grocery">🛒 گروسری و کریانہ (Grocery)</option>
+              <option value="garments">👗 گارمنٹس و کپڑے (Garments)</option>
+              <option value="hardware">🔧 ہارڈویئر و سینیٹری (Hardware)</option>
+              <option value="retail">🏬 جنرل ریٹیل (General Retail)</option>
+              <option value="all">🌐 تمام شعبہ جات (All Suites)</option>
+            </select>
+          </div>
+
+          <Field label={t('prod.name')}>
+            <Input value={form.name} onChange={set('name')} required autoFocus />
+          </Field>
+          <Field label={t('prod.nameUr')}>
+            <Input value={form.name_ur} onChange={set('name_ur')} className="font-urdu" />
+          </Field>
+          <Field label={t('prod.sku')}>
+            <Input value={form.sku} onChange={set('sku')} className="font-mono" />
+          </Field>
+          <Field label={t('prod.barcode')}>
+            <Input value={form.barcode} onChange={set('barcode')} className="font-mono" />
+          </Field>
+          <Field label={t('prod.category')}>
+            <Input value={form.category} onChange={set('category')} list="cat-list" placeholder="Select or type category" />
+            <datalist id="cat-list">
+              {catList.map((c) => (
+                <option key={c.id || c.name} value={c.name}>
+                  {c.icon} {c.name} {c.name_ur ? `(${c.name_ur})` : ''}
+                </option>
+              ))}
+              {categories.map((c) => <option key={c} value={c} />)}
+            </datalist>
+          </Field>
+          <Field label={t('prod.unit')}>
+            <Input value={form.unit} onChange={set('unit')} placeholder="pcs / kg / box" />
+            <div className="flex gap-1 flex-wrap mt-1">
+              {activeFormPack === 'chakki' && ['kg', 'من (40kg)', '5kg bag', '10kg bag', '20kg bag', '50kg bag'].map((u) => (
+                <button key={u} type="button" onClick={() => setForm((f) => ({ ...f, unit: u }))} className="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-bold hover:bg-amber-100">{u}</button>
+              ))}
+              {activeFormPack === 'cosmetics' && ['pcs', 'bottle', 'tube', 'kit', 'set', 'pack'].map((u) => (
+                <button key={u} type="button" onClick={() => setForm((f) => ({ ...f, unit: u }))} className="text-[10px] px-1.5 py-0.5 rounded bg-pink-50 dark:bg-pink-950/50 text-pink-700 dark:text-pink-300 font-bold hover:bg-pink-100">{u}</button>
+              ))}
+              {activeFormPack === 'garments' && ['pcs', 'suit', 'meter', 'pair'].map((u) => (
+                <button key={u} type="button" onClick={() => setForm((f) => ({ ...f, unit: u }))} className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold hover:bg-blue-100">{u}</button>
+              ))}
+              {activeFormPack === 'grocery' && ['pcs', 'kg', 'pack', 'bottle', 'box', 'gram'].map((u) => (
+                <button key={u} type="button" onClick={() => setForm((f) => ({ ...f, unit: u }))} className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold hover:bg-emerald-100">{u}</button>
+              ))}
+            </div>
+          </Field>
+          <Field label={t('prod.purchaseRate')}>
+            <Input type="number" min="0" value={form.purchase_rate} onChange={set('purchase_rate')} className="font-mono" />
+          </Field>
+          <Field label={t('prod.saleRate')}>
+            <Input type="number" min="0" value={form.sale_rate} onChange={set('sale_rate')} className="font-mono" required />
+          </Field>
+          <Field label={t('prod.mrp')}>
+            <Input type="number" min="0" value={form.mrp} onChange={set('mrp')} className="font-mono" />
+          </Field>
+          <Field label={t('prod.stockQty')}>
+            <Input type="number" min="0" value={form.stock_qty} onChange={set('stock_qty')} className="font-mono" />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label={t('prod.minStock')}>
+              <Input type="number" min="0" value={form.min_stock} onChange={set('min_stock')} className="font-mono sm:max-w-[220px]" />
+            </Field>
+          </div>
+
+          {/* Grocery & Pharmacy: Batch & Expiry */}
+          {['grocery', 'pharmacy', 'campus', 'all'].includes(activeFormPack) && (
+            <div className="sm:col-span-2 border-t border-line dark:border-white/10 pt-3">
+              <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wide mb-2 flex items-center justify-between">
+                <span>{activeFormPack === 'pharmacy' ? (lang === 'ur' ? 'فارمیسی و بیچ معلومات' : 'Pharmacy & Batch Expiry') : (lang === 'ur' ? 'گروسری بیچ و ایکسپائری معلومات' : 'Grocery Batch & Expiry Tracking')}</span>
+                <span className="text-[10px] font-normal text-muted">{lang === 'ur' ? 'ایکسپائری الرٹس کے لیے' : 'For expiry alerts'}</span>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                {['pharmacy', 'campus', 'all'].includes(activeFormPack) && (
+                  <Field label={lang === 'ur' ? 'فارمولہ / Generic Name' : 'Generic Formula / Salt'}>
+                    <Input value={form.generic_name || ''} onChange={set('generic_name')} placeholder="e.g. Paracetamol / Cefixime" />
+                  </Field>
+                )}
+                <Field label={lang === 'ur' ? 'بیچ نمبر' : 'Batch No'}>
+                  <Input value={form.batch_no || ''} onChange={set('batch_no')} placeholder="e.g. B-9421" className="font-mono" />
+                </Field>
+                <Field label={lang === 'ur' ? 'تاریخ میعاد (Expiry)' : 'Expiry Date'}>
+                  <Input type="month" value={form.expiry_date || ''} onChange={set('expiry_date')} className="font-mono" />
+                </Field>
+                <Field label={lang === 'ur' ? 'ریک / الماری لوکیشن' : 'Rack / Shelf Location'}>
+                  <Input value={form.rack_location || ''} onChange={set('rack_location')} placeholder="e.g. Rack A-3 / Shelf 2" />
+                </Field>
+              </div>
+            </div>
+          )}
+
+          {/* Cosmetics: Brand, Shade & Volume */}
+          {['cosmetics', 'all'].includes(activeFormPack) && (
+            <div className="sm:col-span-2 border-t border-line dark:border-white/10 pt-3">
+              <div className="text-xs font-bold text-pink-600 dark:text-pink-400 uppercase tracking-wide mb-2 flex items-center gap-1.5">
+                <span>💄</span>
+                <span>{lang === 'ur' ? 'کاسمیٹکس و میک اپ تفصیلات (Cosmetics Details)' : 'Cosmetics & Beauty Attributes'}</span>
+              </div>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <Field label={lang === 'ur' ? 'برانڈ / میک اپ کمپنی' : 'Brand Name'}>
+                  <Input value={form.brand || ''} onChange={set('brand')} placeholder="e.g. Maybelline / Huda / Medora" />
+                </Field>
+                <Field label={lang === 'ur' ? 'شیڈ نمبر / رنگ' : 'Shade / Color Code'}>
+                  <Input value={form.shade || ''} onChange={set('shade')} placeholder="e.g. #210 Warm Nude" />
+                </Field>
+                <Field label={lang === 'ur' ? 'حجم / وزن' : 'Volume / Net Weight'}>
+                  <Input value={form.volume || ''} onChange={set('volume')} placeholder="e.g. 50ml / 100g" />
+                </Field>
+              </div>
+            </div>
+          )}
+
+          {/* Chakki: Commodity Type & Bagging */}
+          {['chakki', 'all'].includes(activeFormPack) && (
+            <div className="sm:col-span-2 border-t border-line dark:border-white/10 pt-3">
+              <div className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wide mb-2 flex items-center gap-1.5">
+                <span>🌾</span>
+                <span>{lang === 'ur' ? 'چکی و ملنگ کی قسم (Atta Chakki Commodity)' : 'Atta Chakki & Milling Commodity'}</span>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <Field label={lang === 'ur' ? 'جنس کی قسم' : 'Commodity Type'}>
+                  <Select value={form.commodity_type || 'flour'} onChange={set('commodity_type')}>
+                    <option value="wheat">Wheat / گندم (Raw Material)</option>
+                    <option value="flour">Atta / آٹا (Finished Flour)</option>
+                    <option value="chokar">Chokar / چوکر (Byproduct Bran)</option>
+                    <option value="maida">Maida / معدہ (Fine Flour)</option>
+                    <option value="suji">Suji / سوجی (Semolina)</option>
+                    <option value="service">Grinding Service / چکی پسائی</option>
+                  </Select>
+                </Field>
+                <Field label={lang === 'ur' ? 'تھیلا پیکنگ سائز' : 'Default Bag Packing'}>
+                  <Select value={form.default_bag_kg || '20'} onChange={set('default_bag_kg')}>
+                    <option value="0">Loose Weight (کھلا تول بحساب کلو)</option>
+                    <option value="5">5 KG Small Bag (چھوٹا تھیلا)</option>
+                    <option value="10">10 KG Bag (درمیانہ تھیلا)</option>
+                    <option value="20">20 KG Standard Bag (معیاری تھیلا)</option>
+                    <option value="40">40 KG Maund (ایک من)</option>
+                    <option value="50">50 KG Large Bag (بڑا تھیلا)</option>
+                  </Select>
+                </Field>
+              </div>
+            </div>
+          )}
+
+          <div className="sm:col-span-2">
+            <VariantsEditor variants={variants} setVariants={setVariants} t={t} pack={activeFormPack} lang={lang} />
+          </div>
+        </form>
+      </Modal>
+
+      {/* Category Manager Modal */}
+      <Modal
+        open={catModalOpen}
+        onClose={() => setCatModalOpen(false)}
+        title={lang === 'ur' ? '📂 زمرہ جات مینجمنٹ (Manage Categories)' : '📂 Manage Categories & Departments'}
+      >
+        <div className="space-y-5">
+          {/* Add / Edit Form */}
+          <form onSubmit={saveCategory} className="p-4 rounded-xl border border-line dark:border-white/10 bg-gray-50/70 dark:bg-white/[0.02] space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
+                {catEditing ? (lang === 'ur' ? '✏️ زمرہ ترمیم کریں' : '✏️ Edit Category') : (lang === 'ur' ? '➕ نیا زمرہ شامل کریں' : '➕ Add New Category')}
+              </span>
+              {catEditing && (
+                <button
+                  type="button"
+                  onClick={resetCatForm}
+                  className="text-xs text-muted hover:text-accent font-bold cursor-pointer"
+                >
+                  {lang === 'ur' ? 'منسوخ' : 'Cancel'}
+                </button>
+              )}
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label={lang === 'ur' ? 'زمرہ کا نام (English)' : 'Category Name (English)'}>
+                <Input
+                  value={catName}
+                  onChange={(e) => setCatName(e.target.value)}
+                  placeholder="e.g. Raw Wheat / Lipsticks"
+                  required
+                />
+              </Field>
+              <Field label={lang === 'ur' ? 'زمرہ کا نام (اردو)' : 'Category Name (Urdu)'}>
+                <Input
+                  value={catNameUr}
+                  onChange={(e) => setCatNameUr(e.target.value)}
+                  placeholder="مثلاً گندم خام / لپ اسٹک"
+                  className="font-urdu"
+                />
+              </Field>
+            </div>
+            <div className="grid sm:grid-cols-3 gap-3">
+              <Field label={lang === 'ur' ? 'آئیکن / ایموجی' : 'Icon / Emoji'}>
+                <div className="flex gap-1.5 items-center">
+                  <Input
+                    value={catIcon}
+                    onChange={(e) => setCatIcon(e.target.value)}
+                    className="w-16 text-center text-lg shrink-0"
+                  />
+                  <div className="flex gap-1 overflow-x-auto py-1">
+                    {['🌾', '🍚', '💄', '🧴', '🌸', '💇‍♀️', '💅', '👗', '👔', '👖', '👞', '🔧', '🚿', '🎨', '🔩', '🥫', '🧃', '🧼', '💊', '🧪', '💉', '🩹', '📚', '👕', '🎒', '📦'].map((ico) => (
+                      <button
+                        key={ico}
+                        type="button"
+                        onClick={() => setCatIcon(ico)}
+                        className="w-7 h-7 rounded hover:bg-gray-200 dark:hover:bg-white/10 text-sm grid place-items-center shrink-0 cursor-pointer"
+                      >
+                        {ico}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </Field>
+              <Field label={lang === 'ur' ? 'کاروباری ماڈل' : 'Business Suite'}>
+                <Select value={catPack} onChange={(e) => setCatPack(e.target.value)}>
+                  <option value="all">{lang === 'ur' ? 'تمام (All Suites)' : 'All Suites'}</option>
+                  <option value="chakki">🌾 Atta Chakki (آٹا چکی)</option>
+                  <option value="cosmetics">💄 Cosmetics & Beauty (کاسمیٹکس)</option>
+                  <option value="garments">👗 Garments & Footwear (گارمنٹس)</option>
+                  <option value="retail">🔧 Hardware & Sanitary (ہارڈویئر)</option>
+                  <option value="grocery">🛒 Supermarket & Grocery (گروسری)</option>
+                  <option value="pharmacy">💊 Pharmacy & Medical (فارمیسی)</option>
+                  <option value="campus">🏫 School & Campus (کیمپس)</option>
+                </Select>
+              </Field>
+              <Field label={lang === 'ur' ? 'ترتیب نمبر' : 'Sort Order'}>
+                <Input
+                  type="number"
+                  min="0"
+                  value={catSort}
+                  onChange={(e) => setCatSort(e.target.value)}
+                  className="font-mono"
+                />
+              </Field>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="submit" disabled={catSaving || !catName.trim()} size="sm">
+                {catSaving ? '…' : catEditing ? (lang === 'ur' ? 'تبدیل کریں' : 'Update Category') : (lang === 'ur' ? 'شامل کریں' : 'Add Category')}
+              </Button>
+            </div>
+          </form>
+
+          {/* Categories List */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold text-muted px-1">
+              <span>{lang === 'ur' ? `کل زمرہ جات (${catList.length})` : `Existing Categories (${catList.length})`}</span>
+              <span>{lang === 'ur' ? 'ایکشنز' : 'Actions'}</span>
+            </div>
+            <div className="max-h-[300px] overflow-y-auto space-y-1.5 custom-scrollbar pr-1">
+              {catList.length === 0 ? (
+                <div className="p-4 text-center text-xs text-muted">
+                  {lang === 'ur' ? 'کوئی زمرہ نہیں ملا' : 'No categories found. Add one above.'}
+                </div>
+              ) : (
+                catList.map((c) => (
+                  <div
+                    key={c.id || c.name}
+                    className="flex items-center justify-between p-2.5 rounded-lg border border-line dark:border-white/10 bg-white dark:bg-white/[0.01] hover:bg-gray-50 dark:hover:bg-white/[0.03] transition"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-xl w-7 text-center shrink-0">{c.icon || '📦'}</span>
+                      <div>
+                        <div className="text-sm font-bold text-gray-800 dark:text-gray-200">
+                          {c.name} {c.name_ur && <span className="text-xs text-muted font-urdu">({c.name_ur})</span>}
+                        </div>
+                        <div className="flex items-center gap-2 text-[10px] text-muted">
+                          <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 font-mono font-bold uppercase">{c.pack || 'all'}</span>
+                          <span>•</span>
+                          <span>{c.product_count || 0} {lang === 'ur' ? 'پروڈکٹس' : 'products'}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => editCategory(c)}
+                        className="px-2 py-1 rounded text-xs font-bold text-accent hover:bg-accent/10 transition cursor-pointer"
+                      >
+                        {lang === 'ur' ? 'ترمیم' : 'Edit'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCatToDelete(c)}
+                        className="p-1.5 rounded text-muted hover:text-danger hover:bg-red-50 dark:hover:bg-red-500/10 transition cursor-pointer"
+                      >
+                        <IconTrash className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Category Confirm Modal */}
+      <ConfirmModal
+        open={!!catToDelete}
+        title={lang === 'ur' ? 'کیا آپ یہ زمرہ حذف کرنا چاہتے ہیں؟' : 'Delete Category?'}
+        message={catToDelete ? `${catToDelete.icon || '📦'} ${catToDelete.name}` : ''}
+        confirmLabel={t('common.delete')}
+        danger
+        onClose={() => setCatToDelete(null)}
+        onConfirm={deleteCategory}
+      />
+
+      <ConfirmModal
+        open={!!toDelete}
+        title={t('prod.confirmDelete')}
+        message={t('prod.confirmDeleteMsg')}
+        confirmLabel={t('common.delete')}
+        danger
+        busy={deleting}
+        onClose={() => setToDelete(null)}
+        onConfirm={doDelete}
+      />
+
+      <ImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        type="products"
+        onDone={load}
+      />
+    </div>
+  );
+}

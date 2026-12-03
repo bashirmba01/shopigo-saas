@@ -1,0 +1,96 @@
+// GET /api/dashboard/stats
+import { query } from '../db.js';
+import { newRouter } from '../http.js';
+import { requireAuth, requireTenant } from '../auth.js';
+
+const router = newRouter();
+router.use(requireAuth, requireTenant);
+
+function todayRange() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+  return { start, now: now.toISOString() };
+}
+
+function dateKey(iso) {
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+router.get('/stats', async (req, res) => {
+  const tid = req.user.tenantId;
+  const { start, now } = todayRange();
+
+  // Today's sales + transaction count
+  const tr = await query(
+    'SELECT COALESCE(SUM(total),0) AS todaySales, COUNT(*) AS transactions FROM sales WHERE tenant_id = $1 AND created_at >= $2 AND created_at <= $3',
+    [tid, start, now]
+  );
+  const today = tr.rows[0];
+  const todaySales = Number(today.todaysales) || 0;
+  const transactions = Number(today.transactions) || 0;
+  const avgBill = transactions > 0 ? todaySales / transactions : 0;
+
+  // Low-stock count: products where stock < min_stock (including variant stock)
+  const lpr = await query(
+    'SELECT COUNT(*) AS c FROM products WHERE tenant_id = $1 AND is_active = true AND stock_qty < min_stock',
+    [tid]
+  );
+  const lowProducts = Number(lpr.rows[0].c) || 0;
+  const lvr = await query(
+    `SELECT COUNT(*) AS c FROM product_variants v
+     JOIN products p ON p.id = v.product_id AND p.tenant_id = $1
+     WHERE v.tenant_id = $1 AND p.is_active = true AND v.stock_qty < p.min_stock`,
+    [tid]
+  );
+  const lowVariants = Number(lvr.rows[0].c) || 0;
+
+  // Trend: last 7 days totals (fills missing days with 0)
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    d.setHours(0, 0, 0, 0);
+    const dayStart = d.toISOString();
+    const next = new Date(d);
+    next.setDate(next.getDate() + 1);
+    days.push({ date: dateKey(dayStart), start: dayStart, end: next.toISOString(), total: 0 });
+  }
+  const sr = await query('SELECT created_at, total FROM sales WHERE tenant_id = $1 AND created_at >= $2', [tid, days[0].start]);
+  for (const r of sr.rows) {
+    const key = dateKey(r.created_at);
+    const bucket = days.find((d) => d.date === key);
+    if (bucket) bucket.total += Number(r.total) || 0;
+  }
+  const trend = days.map(({ date, total }) => ({ date, total }));
+
+  // Top 5 products by qty sold (all time)
+  const tpr = await query(
+    `SELECT p.name AS name, SUM(si.qty) AS qty
+     FROM sale_items si JOIN products p ON p.id = si.product_id AND p.tenant_id = $1
+     WHERE si.tenant_id = $1
+     GROUP BY si.product_id, p.name ORDER BY qty DESC LIMIT 5`,
+    [tid]
+  );
+  const topProducts = tpr.rows.map((r) => ({ name: r.name, qty: Number(r.qty) || 0 }));
+
+  // Payment method split
+  const psr = await query(
+    'SELECT payment_method AS method, SUM(total) AS total FROM sales WHERE tenant_id = $1 GROUP BY payment_method',
+    [tid]
+  );
+  const paymentSplit = psr.rows.map((r) => ({ method: r.method, total: Number(r.total) || 0 }));
+
+  res.json({
+    todaySales,
+    transactions,
+    avgBill,
+    lowStockCount: lowProducts + lowVariants,
+    trend,
+    topProducts,
+    paymentSplit,
+  });
+});
+
+export default router;

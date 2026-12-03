@@ -1,0 +1,5 @@
+# Product images uploaded via POST /api/uploads are runtime data — do not commit.
+# Seed placeholder images (seed-*.svg) are committed so fresh checkouts render nicely.
+*
+!.gitignore
+!seed-*.svg

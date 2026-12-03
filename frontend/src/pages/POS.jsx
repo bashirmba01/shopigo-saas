@@ -1,0 +1,3511 @@
+/* I18N-POS-ADD: {"en": {"pos.postTo": "Post to", "pos.chargeToTable": "Charge to table", "pos.chargeToRoom": "Charge to room", "pos.chargedTable": "Charged to table", "pos.chargedRoom": "Charged to room", "pos.selectTable": "Select table", "pos.selectRoom": "Select room", "pos.noTables": "No tables available", "pos.noRooms": "No occupied rooms"}, "ur": {"pos.postTo": "کھاتے میں ڈالیں", "pos.chargeToTable": "ٹیبل پر چارج", "pos.chargeToRoom": "کمرے پر چارج", "pos.chargedTable": "ٹیبل پر چارج کر دیا گیا", "pos.chargedRoom": "کمرے پر چارج کر دیا گیا", "pos.selectTable": "ٹیبل منتخب کریں", "pos.selectRoom": "کمرہ منتخب کریں", "pos.noTables": "کوئی ٹیبل دستیاب نہیں", "pos.noRooms": "کوئی مصروف کمرہ نہیں"}} */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../auth';
+import { useLang } from '../lang';
+import { useToast } from '../toast';
+import { api, productsApi, salesApi, fmtRs, assetUrl } from '../api';
+import { Link } from 'react-router-dom';
+import { useGlobalSearch, BUSINESS_SUITES } from '../components/Shell';
+import Receipt from '../components/Receipt';
+import { db, nextLocalInvoiceNo } from '../offline/db';
+import { ensureDexieSeeded } from '../offline/cloudFallback';
+import { pullAll } from '../offline/sync';
+import { useOffline } from '../offline/useOffline';
+import {
+  Button, Input, Field, Modal, ConfirmModal, Skeleton, EmptyState,
+  StockDot, stockStatus, Badge, ProductImage, cx,
+} from '../components/ui';
+import {
+  IconSearch, IconPlus, IconMinus, IconTrash, IconPrint, IconPause,
+  IconCash, IconCard, IconSplit, IconCheck, IconBox, IconX, IconReceipt, IconPOS,
+} from '../components/icons';
+import ManagerPinModal from '../components/ManagerPinModal';
+
+export const SUITE_POS_META = {
+  grocery: {
+    icon: '🛒',
+    nameEn: 'Supermarket POS',
+    nameUr: 'سپر مارکیٹ پی او ایس',
+    cartTitleEn: 'Grocery Cart',
+    cartTitleUr: 'گروسری کارٹ',
+    emptyHintEn: 'Scan barcode or click items to add to cart',
+    emptyHintUr: 'بارکوڈ اسکین کریں یا آئٹم پر کلک کریں',
+  },
+  garments: {
+    icon: '👗',
+    nameEn: 'Garments & Fashion POS',
+    nameUr: 'گارمنٹس و فیشن کاؤنٹر',
+    cartTitleEn: 'Fashion Shopping Bag',
+    cartTitleUr: 'کپڑے و جوتے بیگ',
+    emptyHintEn: 'Select size/color matrix variants or scan price tag',
+    emptyHintUr: 'سائز و رنگ منتخب کریں یا بارکوڈ اسکین کریں',
+  },
+  retail: {
+    icon: '🔧',
+    nameEn: 'Hardware & Sanitary POS',
+    nameUr: 'ہارڈویئر و سینیٹری بلنگ',
+    cartTitleEn: 'Hardware Cart',
+    cartTitleUr: 'ہارڈویئر کارٹ',
+    emptyHintEn: 'Select hardware fittings, sanitary parts or search SKU',
+    emptyHintUr: 'ہارڈویئر یا سینیٹری پارٹس منتخب کریں',
+  },
+  chakki: {
+    icon: '🌾',
+    nameEn: 'Atta Chakki & Milling Counter',
+    nameUr: 'آٹا چکی و غلہ کاؤنٹر',
+    cartTitleEn: 'Milling & Flour Batch',
+    cartTitleUr: 'آٹا چکی پرچی',
+    emptyHintEn: 'Add grinding peesai, flour bags or wheat items',
+    emptyHintUr: 'پسائی، آٹا تھیلا یا گندم آئٹم شامل کریں',
+  },
+  cosmetics: {
+    icon: '💄',
+    nameEn: 'Cosmetics & Beauty POS',
+    nameUr: 'کاسمیٹکس و بیوٹی کاؤنٹر',
+    cartTitleEn: 'Beauty Basket',
+    cartTitleUr: 'بیوٹی باسکٹ',
+    emptyHintEn: 'Select makeup, skincare, perfumes or scan barcode',
+    emptyHintUr: 'میک اپ، سکن کیئر یا پرفیوم منتخب کریں',
+  },
+  pharmacy: {
+    icon: '💊',
+    nameEn: 'Pharmacy & Medical POS',
+    nameUr: 'فارمیسی و میڈیکل کاؤنٹر',
+    cartTitleEn: 'Prescription Basket',
+    cartTitleUr: 'میڈیسن باسکٹ',
+    emptyHintEn: 'Scan medicine barcode or search generic formula',
+    emptyHintUr: 'ادویات کا بارکوڈ اسکین کریں یا فارمولا تلاش کریں',
+  },
+  campus: {
+    icon: '🏫',
+    nameEn: 'School Campus & Uniform Store',
+    nameUr: 'اسکول کیمپس و یونیفارم کاؤنٹر',
+    cartTitleEn: 'Campus Supplies Cart',
+    cartTitleUr: 'اسکول سپلائیز کارٹ',
+    emptyHintEn: 'Add uniform, books, or stationary items for student',
+    emptyHintUr: 'طالب علم کے لیے یونیفارم یا کتب منتخب کریں',
+  },
+  all: {
+    icon: '⚡',
+    nameEn: 'Mega Enterprise POS',
+    nameUr: 'میگا ای آر پی پی او ایس',
+    cartTitleEn: 'Enterprise Cart',
+    cartTitleUr: 'آل اِن ون کارٹ',
+    emptyHintEn: 'All products and multi-store items available',
+    emptyHintUr: 'تمام اسٹورز اور ماڈیولز کے آئٹمز دستیاب ہیں',
+  },
+};
+
+export const SUITE_DEFAULT_CATS = {
+  chakki: [
+    { name: 'Raw Wheat', name_ur: 'گندم خام', icon: '🌾', pack: 'chakki', sort_order: 1 },
+    { name: 'Flour Bags', name_ur: 'چکی آٹا و تھیلے', icon: '🍚', pack: 'chakki', sort_order: 2 },
+    { name: 'By-Products', name_ur: 'چوکر، سوجی و میدہ', icon: '🌾', pack: 'chakki', sort_order: 3 },
+    { name: 'Milling Services', name_ur: 'چکی پسائی و کٹوتی', icon: '⚙️', pack: 'chakki', sort_order: 4 },
+  ],
+  cosmetics: [
+    { name: 'Makeup', name_ur: 'میک اپ و شیڈز', icon: '💄', pack: 'cosmetics', sort_order: 1 },
+    { name: 'Skincare', name_ur: 'سکن کیئر و لوشن', icon: '🧴', pack: 'cosmetics', sort_order: 2 },
+    { name: 'Fragrances', name_ur: 'پرفیومز و باڈی مسٹ', icon: '🌸', pack: 'cosmetics', sort_order: 3 },
+    { name: 'Haircare', name_ur: 'ہیئر کیئر و شیمپو', icon: '💇‍♀️', pack: 'cosmetics', sort_order: 4 },
+    { name: 'Nail & Beauty', name_ur: 'نیلز و بیوٹی لوازمات', icon: '💅', pack: 'cosmetics', sort_order: 5 },
+  ],
+  garments: [
+    { name: 'Suits & Shirts', name_ur: 'سوٹس و شرٹس', icon: '👔', pack: 'garments', sort_order: 1 },
+    { name: 'Pants & Trousers', name_ur: 'پینٹس و جینز', icon: '👖', pack: 'garments', sort_order: 2 },
+    { name: 'Ladies Collection', name_ur: 'خواتین کلیکشن', icon: '👗', pack: 'garments', sort_order: 3 },
+    { name: 'Footwear', name_ur: 'جوتے و سینڈلز', icon: '👞', pack: 'garments', sort_order: 4 },
+  ],
+  retail: [
+    { name: 'Tools & Machinery', name_ur: 'ٹولز و مشینری', icon: '🔧', pack: 'retail', sort_order: 1 },
+    { name: 'Sanitary & Pipes', name_ur: 'سینیٹری و پائپس', icon: '🚿', pack: 'retail', sort_order: 2 },
+    { name: 'Paints & Chemicals', name_ur: 'پینٹ و کیمیکلز', icon: '🎨', pack: 'retail', sort_order: 3 },
+    { name: 'Fittings & Screws', name_ur: 'فٹنگز و نٹ بولٹ', icon: '🔩', pack: 'retail', sort_order: 4 },
+  ],
+  grocery: [
+    { name: 'Pulses & Oil', name_ur: 'دالیں و کوکنگ آئل', icon: '🥫', pack: 'grocery', sort_order: 1 },
+    { name: 'Rice & Flour', name_ur: 'چاول، چینی و آٹا', icon: '🍚', pack: 'grocery', sort_order: 2 },
+    { name: 'Beverages & Snacks', name_ur: 'مشروبات و سنیکس', icon: '🧃', pack: 'grocery', sort_order: 3 },
+    { name: 'Household & Soaps', name_ur: 'صابن و سرف', icon: '🧼', pack: 'grocery', sort_order: 4 },
+  ],
+  pharmacy: [
+    { name: 'Tablets & Capsules', name_ur: 'گولیاں و کیپسول', icon: '💊', pack: 'pharmacy', sort_order: 1 },
+    { name: 'Syrups & Suspensions', name_ur: 'شربت و سیرپ', icon: '🧪', pack: 'pharmacy', sort_order: 2 },
+    { name: 'Injections', name_ur: 'انجیکشن و اینٹی بائیوٹکس', icon: '💉', pack: 'pharmacy', sort_order: 3 },
+    { name: 'Surgical & First Aid', name_ur: 'طبی آلات و پٹیاں', icon: '🩹', pack: 'pharmacy', sort_order: 4 },
+  ],
+  campus: [
+    { name: 'Books & Syllabi', name_ur: 'درسی کتب و کاپیاں', icon: '📚', pack: 'campus', sort_order: 1 },
+    { name: 'School Uniforms', name_ur: 'اسکول یونیفارم', icon: '👕', pack: 'campus', sort_order: 2 },
+    { name: 'Bags & Stationery', name_ur: 'بیگز و اسٹیشنری', icon: '🎒', pack: 'campus', sort_order: 3 },
+  ],
+};
+
+const HELD_KEY = 'shopigo_held_v1';
+const COUNTER_SLIPS_KEY = 'shopigo_pending_counter_slips_v1';
+
+function loadHeld() {
+  try {
+    return JSON.parse(localStorage.getItem(HELD_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+function saveHeld(list) {
+  try {
+    localStorage.setItem(HELD_KEY, JSON.stringify(list));
+  } catch {
+    /* noop */
+  }
+}
+
+function loadCounterSlips() {
+  try {
+    return JSON.parse(localStorage.getItem(COUNTER_SLIPS_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function saveCounterSlips(list) {
+  try {
+    localStorage.setItem(COUNTER_SLIPS_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+function nextTokenNo() {
+  try {
+    const today = new Date().toISOString().split('T')[0];
+    const lastDate = localStorage.getItem('shopigo_token_date') || '';
+    let seq = parseInt(localStorage.getItem('shopigo_token_seq') || '100', 10);
+    if (lastDate !== today) {
+      seq = 100;
+      localStorage.setItem('shopigo_token_date', today);
+    }
+    seq += 1;
+    localStorage.setItem('shopigo_token_seq', String(seq));
+    return `T-${seq}`;
+  } catch {
+    return `T-${Math.floor(100 + Math.random() * 900)}`;
+  }
+}
+
+function playChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.1);
+    gain.gain.setValueAtTime(0.25, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.4);
+  } catch {}
+}
+
+function unitPrice(p, variant) {
+  if (!p && !variant) return 0;
+  return Number(variant ? variant.price : (p?.sale_rate ?? 0)) || 0;
+}
+function availStock(p, variant) {
+  if (!p && !variant) return 0;
+  return Number(variant ? variant.stock_qty : (p?.stock_qty ?? 0)) || 0;
+}
+
+/**
+ * Accurately resolve which business pack a product belongs to.
+ * Supports explicit p.pack as well as intelligent heuristic matching
+ * for legacy or cached offline products.
+ */
+export function getProductPack(p) {
+  if (!p) return 'all';
+  if (p.pack && p.pack !== 'all') return p.pack;
+  const cat = (p.category || '').toLowerCase();
+  const name = (p.name || '').toLowerCase();
+
+  // Hotel / Lodging - isolated from Shopigo commercial RMS
+  if (cat.includes('hotel') || cat.includes('room') || name.includes('room charge')) {
+    return 'hotel';
+  }
+  // Atta Chakki & Flour Mill
+  if (
+    ['raw wheat', 'flour bags', 'by-products', 'byproduct', 'milling services', 'flour', 'grain', 'chakki'].some((k) => cat.includes(k)) ||
+    ['wheat', 'atta', 'chokar', 'maida', 'suji', 'grinding', 'peesai'].some((k) => name.includes(k) || cat.includes(k))
+  ) {
+    return 'chakki';
+  }
+  // Cosmetics & Beauty Store
+  if (
+    ['makeup', 'skincare', 'fragrances', 'haircare', 'nail & beauty', 'cosmetics', 'beauty'].some((k) => cat.includes(k)) ||
+    ['lipstick', 'face wash', 'shampoo', 'foundation', 'perfume', 'attar', 'nail polish', 'lotion', 'serum', 'eyeliner'].some((k) => name.includes(k))
+  ) {
+    return 'cosmetics';
+  }
+  // Grocery & Supermarket
+  if (
+    ['pulses & oil', 'rice & flour', 'beverages & snacks', 'household & soaps', 'grocery'].some((k) => cat.includes(k)) ||
+    ['sugar', 'cooking oil', 'rice', 'tea', 'detergent', 'dishwash', 'tissue'].some((k) => name.includes(k))
+  ) {
+    return 'grocery';
+  }
+  // Garments & Apparel
+  if (
+    ['suits & shirts', 'pants & trousers', 'ladies collection', 'footwear', 'garments'].some((k) => cat.includes(k)) ||
+    ['shirt', 'pant', 'trouser', 'shoe', 'kurta', 'dress'].some((k) => name.includes(k))
+  ) {
+    return 'garments';
+  }
+  // Hardware & Sanitary
+  if (
+    ['tools & machinery', 'sanitary & pipes', 'paints & chemicals', 'fittings & screws', 'hardware'].some((k) => cat.includes(k)) ||
+    ['wrench', 'drill', 'pipe', 'valve', 'screw', 'paint'].some((k) => name.includes(k))
+  ) {
+    return 'hardware';
+  }
+  // Pharmacy & Medical
+  if (
+    ['tablets & capsules', 'syrups & suspensions', 'injections', 'surgical & first aid', 'pharmacy', 'medicines'].some((k) => cat.includes(k)) ||
+    ['panadol', 'paracetamol', 'amoxil', 'disprin', 'syrup', 'tablet', 'capsule'].some((k) => name.includes(k))
+  ) {
+    return 'pharmacy';
+  }
+  // School & Campus
+  if (
+    ['books & syllabi', 'school uniforms', 'bags & stationery', 'campus'].some((k) => cat.includes(k)) ||
+    ['syllabus', 'notebook', 'uniform'].some((k) => name.includes(k))
+  ) {
+    return 'campus';
+  }
+
+  return p.pack || 'all';
+}
+
+export function getProductEmoji(p) {
+  if (!p) return '📦';
+  const name = `${p.name || ''} ${p.name_ur || ''}`.toLowerCase();
+  const cat = (p.category || '').toLowerCase();
+  if (name.includes('daal') || name.includes('dal') || cat.includes('pulse') || name.includes('دال')) return '🌾';
+  if (name.includes('rice') || cat.includes('rice') || name.includes('چاول')) return '🍚';
+  if (name.includes('oil') || name.includes('ghee') || name.includes('آئل') || name.includes('گھی')) return '🥫';
+  if (name.includes('sugar') || name.includes('چینی')) return '🧂';
+  if (name.includes('flour') || name.includes('atta') || name.includes('آٹا') || name.includes('wheat') || name.includes('گندم')) return '🌾';
+  if (name.includes('tea') || name.includes('chai') || name.includes('چائے')) return '🫖';
+  if (name.includes('milk') || name.includes('dairy') || name.includes('دودھ')) return '🥛';
+  if (name.includes('drink') || name.includes('cola') || name.includes('beverage') || name.includes('شربت')) return '🧃';
+  if (name.includes('biscuit') || name.includes('cookie') || name.includes('بسکٹ')) return '🍪';
+  if (name.includes('soap') || name.includes('detergent') || name.includes('صابن') || name.includes('سرف')) return '🧼';
+  if (name.includes('shampoo') || name.includes('lotion') || cat.includes('skincare')) return '🧴';
+  if (name.includes('perfume') || name.includes('attar') || cat.includes('fragrance')) return '🌸';
+  if (name.includes('lipstick') || cat.includes('makeup')) return '💄';
+  if (cat.includes('garments') || name.includes('shirt') || name.includes('suit') || name.includes('pant')) return '👗';
+  if (cat.includes('hardware') || name.includes('tool') || name.includes('screw')) return '🔧';
+  if (cat.includes('pharmacy') || name.includes('tablet') || name.includes('syrup') || name.includes('panadol')) return '💊';
+  return '📦';
+}
+
+export function isGroceryScaleProduct(p) {
+  if (!p) return false;
+  const u = (p.unit || '').toLowerCase();
+  if (u === 'kg' || u === 'gm' || u === 'gram') return true;
+  const nameCat = `${p.name || ''} ${p.name_ur || ''} ${p.category || ''}`.toLowerCase();
+  return ['pulses', 'daal', 'dall', 'dal', 'grain', 'rice', 'flour', 'sugar', 'spices', 'دال', 'چاول', 'چینی', 'آٹا', 'گندم', 'مرچ', 'مصالحہ'].some(
+    (k) => nameCat.includes(k)
+  );
+}
+
+// ---------------- Product tile ----------------
+function ProductTile({ p, onAdd, pulse }) {
+  const status = stockStatus(p);
+  const disabled = status === 'out';
+  const hasVariants = (p.variants || []).length > 0;
+  const isScale = isGroceryScaleProduct(p);
+  const emoji = getProductEmoji(p);
+
+  return (
+    <button
+      onClick={() => onAdd(p)}
+      disabled={disabled}
+      className={cx(
+        'card neon-card p-3 text-start min-h-[104px] flex gap-3 items-center transition active:scale-[0.97] group relative overflow-hidden',
+        disabled ? 'opacity-40 cursor-not-allowed' : 'hover:border-emerald-500 hover:shadow-[0_0_15px_rgba(16,185,129,0.25)] cursor-pointer',
+        pulse && 'tile-pulse'
+      )}
+    >
+      <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden shrink-0 bg-gray-100 dark:bg-white/5 border border-line dark:border-white/10 flex items-center justify-center text-2xl sm:text-3xl shadow-2xs">
+        {p.image_url ? (
+          <img src={assetUrl(p.image_url)} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition" loading="lazy" />
+        ) : (
+          <span className="group-hover:scale-110 transition">{emoji}</span>
+        )}
+      </div>
+      <div className="flex-1 min-w-0 self-stretch flex flex-col justify-between py-0.5 gap-1">
+        <div className="flex items-start justify-between gap-1.5">
+          <span className="text-[13px] font-bold leading-snug line-clamp-2 text-[#111418] dark:text-gray-100">
+            {p.name}
+          </span>
+          <StockDot product={p} className="mt-1 shrink-0" />
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-baseline justify-between gap-1 flex-wrap">
+            <span className="font-mono font-black text-accent-dark dark:text-accent text-sm whitespace-nowrap">
+              {fmtRs(p.sale_rate)}
+            </span>
+            {p.unit && (
+              <span className="text-[10px] text-muted font-bold whitespace-nowrap">/ {p.unit}</span>
+            )}
+          </div>
+          {(hasVariants || isScale) && (
+            <div className="flex flex-wrap items-center gap-1">
+              {hasVariants && (
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[10px] whitespace-nowrap">
+                  {p.variants.length} var
+                </span>
+              )}
+              {isScale && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] whitespace-nowrap">
+                  ⚖️ Scale
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+// ---------------- Numpad ----------------
+function Numpad({ onKey }) {
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'back'];
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {keys.map((k) => (
+        <button
+          key={k}
+          type="button"
+          onClick={() => onKey(k)}
+          className="min-h-[52px] rounded-[8px] bg-gray-100 dark:bg-white/10 hover:bg-gray-200 dark:hover:bg-white/15 font-mono font-bold text-lg text-[#111418] dark:text-gray-100 transition active:scale-95 flex items-center justify-center"
+        >
+          {k === 'back' ? (
+            <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 5H8l-5 7 5 7h13a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z" />
+              <line x1="18" y1="9" x2="12" y2="15" />
+              <line x1="12" y1="9" x2="18" y2="15" />
+            </svg>
+          ) : (
+            k
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ================= POS page =================
+export default function POS() {
+  const { t, lang } = useLang();
+  const toast = useToast();
+  const { user } = useAuth();
+  const { q, setQ } = useGlobalSearch();
+  // Connectivity: drives Dexie-first catalog + offline sale capture.
+  const { online } = useOffline();
+
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [category, setCategory] = useState('');
+  const [cart, setCart] = useState([]);
+  const [customer, setCustomer] = useState('');
+  const [discount, setDiscount] = useState(0);
+  const [taxRate, setTaxRate] = useState(0);
+  const [store, setStore] = useState({});
+  const [activePack, setActivePack] = useState(() => localStorage.getItem('shopigo_active_pack') || 'retail');
+  const [suiteModalOpen, setSuiteModalOpen] = useState(false);
+  const [cardAuthCode, setCardAuthCode] = useState('');
+  const [cardNetwork, setCardNetwork] = useState('Visa');
+  const [dbCategories, setDbCategories] = useState([]);
+  const [managerPinModal, setManagerPinModal] = useState(null);
+
+  // Listen to business pack changes dispatched by Topbar switcher or Settings
+  useEffect(() => {
+    const onPackChange = (e) => {
+      const p = e.detail?.pack || localStorage.getItem('shopigo_active_pack') || 'retail';
+      setActivePack(p);
+      setStore((prev) => ({ ...prev, business_pack: p }));
+      setCategory(''); // reset category filter to All on pack switch
+    };
+    window.addEventListener('shopigo_pack_changed', onPackChange);
+    return () => window.removeEventListener('shopigo_pack_changed', onPackChange);
+  }, []);
+
+  const currentPackKey = activePack || store.business_pack || 'retail';
+  const suiteMeta = SUITE_POS_META[currentPackKey] || SUITE_POS_META.retail;
+
+  const [variantFor, setVariantFor] = useState(null);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payMethod, setPayMethod] = useState('cash');
+  const [tendered, setTendered] = useState('');
+  const [splitRows, setSplitRows] = useState([
+    { method: 'cash', amount: '' },
+    { method: 'card', amount: '' },
+    { method: 'credit', amount: '' },
+  ]);
+  const [placing, setPlacing] = useState(false);
+
+  // Category CRUD State in POS
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [catEditing, setCatEditing] = useState(null);
+  const [catName, setCatName] = useState('');
+  const [catNameUr, setCatNameUr] = useState('');
+  const [catIcon, setCatIcon] = useState('📦');
+  const [catSort, setCatSort] = useState('0');
+  const [catSaving, setCatSaving] = useState(false);
+  const [catToDelete, setCatToDelete] = useState(null);
+
+  // Customer & Khata (Due) State in POS
+  const [customerList, setCustomerList] = useState([]);
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [newCustomerModal, setNewCustomerModal] = useState(false);
+  const [newCustForm, setNewCustForm] = useState({ name: '', phone: '', address: '', credit_limit: '50000' });
+  const [savingCust, setSavingCust] = useState(false);
+  const [dueDate, setDueDate] = useState(() => {
+    const d = new Date(Date.now() + 7 * 86400000);
+    return d.toISOString().slice(0, 10);
+  });
+  const [paidInput, setPaidInput] = useState('');
+
+  // Supermarket Weight & Grain Variant State
+  const [groceryWeightModal, setGroceryWeightModal] = useState(null);
+  const [selectedSubVariant, setSelectedSubVariant] = useState(null);
+  const [weightPreset, setWeightPreset] = useState('1kg'); // '1kg' | '500g' | '250g' | '125g' | '5kg' | '10kg' | 'custom'
+  const [customGrams, setCustomGrams] = useState('');
+  const [customKg, setCustomKg] = useState('');
+  const [customRs, setCustomRs] = useState('');
+
+  const [heldOpen, setHeldOpen] = useState(false);
+  const [held, setHeld] = useState(loadHeld);
+  const [heldToDelete, setHeldToDelete] = useState(null);
+
+  const [receipt, setReceipt] = useState(null);
+  const [receiptFormat, setReceiptFormat] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_paper_size')) || '80mm');
+  // WhatsApp receipt sharing: asks for the customer's number, then queues
+  // the receipt_share alert via /api/alerts/receipt-share.
+  const [waShare, setWaShare] = useState({ open: false, phone: '', busy: false });
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [pulseKey, setPulseKey] = useState('');
+
+  // Charge-to-table / charge-to-room (restaurant & hotel packs)
+  const [chargeOpen, setChargeOpen] = useState(null); // 'table' | 'room' | null
+  const [chargeTargets, setChargeTargets] = useState([]);
+  const [chargeLoading, setChargeLoading] = useState(false);
+
+  // Counter Station vs Cashier Desk vs Direct POS
+  const [posStation, setPosStation] = useState(() => localStorage.getItem('shopigo_pos_station_mode') || 'direct');
+  const [pendingSlips, setPendingSlips] = useState(loadCounterSlips);
+  const [activeToken, setActiveToken] = useState(null);
+  const [tokenModal, setTokenModal] = useState(null);
+  const [pendingTokensOpen, setPendingTokensOpen] = useState(false);
+  const [tokenSearch, setTokenSearch] = useState('');
+
+  const searchRef = useRef(null);
+  const discountRef = useRef(null);
+  const fontCls = lang === 'ur' ? 'font-urdu' : '';
+
+  // Real-time Counter Slip Queue listener via BroadcastChannel + storage
+  useEffect(() => {
+    const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('shopigo_counter_queue') : null;
+    if (bc) {
+      bc.onmessage = (e) => {
+        if (e.data?.type === 'NEW_TOKEN' && e.data?.slip) {
+          const incoming = e.data.slip;
+          setPendingSlips((prev) => {
+            if (prev.some((x) => x.tokenNo === incoming.tokenNo)) return prev;
+            return [incoming, ...prev];
+          });
+          if (posStation === 'cashier' || posStation === 'direct') {
+            playChime();
+            toast.success(`🎫 ${lang === 'ur' ? 'نیا کاؤنٹر بل' : 'New Counter Bill'}: Token #${incoming.tokenNo} (${fmtRs(incoming.total)})`);
+          }
+        } else if (e.data?.type === 'TOKEN_PAID' && e.data?.tokenNo) {
+          setPendingSlips((prev) => prev.filter((x) => x.tokenNo !== e.data.tokenNo));
+        }
+      };
+    }
+
+    const onStorage = (e) => {
+      if (e.key === 'shopigo_last_counter_slip' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed?.slip) {
+            setPendingSlips(loadCounterSlips());
+            if (posStation === 'cashier' || posStation === 'direct') {
+              playChime();
+            }
+          }
+        } catch {}
+      } else if (e.key === COUNTER_SLIPS_KEY) {
+        setPendingSlips(loadCounterSlips());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    return () => {
+      bc?.close();
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [posStation, lang, toast]);
+
+  // Load products + settings: local-first from Dexie (renders instantly and
+  // works offline), then refresh from the server when online and re-read the
+  // cache so Dexie stays the single source of truth.
+  useEffect(() => {
+    let alive = true;
+    const readLocal = async () => {
+      try {
+        let cached = await db.products.toArray();
+        if (!cached || cached.length === 0) {
+          await ensureDexieSeeded();
+          cached = await db.products.toArray();
+        }
+        let catRows = await db.categories.toArray();
+        let custRows = await db.customers.toArray();
+        const srows = await db.settings.toArray();
+        const smap = {};
+        srows.forEach((r) => {
+          smap[r.key] = r.value;
+        });
+        if (!alive) return false;
+        if (cached && cached.length) {
+          setProducts(cached);
+          setLoading(false);
+        }
+        if (catRows && catRows.length) {
+          setDbCategories(catRows);
+        }
+        if (custRows && custRows.length) {
+          setCustomerList(custRows);
+        }
+        if (smap.tax_rate !== undefined) setTaxRate(Number(smap.tax_rate) || 0);
+        setStore(smap);
+        const storedActivePack = localStorage.getItem('shopigo_active_pack') || smap.business_pack || 'retail';
+        setActivePack(storedActivePack);
+        return cached.length > 0;
+      } catch {
+        return false;
+      }
+    };
+    (async () => {
+      await readLocal();
+      if (navigator.onLine) {
+        try {
+          await pullAll();
+          await readLocal();
+          const [catRes, custRes] = await Promise.allSettled([
+            api('/api/categories'),
+            api('/api/customers'),
+          ]);
+          if (alive && catRes.status === 'fulfilled' && Array.isArray(catRes.value)) {
+            setDbCategories(catRes.value);
+          }
+          if (alive && custRes.status === 'fulfilled' && Array.isArray(custRes.value)) {
+            setCustomerList(custRes.value);
+          }
+        } catch (err) {
+          if (alive && err?.message !== 'UNAUTHORIZED' && err?.message !== 'NETWORK_ERROR') {
+            toast.error(err.message);
+          }
+        }
+      }
+      if (alive) setLoading(false);
+    })();
+
+    const onSyncCompleted = () => {
+      readLocal();
+    };
+    window.addEventListener('shopigo_sync_completed', onSyncCompleted);
+    window.addEventListener('shopigo_products_updated', onSyncCompleted);
+
+    return () => {
+      alive = false;
+      window.removeEventListener('shopigo_sync_completed', onSyncCompleted);
+      window.removeEventListener('shopigo_products_updated', onSyncCompleted);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // --- Category CRUD Handlers in POS ---
+  const openCatModal = () => {
+    setCatEditing(null);
+    setCatName('');
+    setCatNameUr('');
+    setCatIcon('📦');
+    setCatSort('0');
+    setCatModalOpen(true);
+  };
+
+  const editCategory = (c) => {
+    setCatEditing(c);
+    setCatName(c.name || '');
+    setCatNameUr(c.name_ur || '');
+    setCatIcon(c.icon || '📦');
+    setCatSort(String(c.sort_order || 0));
+  };
+
+  const saveCategory = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!catName.trim()) {
+      toast.error(lang === 'ur' ? 'براہ کرم زمرہ کا نام درج کریں' : 'Category name is required');
+      return;
+    }
+    setCatSaving(true);
+    try {
+      const body = {
+        name: catName.trim(),
+        name_ur: catNameUr.trim() || null,
+        icon: catIcon || '📦',
+        pack: currentPackKey || 'all',
+        sort_order: Number(catSort) || 0,
+      };
+      if (catEditing) {
+        const res = await api(`/api/categories/${catEditing.id}`, { method: 'PUT', body });
+        const updated = { ...catEditing, ...res };
+        setDbCategories((prev) => prev.map((x) => (x.id === catEditing.id ? updated : x)));
+        await db.categories.put(updated).catch(() => {});
+        toast.success(lang === 'ur' ? 'زمرہ کامیابی سے تبدیل ہو گیا' : 'Category updated');
+      } else {
+        const res = await api('/api/categories', { method: 'POST', body });
+        setDbCategories((prev) => [...prev, res]);
+        await db.categories.put(res).catch(() => {});
+        toast.success(lang === 'ur' ? 'نیا زمرہ شامل ہو گیا' : 'Category added');
+      }
+      setCatEditing(null);
+      setCatName('');
+      setCatNameUr('');
+      setCatIcon('📦');
+      setCatSort('0');
+    } catch (err) {
+      toast.error(err.message || 'Error saving category');
+    } finally {
+      setCatSaving(false);
+    }
+  };
+
+  const deleteCategory = async (c) => {
+    try {
+      await api(`/api/categories/${c.id}`, { method: 'DELETE' });
+      setDbCategories((prev) => prev.filter((x) => x.id !== c.id));
+      await db.categories.delete(c.name).catch(() => {});
+      if (category.toLowerCase() === (c.name || '').toLowerCase()) setCategory('');
+      setCatToDelete(null);
+      toast.success(lang === 'ur' ? 'زمرہ حذف کر دیا گیا' : 'Category deleted');
+    } catch (err) {
+      toast.error(err.message || 'Error deleting category');
+    }
+  };
+
+  // --- Quick Customer Creation in POS ---
+  const saveQuickCustomer = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!newCustForm.name.trim()) {
+      toast.error(lang === 'ur' ? 'گاہک کا نام درج کریں' : 'Customer name is required');
+      return;
+    }
+    setSavingCust(true);
+    try {
+      const res = await api('/api/customers', {
+        method: 'POST',
+        body: {
+          name: newCustForm.name.trim(),
+          phone: newCustForm.phone.trim() || null,
+          address: newCustForm.address.trim() || null,
+          credit_limit: Number(newCustForm.credit_limit) || 50000,
+          balance: 0,
+        },
+      });
+      setCustomerList((prev) => [res, ...prev]);
+      setSelectedCustomer(res);
+      setCustomer(res.name);
+      await db.customers.put(res).catch(() => {});
+      setNewCustomerModal(false);
+      setNewCustForm({ name: '', phone: '', address: '', credit_limit: '50000' });
+      toast.success(lang === 'ur' ? `گاہک "${res.name}" شامل ہو گیا` : `Customer "${res.name}" added`);
+    } catch (err) {
+      toast.error(err.message || 'Failed to add customer');
+    } finally {
+      setSavingCust(false);
+    }
+  };
+
+  // Autofocus search
+  useEffect(() => {
+    searchRef.current?.focus();
+  }, []);
+
+  const suiteCategories = useMemo(() => {
+    const list = [];
+    const seen = new Set();
+
+    // 1. Categories from DB matching this pack (or all commercial packs if in 'all' mode)
+    (dbCategories || []).forEach((c) => {
+      if (!c || !c.name) return;
+      const packMatch = currentPackKey === 'all' ? (c.pack !== 'hotel') : (c.pack === currentPackKey);
+      const nameKey = String(c.name).trim().toLowerCase();
+      if (packMatch && nameKey && !seen.has(nameKey)) {
+        seen.add(nameKey);
+        list.push(c);
+      }
+    });
+
+    // 2. Built-in default categories for this pack
+    const defaults = currentPackKey === 'all'
+      ? Object.values(SUITE_DEFAULT_CATS).flat()
+      : (SUITE_DEFAULT_CATS[currentPackKey] || []);
+    (defaults || []).forEach((c) => {
+      if (!c || !c.name) return;
+      const nameKey = String(c.name).trim().toLowerCase();
+      if (nameKey && !seen.has(nameKey)) {
+        seen.add(nameKey);
+        list.push(c);
+      }
+    });
+
+    // 3. Include categories from products belonging to this suite
+    (products || []).forEach((p) => {
+      if (!p || p.is_active === false) return;
+      const resolvedPack = getProductPack(p);
+      if (resolvedPack === 'hotel') return; // never show hotel in shopigo
+      const packMatch = currentPackKey === 'all' || resolvedPack === currentPackKey;
+      if (packMatch && p.category) {
+        const catKey = String(p.category).trim().toLowerCase();
+        if (catKey && !seen.has(catKey)) {
+          seen.add(catKey);
+          list.push({ name: String(p.category), icon: '📦', pack: resolvedPack });
+        }
+      }
+    });
+
+    return list.sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+  }, [dbCategories, currentPackKey, products]);
+
+  const filtered = useMemo(() => {
+    const needle = (q || '').trim().toLowerCase();
+    return (products || []).filter((p) => {
+      if (!p || p.is_active === false) return false;
+      const resolvedPack = getProductPack(p);
+      if (resolvedPack === 'hotel') return false;
+
+      // 1. Suite pack filter:
+      if (currentPackKey !== 'all') {
+        if (resolvedPack !== currentPackKey) {
+          return false;
+        }
+      }
+
+      // 2. Selected category tab filter:
+      if (category && String(p.category || '').toLowerCase() !== String(category).toLowerCase()) {
+        return false;
+      }
+
+      // 3. Search query match
+      if (!needle) return true;
+      const baseMatch = [p.name, p.name_ur, p.sku, p.barcode, p.generic_name]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(needle));
+      if (baseMatch) return true;
+      return (p.variants || []).some((vr) =>
+        [vr?.variant_name, vr?.barcode, vr?.sku].filter(Boolean).some((v) => String(v).toLowerCase().includes(needle))
+      );
+    });
+  }, [products, q, category, currentPackKey]);
+
+  // ---- Cart ops ----
+  const addToCart = useCallback(
+    (p, variant) => {
+      const stock = availStock(p, variant);
+      if (stock <= 0) return;
+      const key = `${p.id}::${variant?.id || ''}`;
+      setCart((prev) => {
+        const line = prev.find((l) => l.key === key);
+        const rate = unitPrice(p, variant);
+        if (line) {
+          if (line.qty + 1 > stock) {
+            toast.error(t('pos.outOfStock'));
+            return prev;
+          }
+          return prev.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l));
+        }
+        return [
+          ...prev,
+          {
+            key,
+            product_id: p.id,
+            variant_id: variant?.id || null,
+            name: p.name,
+            variant_name: variant?.variant_name || '',
+            sku: variant?.sku || p.sku || p.barcode || p.code || '',
+            pack_size: p.pack_size || p.pieces_per_carton || null,
+            unit: p.unit || 'Box',
+            qty: 1,
+            rate,
+            lineDisc: 0,
+            max: stock,
+          },
+        ];
+      });
+      setPulseKey(key);
+      window.setTimeout(() => setPulseKey(''), 450);
+      toast.success(`${p.name} · ${t('pos.added')}`);
+    },
+    [t, toast]
+  );
+
+  const addGroceryToCart = (p, variant, qtyKg, labelUrdu) => {
+    const stock = availStock(p, variant);
+    if (stock <= 0) {
+      toast.error(t('pos.outOfStock'));
+      return;
+    }
+    const cleanQty = Math.round(Number(qtyKg) * 1000) / 1000;
+    if (cleanQty <= 0) return;
+    const rate = unitPrice(p, variant);
+    const key = `${p.id}::${variant?.id || ''}::${cleanQty}`;
+    setCart((prev) => {
+      const line = prev.find((l) => l.key === key);
+      if (line) {
+        if (line.qty + cleanQty > stock) {
+          toast.error(t('pos.outOfStock'));
+          return prev;
+        }
+        return prev.map((l) => (l.key === key ? { ...l, qty: Math.round((l.qty + cleanQty) * 1000) / 1000 } : l));
+      }
+      return [
+        ...prev,
+        {
+          key,
+          product_id: p.id,
+          variant_id: variant?.id || null,
+          name: p.name,
+          variant_name: labelUrdu || (variant?.variant_name ? variant.variant_name : ''),
+          sku: variant?.sku || p.sku || p.barcode || p.code || '',
+          pack_size: p.pack_size || p.pieces_per_carton || null,
+          unit: p.unit || 'kg',
+          qty: cleanQty,
+          rate,
+          lineDisc: 0,
+          max: stock,
+        },
+      ];
+    });
+    setPulseKey(key);
+    window.setTimeout(() => setPulseKey(''), 450);
+    toast.success(`${p.name} (${labelUrdu || `${cleanQty} ${p.unit || 'kg'}`}) · ${t('pos.added')}`);
+  };
+
+  const bump = (key, delta) => {
+    setCart((prev) =>
+      prev
+        .map((l) => {
+          if (l.key !== key) return l;
+          let step = 1;
+          if (l.qty < 1) {
+            step = l.qty <= 0.25 ? 0.125 : (l.qty <= 0.5 ? 0.25 : 0.5);
+          }
+          const change = delta > 0 ? step : -step;
+          const qty = Math.round((l.qty + change) * 1000) / 1000;
+          if (qty > l.max) {
+            toast.error(t('pos.outOfStock'));
+            return l;
+          }
+          return { ...l, qty, lineDisc: Math.min(Number(l.lineDisc) || 0, qty * l.rate) };
+        })
+        .filter((l) => l.qty > 0)
+    );
+  };
+  const removeLine = (key) => setCart((prev) => prev.filter((l) => l.key !== key));
+
+  const chooseProduct = (p) => {
+    if (isGroceryScaleProduct(p) || (p.variants || []).length > 0) {
+      setGroceryWeightModal(p);
+      setSelectedSubVariant(p.variants?.[0] || null);
+      setWeightPreset('1kg');
+      setCustomGrams('');
+      setCustomKg('');
+      setCustomRs('');
+    } else {
+      addToCart(p, null);
+    }
+  };
+
+  // ---- Totals (line discounts -> bill discount -> promo -> tax) ----
+  const subtotal = cart.reduce((s, l) => s + l.qty * l.rate, 0);
+  const lineDiscTotal = cart.reduce((s, l) => s + Math.min(Math.max(Number(l.lineDisc) || 0, 0), l.qty * l.rate), 0);
+  const afterLine = subtotal - lineDiscTotal;
+  const billDisc = Math.min(Math.max(Number(discount) || 0, 0), afterLine);
+
+  // ---- Cashier Manager PIN Override Handlers ----
+  const handleRequestClearCart = useCallback(() => {
+    if (user?.role === 'owner' || user?.role === 'admin') {
+      setConfirmClear(true);
+    } else {
+      setManagerPinModal({
+        actionLabel: lang === 'ur' ? 'کارٹ اور بل مکمل ختم کریں (Void Cart)' : 'Void Cart / Clear Entire Bill',
+        onSuccess: () => {
+          setCart([]);
+          setDiscount(0);
+          clearPromo();
+          toast.success(lang === 'ur' ? 'مینیجر منظوری کے بعد بل صاف کر دیا گیا' : 'Bill voided with manager authorization');
+        }
+      });
+    }
+  }, [user, lang, toast]);
+
+  const handleDiscountChange = useCallback((val) => {
+    const num = Number(val) || 0;
+    const maxDiscountAllowed = Math.round(afterLine * 0.15); // 15% cashier threshold
+    if (num > maxDiscountAllowed && afterLine > 0 && user?.role !== 'owner' && user?.role !== 'admin') {
+      setManagerPinModal({
+        actionLabel: lang === 'ur' ? `خصوصی رعایت ${fmtRs(num)} (15% سے زائد)` : `High Discount Approval (${fmtRs(num)})`,
+        onSuccess: () => {
+          setDiscount(num);
+          toast.success(lang === 'ur' ? 'مینیجر رعایت منظور ہو گئی' : 'Discount approved by manager');
+        }
+      });
+    } else {
+      setDiscount(num);
+    }
+  }, [afterLine, user, lang, toast]);
+
+  // ---- Promo code ----
+  const [promoInput, setPromoInput] = useState('');
+  const [promo, setPromo] = useState(null); // {id, code, amount}
+  const [promoError, setPromoError] = useState('');
+  const [promoApplying, setPromoApplying] = useState(false);
+  const promoBase = afterLine - billDisc;
+
+  const applyPromo = useCallback(async (code) => {
+    const c = String(code || '').trim();
+    if (!c) return;
+    setPromoApplying(true);
+    setPromoError('');
+    try {
+      const r = await api('/api/promo-codes/validate', { method: 'POST', body: { code: c, bill_total: promoBase } });
+      if (r?.valid) {
+        setPromo({ id: r.promo_id, code: (r.code || c).toUpperCase(), amount: Number(r.discount_amount) || 0 });
+        toast.success(t('promo.applied'));
+      } else {
+        setPromo(null);
+        setPromoError(r?.reason || t('pos.promoInvalid'));
+      }
+    } catch (err) {
+      if (err?.message === 'NETWORK_ERROR') {
+        setPromo(null);
+        setPromoError('Offline: promo codes need a connection');
+      } else if (err?.message !== 'UNAUTHORIZED') {
+        setPromo(null);
+        setPromoError(err.message);
+      }
+    } finally {
+      setPromoApplying(false);
+    }
+  }, [promoBase, toast, t]);
+
+  const clearPromo = () => {
+    setPromo(null);
+    setPromoInput('');
+    setPromoError('');
+  };
+
+  // Keep the applied promo honest when the bill changes (debounced).
+  useEffect(() => {
+    if (!promo) return;
+    if (cart.length === 0) { clearPromo(); return; }
+    const id = window.setTimeout(async () => {
+      try {
+        const r = await api('/api/promo-codes/validate', { method: 'POST', body: { code: promo.code, bill_total: promoBase } });
+        if (r?.valid) {
+          setPromo({ id: r.promo_id, code: (r.code || promo.code).toUpperCase(), amount: Number(r.discount_amount) || 0 });
+          setPromoError('');
+        } else {
+          setPromo(null);
+          setPromoError(r?.reason || '');
+        }
+      } catch {
+        /* keep the promo; the server re-validates at sale time */
+      }
+    }, 600);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promoBase]);
+
+  const promoAmt = promo ? Math.min(promo.amount, promoBase) : 0;
+  // Loyalty redemption state
+  const [redeemLoyalty, setRedeemLoyalty] = useState(false);
+  const custLoyaltyPoints = Math.max(0, Math.floor(Number(selectedCustomer?.loyalty_points) || 0));
+  const maxLoyaltyDisc = Math.min(custLoyaltyPoints, Math.max(0, promoBase - promoAmt));
+  const loyaltyDisc = redeemLoyalty ? maxLoyaltyDisc : 0;
+
+  const taxBase = Math.max(0, promoBase - promoAmt - loyaltyDisc);
+  const tax = (taxBase * (Number(taxRate) || 0)) / 100;
+  const total = Math.max(0, taxBase + tax);
+  const saved = lineDiscTotal + billDisc + promoAmt + loyaltyDisc;
+
+  const setLineDisc = (key, v) => {
+    setCart((prev) =>
+      prev.map((l) => {
+        if (l.key !== key) return l;
+        const cap = l.qty * l.rate;
+        return { ...l, lineDisc: Math.min(Math.max(Number(v) || 0, 0), cap) };
+      })
+    );
+  };
+
+  // ---- Keyboard ----
+  useEffect(() => {
+    const onKey = (e) => {
+      if (payOpen || receipt || variantFor || heldOpen) return;
+      if (e.key === 'Enter' && document.activeElement === searchRef.current) {
+        const needle = q.trim().toLowerCase();
+        if (!needle) return;
+
+        // Direct variant barcode scan match (Candela barcode sticker scan)
+        for (const p of products) {
+          const matchedVariant = (p.variants || []).find((v) =>
+            (v.barcode && String(v.barcode).toLowerCase() === needle) ||
+            (v.variant_name && String(v.variant_name).toLowerCase() === needle)
+          );
+          if (matchedVariant) {
+            addToCart(p, matchedVariant);
+            setQ('');
+            return;
+          }
+        }
+
+        const first = filtered.find((p) => stockStatus(p) !== 'out');
+        if (first) {
+          chooseProduct(first);
+          setQ('');
+        }
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        discountRef.current?.focus();
+      } else if (e.key === 'F3') {
+        e.preventDefault();
+        holdCart();
+      } else if (e.key === 'F9') {
+        e.preventDefault();
+        if (posStation === 'counter') {
+          generateCounterSlip();
+        } else if (cart.length) {
+          openPay('cash');
+        }
+      } else if (e.key === 'F10') {
+        e.preventDefault();
+        setPendingTokensOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // ---- Counter Slips (Tokens) ----
+  const generateCounterSlip = () => {
+    if (!cart.length) return;
+    const tokenNo = nextTokenNo();
+    const slip = {
+      tokenNo,
+      timestamp: new Date().toISOString(),
+      counterName: user?.username || 'Counter 1',
+      customer: customer.trim() || t('pos.walkin'),
+      items: cart.map((it) => ({ ...it })),
+      subtotal,
+      discount: billDisc,
+      tax,
+      total,
+      saved,
+    };
+    const next = [slip, ...pendingSlips];
+    setPendingSlips(next);
+    saveCounterSlips(next);
+
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('shopigo_counter_queue');
+        bc.postMessage({ type: 'NEW_TOKEN', slip });
+        bc.close();
+      }
+      localStorage.setItem('shopigo_last_counter_slip', JSON.stringify({ slip, time: Date.now() }));
+    } catch {}
+
+    setTokenModal(slip);
+    setCart([]);
+    setDiscount(0);
+    clearPromo();
+    setCustomer('');
+    toast.success(lang === 'ur' ? `🎫 ٹوکن سلپ #${tokenNo} جاری ہو گئی!` : `🎫 Counter Token #${tokenNo} Issued!`);
+  };
+
+  const loadTokenToCashier = (slip) => {
+    setCart(slip.items.map((it) => ({ ...it })));
+    setCustomer(slip.customer || '');
+    setDiscount(slip.discount || 0);
+    setActiveToken(slip.tokenNo);
+    setPendingTokensOpen(false);
+    toast.success(lang === 'ur' ? `ٹوکن #${slip.tokenNo} کیشئر ڈیسک پر لوڈ ہو گیا` : `Token #${slip.tokenNo} loaded to Cashier Desk`);
+  };
+
+  const handleQuickTokenLoad = (raw) => {
+    const clean = raw.replace(/[#tT-]/g, '').trim();
+    if (!clean) return;
+    const found = pendingSlips.find((s) => s.tokenNo.replace(/[#tT-]/g, '') === clean);
+    if (found) {
+      loadTokenToCashier(found);
+      setTokenSearch('');
+    } else {
+      toast.error(lang === 'ur' ? `ٹوکن #${raw} نہیں ملا` : `Token #${raw} not found in pending queue`);
+    }
+  };
+
+  const deleteCounterSlip = (tokenNo) => {
+    const next = pendingSlips.filter((s) => s.tokenNo !== tokenNo);
+    setPendingSlips(next);
+    saveCounterSlips(next);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('shopigo_counter_queue');
+        bc.postMessage({ type: 'TOKEN_PAID', tokenNo });
+        bc.close();
+      }
+    } catch {}
+    toast.success(`Token #${tokenNo} deleted`);
+  };
+
+  // ---- Hold ----
+  const holdCart = () => {
+    if (!cart.length) return;
+    const entry = {
+      id: Date.now(),
+      at: new Date().toISOString(),
+      cashier: user?.username || '',
+      customer,
+      items: cart,
+      discount,
+      taxRate,
+    };
+    const next = [entry, ...held];
+    setHeld(next);
+    saveHeld(next);
+    setCart([]);
+    setDiscount(0);
+    clearPromo();
+    setCustomer('');
+    toast.success(t('pos.heldToast'));
+  };
+
+  const resumeHeld = (h) => {
+    setCart((prev) => {
+      const merged = [...prev];
+      h.items.forEach((item) => {
+        const ex = merged.find((l) => l.key === item.key);
+        if (ex) ex.qty = Math.min(ex.qty + item.qty, item.max);
+        else merged.push({ ...item });
+      });
+      return merged;
+    });
+    if (h.customer) setCustomer(h.customer);
+    setDiscount(h.discount || 0);
+    setTaxRate(h.taxRate || 0);
+    clearPromo();
+    const next = held.filter((x) => x.id !== h.id);
+    setHeld(next);
+    saveHeld(next);
+    setHeldOpen(false);
+    toast.success(t('pos.resumed'));
+  };
+
+  // ---- Payment ----
+  const openPay = (method) => {
+    if (!cart.length) return;
+    setPayMethod(method);
+    if (method === 'credit') {
+      setPaidInput('0');
+      setTendered('0');
+    } else {
+      setPaidInput(String(Math.round(total)));
+      setTendered(String(Math.round(total)));
+    }
+    setSplitRows([
+      { method: 'cash', amount: '' },
+      { method: 'card', amount: '' },
+      { method: 'credit', amount: '' },
+    ]);
+    setPayOpen(true);
+  };
+
+  const numKey = (k) => {
+    if (k === 'C') {
+      setTendered('');
+      setPaidInput('');
+    } else if (k === 'back') {
+      setTendered((s) => s.slice(0, -1));
+      setPaidInput((s) => s.slice(0, -1));
+    } else {
+      setTendered((s) => (s + k).replace(/^0+(?=\d)/, '').slice(0, 10));
+      setPaidInput((s) => (s + k).replace(/^0+(?=\d)/, '').slice(0, 10));
+    }
+  };
+
+  const tenderedTotal =
+    payMethod === 'split'
+      ? splitRows.reduce((s, r) => s + (Number(r.amount) || 0), 0)
+      : (tendered !== '' ? Number(tendered) || 0 : (Number(paidInput) || 0));
+
+  const resolvedPaidAmount = Math.max(0, Math.min(total, paidInput !== '' ? Number(paidInput) || 0 : (payMethod === 'credit' ? 0 : tenderedTotal)));
+  const dueAmount = Math.max(0, Math.round((total - resolvedPaidAmount) * 100) / 100);
+  const change = Math.max(0, tenderedTotal - resolvedPaidAmount);
+
+  const hasCustomer = Boolean(selectedCustomer) || customer.trim().length > 0;
+  const canComplete =
+    cart.length > 0 &&
+    !placing &&
+    (dueAmount > 0
+      ? hasCustomer
+      : (payMethod === 'credit' ? hasCustomer : (tenderedTotal >= total || resolvedPaidAmount >= total)));
+
+  // ---- Charge to table / room ----
+  const openCharge = async (kind) => {
+    setChargeOpen(kind);
+    setChargeLoading(true);
+    try {
+      const data = kind === 'table' ? await api('/api/tables') : await api('/api/rooms');
+      let list = Array.isArray(data) ? data : data?.data || [];
+      if (kind === 'room') list = list.filter((r) => r.status === 'occupied');
+      setChargeTargets(list);
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+      setChargeTargets([]);
+    } finally {
+      setChargeLoading(false);
+    }
+  };
+
+  const completeCharge = async (target) => {
+    if (!cart.length || placing || !chargeOpen) return;
+    const kind = chargeOpen;
+    setPlacing(true);
+    try {
+      const payload = {
+        items: cart.map((l) => ({
+          product_id: l.product_id,
+          variant_id: l.variant_id,
+          qty: l.qty,
+          rate: l.rate,
+          line_discount: Math.round((Number(l.lineDisc) || 0) * 100) / 100,
+        })),
+        discount: Math.round(billDisc),
+        promo_code_id: promo ? promo.id : undefined,
+        tax: Math.round(tax * 100) / 100,
+        payment_method: kind,
+        tendered: total,
+        change: 0,
+        customer_name: customer.trim() || t('pos.walkin'),
+      };
+      if (kind === 'table') payload.table_id = target.id;
+      else payload.room_id = target.id;
+      await salesApi.create(payload);
+      const label = target.name || target.room_no || target.number || `#${target.id}`;
+      setChargeOpen(null);
+      setPayOpen(false);
+      setCart([]);
+      setDiscount(0);
+      clearPromo();
+      setCustomer('');
+      toast.success(`${t(kind === 'table' ? 'pos.chargedTable' : 'pos.chargedRoom')} ${label}`);
+      productsApi
+        .list()
+        .then((prods) => setProducts(Array.isArray(prods) ? prods : prods?.data || []))
+        .catch(() => {});
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  // ---- Offline sale: queue in the Dexie outbox with a provisional local
+  // invoice no (L-<yymmdd>-<seq>). It syncs via /api/sync/push later; the
+  // server mints the real INV- number and deducts authoritative stock.
+  const completeSaleOffline = async () => {
+    if (!canComplete || placing) return;
+    setPlacing(true);
+    try {
+      const client_uuid = crypto.randomUUID();
+      const invoice_no = await nextLocalInvoiceNo();
+      const now = new Date().toLocaleString('en-PK');
+      const activeCust = selectedCustomer || (customer.trim() ? { name: customer.trim() } : null);
+      const items = cart.map((l) => ({
+        product_id: l.product_id,
+        variant_id: l.variant_id,
+        // name/variant_name are local-only (ignored by the server) so the
+        // sale can be reprinted from the outbox while offline.
+        name: l.name,
+        variant_name: l.variant_name,
+        qty: l.qty,
+        rate: l.rate,
+        line_discount: Math.round((Number(l.lineDisc) || 0) * 100) / 100,
+      }));
+      await db.outbox.add({
+        client_uuid,
+        invoice_no, // local display only — server mints the real INV- number on sync
+        items,
+        subtotal: Math.round(subtotal * 100) / 100,
+        discount: Math.round(billDisc),
+        tax: Math.round(tax * 100) / 100,
+        total: Math.round(total * 100) / 100,
+        payment_method: payMethod,
+        tendered: tenderedTotal,
+        paid_amount: resolvedPaidAmount,
+        due_amount: dueAmount,
+        due_date: dueDate,
+        customer_id: selectedCustomer?.id || null,
+        change: Math.round(change * 100) / 100,
+        customer_name: activeCust?.name || t('pos.walkin'),
+        created_local: new Date().toISOString(),
+      });
+      // Provisional stock decrement in the local cache so the same item can't
+      // be oversold offline. The next server pull replaces this with truth.
+      for (const l of cart) {
+        try {
+          const p = await db.products.get(l.product_id);
+          if (!p) continue;
+          if (l.variant_id && Array.isArray(p.variants)) {
+            const v = p.variants.find((x) => x.id === l.variant_id);
+            if (v) v.stock_qty = Math.max(0, Number(v.stock_qty) - l.qty);
+            await db.products.put(p);
+          } else {
+            const stock = Math.max(0, Number(p.stock_qty) - l.qty);
+            await db.products.update(l.product_id, { stock_qty: stock, stock });
+          }
+        } catch {
+          /* non-fatal */
+        }
+      }
+      const fresh = await db.products.toArray().catch(() => null);
+      if (fresh) setProducts(fresh);
+
+      const custNewBal = selectedCustomer ? (Number(selectedCustomer.balance) || 0) + dueAmount : (dueAmount > 0 ? dueAmount : undefined);
+      setReceipt({
+        sale_id: null,
+        invoice_no,
+        date: now,
+        cashier: user?.username || '',
+        customer_name: activeCust?.name || t('pos.walkin'),
+        customer_balance: custNewBal,
+        paid_amount: resolvedPaidAmount,
+        due_amount: dueAmount,
+        due_date: dueDate,
+        payment_method: payMethod,
+        items: cart.map((l) => ({
+          name: l.name,
+          variant_name: l.variant_name,
+          sku: l.sku || '',
+          ctn: l.ctn ?? (l.pack_size ? Math.floor(l.qty / l.pack_size) : '-'),
+          qty: l.qty,
+          box_qty: l.qty,
+          free_units: l.free_units || '-',
+          rate: l.rate,
+          amount: l.qty * l.rate,
+          gross: l.qty * l.rate,
+          line_discount: Number(l.lineDisc) || 0,
+          net: l.qty * l.rate - (Number(l.lineDisc) || 0),
+        })),
+        subtotal,
+        discount: billDisc,
+        tax,
+        total,
+        tendered: tenderedTotal,
+        change,
+        pending_sync: true,
+      });
+      if (activeToken) {
+        const nextSlips = loadCounterSlips().filter((s) => s.tokenNo !== activeToken);
+        saveCounterSlips(nextSlips);
+        setPendingSlips(nextSlips);
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            const bc = new BroadcastChannel('shopigo_counter_queue');
+            bc.postMessage({ type: 'TOKEN_PAID', tokenNo: activeToken });
+            bc.close();
+          }
+        } catch {}
+        setActiveToken(null);
+      }
+      if (selectedCustomer && dueAmount > 0) {
+        const nextBal = (Number(selectedCustomer.balance) || 0) + dueAmount;
+        setCustomerList((prev) =>
+          prev.map((c) => (c.id === selectedCustomer.id ? { ...c, balance: nextBal } : c))
+        );
+        setSelectedCustomer((prev) => (prev ? { ...prev, balance: nextBal } : null));
+        db.customers.update(selectedCustomer.id, { balance: nextBal }).catch(() => {});
+      }
+      setPayOpen(false);
+      setCart([]);
+      setDiscount(0);
+      clearPromo();
+      setCustomer('');
+      setSelectedCustomer(null);
+      setPaidInput('');
+      toast.success('Saved offline — will sync');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  const completeSale = async () => {
+    if (!canComplete) return;
+    // Offline: queue the sale locally; it syncs via the outbox later.
+    if (!online) return completeSaleOffline();
+    setPlacing(true);
+    try {
+      const activeCust = selectedCustomer || (customer.trim() ? { name: customer.trim() } : null);
+      const payload = {
+        items: cart.map((l) => ({
+          product_id: l.product_id,
+          variant_id: l.variant_id,
+          qty: l.qty,
+          rate: l.rate,
+          line_discount: Math.round((Number(l.lineDisc) || 0) * 100) / 100,
+        })),
+        discount: Math.round(billDisc),
+        promo_code_id: promo ? promo.id : undefined,
+        loyalty_points_redeemed: redeemLoyalty ? Math.round(loyaltyDisc) : 0,
+        tax: Math.round(tax * 100) / 100,
+        payment_method: payMethod,
+        tendered: tenderedTotal,
+        paid_amount: resolvedPaidAmount,
+        due_amount: dueAmount,
+        due_date: dueDate,
+        customer_id: selectedCustomer?.id || undefined,
+        customer_name: activeCust?.name || t('pos.walkin'),
+        ...(payMethod === 'card' ? { card_auth_code: cardAuthCode, card_network: cardNetwork } : {}),
+        ...(payMethod === 'split'
+          ? { split: splitRows.filter((r) => Number(r.amount) > 0) }
+          : {}),
+      };
+      const res = await salesApi.create(payload);
+      const now = new Date().toLocaleString('en-PK');
+      const custNewBal = selectedCustomer ? (Number(selectedCustomer.balance) || 0) + dueAmount : (dueAmount > 0 ? dueAmount : undefined);
+      setReceipt({
+        sale_id: res.id,
+        invoice_no: res.invoice_no,
+        date: now,
+        cashier: user?.username || '',
+        customer_name: activeCust?.name || t('pos.walkin'),
+        customer_balance: custNewBal,
+        paid_amount: resolvedPaidAmount,
+        due_amount: dueAmount,
+        due_date: dueDate,
+        payment_method: payMethod,
+        card_network: payMethod === 'card' ? cardNetwork : undefined,
+        card_auth_code: payMethod === 'card' ? cardAuthCode : undefined,
+        items: cart.map((l) => ({
+          name: l.name,
+          variant_name: l.variant_name,
+          sku: l.sku || '',
+          ctn: l.ctn ?? (l.pack_size ? Math.floor(l.qty / l.pack_size) : '-'),
+          qty: l.qty,
+          box_qty: l.qty,
+          free_units: l.free_units || '-',
+          rate: l.rate,
+          amount: l.qty * l.rate,
+          gross: l.qty * l.rate,
+          line_discount: Number(l.lineDisc) || 0,
+          net: l.qty * l.rate - (Number(l.lineDisc) || 0),
+        })),
+        subtotal,
+        discount: billDisc,
+        promo_code: promo?.code,
+        promo_discount: promoAmt,
+        tax,
+        total: res.total ?? total,
+        tendered: tenderedTotal,
+        change: res.change ?? change,
+      });
+      if (activeToken) {
+        const nextSlips = loadCounterSlips().filter((s) => s.tokenNo !== activeToken);
+        saveCounterSlips(nextSlips);
+        setPendingSlips(nextSlips);
+        try {
+          if (typeof BroadcastChannel !== 'undefined') {
+            const bc = new BroadcastChannel('shopigo_counter_queue');
+            bc.postMessage({ type: 'TOKEN_PAID', tokenNo: activeToken });
+            bc.close();
+          }
+        } catch {}
+        setActiveToken(null);
+      }
+      if (selectedCustomer && dueAmount > 0) {
+        const nextBal = (Number(selectedCustomer.balance) || 0) + dueAmount;
+        setCustomerList((prev) =>
+          prev.map((c) => (c.id === selectedCustomer.id ? { ...c, balance: nextBal } : c))
+        );
+        setSelectedCustomer((prev) => (prev ? { ...prev, balance: nextBal } : null));
+        db.customers.update(selectedCustomer.id, { balance: nextBal }).catch(() => {});
+      }
+      setPayOpen(false);
+      setCart([]);
+      setDiscount(0);
+      clearPromo();
+      setCustomer('');
+      setSelectedCustomer(null);
+      setPaidInput('');
+      toast.success(t('pos.saleDone'));
+      // refresh stock quietly
+      productsApi
+        .list()
+        .then((prods) => setProducts(Array.isArray(prods) ? prods : prods?.data || []))
+        .catch(() => {});
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 h-full flex-1 min-h-0 overflow-hidden">
+      {/* ============ TOP STATION & QUEUE CONTROL BAR ============ */}
+      <div className="card p-2 px-3 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900/90 border border-line shadow-sm shrink-0">
+        {/* Station Mode Switcher */}
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-white/5">
+          <button
+            type="button"
+            onClick={() => { setPosStation('counter'); localStorage.setItem('shopigo_pos_station_mode', 'counter'); }}
+            className={cx(
+              'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer',
+              posStation === 'counter'
+                ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5'
+            )}
+          >
+            <span>🛒</span>
+            <span className={fontCls}>{lang === 'ur' ? 'کاؤنٹر کلرک (ٹوکن)' : 'Counter Clerk (Token Slip)'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setPosStation('cashier'); localStorage.setItem('shopigo_pos_station_mode', 'cashier'); }}
+            className={cx(
+              'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 relative cursor-pointer',
+              posStation === 'cashier'
+                ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-slate-950 shadow-md font-black'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5'
+            )}
+          >
+            <span>💰</span>
+            <span className={fontCls}>{lang === 'ur' ? 'مین کیشئر / ایڈمن ڈیسک' : 'Cashier Desk (Collect & Pay)'}</span>
+            {pendingSlips.length > 0 && (
+              <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center animate-pulse">
+                {pendingSlips.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setPosStation('direct'); localStorage.setItem('shopigo_pos_station_mode', 'direct'); }}
+            className={cx(
+              'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer',
+              posStation === 'direct'
+                ? 'bg-blue-600 text-white shadow-md font-black'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5'
+            )}
+          >
+            <span>⚡</span>
+            <span className={fontCls}>{lang === 'ur' ? 'ایکسپریس آل ان ون' : 'Express Direct POS'}</span>
+          </button>
+        </div>
+
+        {/* Active Business Mode Switcher Pill */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSuiteModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-bold transition shadow-xs cursor-pointer"
+            title={lang === 'ur' ? 'کاروباری ماڈل تبدیل کریں' : 'Switch Business Suite'}
+          >
+            <span className="text-base">{suiteMeta.icon}</span>
+            <span className={fontCls}>{lang === 'ur' ? suiteMeta.nameUr : suiteMeta.nameEn}</span>
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-300">▾</span>
+          </button>
+        </div>
+
+        {/* Quick Pending Counter Slips Lookup / Drawer */}
+        <div className="flex items-center gap-2">
+          {posStation === 'cashier' && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={tokenSearch}
+                onChange={(e) => setTokenSearch(e.target.value.toUpperCase())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleQuickTokenLoad(tokenSearch);
+                  }
+                }}
+                placeholder="Token # (e.g. 101)"
+                className="input !min-h-[36px] !py-1 w-32 font-mono text-xs text-center uppercase"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                className="!min-h-[36px] !px-3 !text-xs font-bold"
+                onClick={() => handleQuickTokenLoad(tokenSearch)}
+              >
+                ⚡ Load
+              </Button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setPendingTokensOpen(true)}
+            className={cx(
+              'px-3.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap',
+              pendingSlips.length > 0
+                ? 'bg-amber-500/20 border-amber-500/50 text-amber-700 dark:text-amber-300 ring-2 ring-amber-500/20 shadow-md animate-pulse'
+                : 'bg-slate-100 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-700'
+            )}
+          >
+            <span>🎫</span>
+            <span className={fontCls}>{lang === 'ur' ? 'پینڈنگ کاؤنٹر ٹوکنز' : 'Pending Bills (F10)'}</span>
+            <span className="font-mono px-2 py-0.5 rounded-full bg-emerald-600 dark:bg-black/40 font-black text-[11px] text-white">
+              {pendingSlips.length}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-col lg:flex-row gap-3 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
+        {/* ============ LEFT 65% — products ============ */}
+        <section className="lg:flex-[62] xl:flex-[65] min-w-0 flex flex-col gap-2 min-h-[380px] lg:min-h-0 lg:h-full lg:overflow-hidden">
+          <div className="relative shrink-0">
+            <IconSearch className="w-5 h-5 absolute start-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
+            <input
+              ref={searchRef}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder={t('pos.search')}
+              className="input ps-10 pe-4 !min-h-[46px] text-sm shadow-sm"
+            />
+          </div>
+
+          <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 custom-scrollbar shrink-0">
+            <button
+              onClick={() => setCategory('')}
+              className={cx(
+                'chip flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold shrink-0 transition-all cursor-pointer',
+                !category
+                  ? 'bg-emerald-600 text-white border-emerald-500 shadow-md shadow-emerald-600/30 ring-2 ring-emerald-500/30 font-black'
+                  : 'bg-surface dark:bg-[#151b22] border-line dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-emerald-500/60 hover:shadow-[0_0_12px_rgba(16,185,129,0.25)] hover:scale-105'
+              )}
+            >
+              <span>✨</span>
+              <span className={fontCls}>{t('pos.allCats')}</span>
+            </button>
+            {suiteCategories.map((c) => {
+              const isSelected = category.toLowerCase() === c.name.toLowerCase();
+              const label = lang === 'ur' && c.name_ur ? c.name_ur : c.name;
+              return (
+                <button
+                  key={c.name}
+                  onClick={() => setCategory(isSelected ? '' : c.name)}
+                  className={cx(
+                    'chip flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold shrink-0 transition-all cursor-pointer',
+                    isSelected
+                      ? 'bg-emerald-600 text-white border-emerald-500 shadow-md shadow-emerald-600/30 ring-2 ring-emerald-500/30 font-black'
+                      : 'bg-surface dark:bg-[#151b22] border-line dark:border-white/10 text-gray-700 dark:text-gray-300 hover:border-emerald-500/60 hover:shadow-[0_0_12px_rgba(16,185,129,0.25)] hover:scale-105'
+                  )}
+                >
+                  <span>{c.icon || '📦'}</span>
+                  <span className={fontCls}>{label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={openCatModal}
+              className="chip flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold shrink-0 transition-all cursor-pointer bg-slate-800 text-amber-300 border border-amber-500/40 hover:bg-slate-700 hover:border-amber-400"
+              title={lang === 'ur' ? 'زمرہ جات شامل، تبدیل یا حذف کریں' : 'Add, Edit, or Delete Categories'}
+            >
+              <span>📂</span>
+              <span className={fontCls}>{lang === 'ur' ? '+ زمرہ جات' : '+ Manage Cats'}</span>
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pe-1">
+            {loading ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5">
+                {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-[96px]" />)}
+              </div>
+            ) : filtered.length === 0 ? (
+              <EmptyState
+                icon={<IconBox className="w-7 h-7" />}
+                title={t('prod.noProducts')}
+                message={t('prod.noProductsHint')}
+              />
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5">
+                {filtered.map((p) => (
+                  <ProductTile key={p.id} p={p} onAdd={chooseProduct} pulse={pulseKey === `${p.id}::`} />
+                ))}
+              </div>
+            )}
+          </div>
+          <p className="text-xs text-muted hidden lg:block shrink-0 ps-14">{t('pos.kbd')}</p>
+        </section>
+
+        {/* ============ RIGHT CART ============ */}
+        <aside className="w-full lg:w-[350px] xl:w-[390px] 2xl:w-[420px] shrink-0 card flex flex-col min-h-[360px] lg:min-h-0 lg:h-full lg:overflow-hidden shadow-sm">
+          {activeToken && (
+            <div className="p-2.5 bg-amber-500/15 border-b border-amber-500/30 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">🎫</span>
+                <div>
+                  <span className="font-mono font-black text-xs text-amber-300">TOKEN #{activeToken}</span>
+                  <p className="text-[10px] text-amber-200/80">Counter Bill Loaded · Ready for payment</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveToken(null);
+                  setCart([]);
+                  setCustomer('');
+                  setDiscount(0);
+                }}
+                className="text-xs text-amber-300/80 hover:text-amber-200 font-bold cursor-pointer"
+              >
+                ✕ Unload
+              </button>
+            </div>
+          )}
+
+          {/* Dynamic Industry Cart Header */}
+          <div className="px-4 py-3 bg-slate-100 dark:bg-slate-800/80 border-b border-line dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5">
+              <span className="text-2xl">{suiteMeta.icon}</span>
+              <div>
+                <h3 className={cx('text-sm font-black text-slate-900 dark:text-white leading-tight', fontCls)}>
+                  {lang === 'ur' ? suiteMeta.cartTitleUr : suiteMeta.cartTitleEn}
+                </h3>
+                <span className="text-[10px] text-muted font-mono uppercase tracking-wider">{currentPackKey} mode</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-mono font-black text-xs">
+                {cart.length} {cart.length === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+          </div>
+
+          <div className="p-3 border-b border-line dark:border-white/10 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className={cx('text-xs font-bold text-gray-700 dark:text-gray-300 flex items-center gap-1.5', fontCls)}>
+                <span>👤</span>
+                <span>{t('pos.customer')} / {lang === 'ur' ? 'گاہک کھاتہ' : 'Customer Khata'}</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setNewCustomerModal(true)}
+                className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <span>+</span>
+                <span>{lang === 'ur' ? 'نیا گاہک' : 'New Customer'}</span>
+              </button>
+            </div>
+
+            <div className="relative">
+              <select
+                value={selectedCustomer ? selectedCustomer.id : (customer ? 'custom' : '')}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) {
+                    setSelectedCustomer(null);
+                    setCustomer('');
+                  } else if (val === 'custom') {
+                    setSelectedCustomer(null);
+                  } else {
+                    const found = customerList.find((c) => String(c.id) === String(val));
+                    if (found) {
+                      setSelectedCustomer(found);
+                      setCustomer(found.name);
+                    }
+                  }
+                }}
+                className="w-full text-xs font-semibold px-2.5 py-2 rounded-xl border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              >
+                <option value="">{t('pos.walkin')} ({lang === 'ur' ? 'کیش واک ان' : 'Walk-in Cash'})</option>
+                {customerList.map((c) => {
+                  const bal = Number(c.balance) || 0;
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.phone ? `(${c.phone})` : ''} {bal > 0 ? `· Udhar: Rs ${bal.toLocaleString('en-PK')}` : ''}
+                    </option>
+                  );
+                })}
+                {customer && !selectedCustomer && (
+                  <option value="custom">✍️ {customer} ({lang === 'ur' ? 'کسٹم نام' : 'Custom Name'})</option>
+                )}
+              </select>
+            </div>
+
+            {selectedCustomer ? (
+              <div className="space-y-1.5">
+                <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-between text-xs">
+                  <div>
+                    <span className="font-bold text-amber-900 dark:text-amber-200">{selectedCustomer.name}</span>
+                    {selectedCustomer.phone && <span className="text-[10px] text-muted block">{selectedCustomer.phone}</span>}
+                  </div>
+                  <div className="text-end">
+                    <span className="text-[10px] text-muted block">{lang === 'ur' ? 'سابقہ ادھار' : 'Previous Due'}</span>
+                    <span className={cx('font-mono font-black', Number(selectedCustomer.balance) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400')}>
+                      {fmtRs(selectedCustomer.balance || 0)}
+                    </span>
+                  </div>
+                </div>
+                {custLoyaltyPoints > 0 && (
+                  <div className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm">🪙</span>
+                      <div>
+                        <span className="font-bold text-amber-900 dark:text-amber-200 text-[11px]">
+                          {custLoyaltyPoints} {lang === 'ur' ? 'پوائنٹس' : 'Points'} ({fmtRs(custLoyaltyPoints)})
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRedeemLoyalty(!redeemLoyalty)}
+                      className={cx(
+                        'px-2 py-0.5 rounded text-[10px] font-extrabold transition cursor-pointer',
+                        redeemLoyalty
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                      )}
+                    >
+                      {redeemLoyalty ? (lang === 'ur' ? '✓ استعمال شدہ' : '✓ Applied') : (lang === 'ur' ? 'استعمال کریں' : 'Redeem')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Input
+                value={customer}
+                onChange={(e) => {
+                  setCustomer(e.target.value);
+                  setSelectedCustomer(null);
+                }}
+                placeholder={lang === 'ur' ? 'یا گاہک کا نام ٹائپ کریں...' : 'Or enter custom customer name...'}
+                className="!text-xs !min-h-[34px] !py-1"
+              />
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            {cart.length === 0 ? (
+              <div className="h-full grid place-items-center text-center py-8">
+                <div>
+                  <div className="w-16 h-16 mx-auto mb-3 rounded-3xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-3xl shadow-xs">
+                    {suiteMeta.icon}
+                  </div>
+                  <p className={cx('font-black text-gray-800 dark:text-gray-200 text-sm', fontCls)}>
+                    {lang === 'ur' ? suiteMeta.cartTitleUr : suiteMeta.cartTitleEn} {lang === 'ur' ? 'خالی ہے' : 'is empty'}
+                  </p>
+                  <p className={cx('text-xs text-muted mt-1 max-w-[240px] mx-auto leading-relaxed', fontCls)}>
+                    {lang === 'ur' ? suiteMeta.emptyHintUr : suiteMeta.emptyHintEn}
+                  </p>
+                  {/* Industry workflow quick jump shortcuts */}
+                  <div className="mt-4 flex flex-wrap gap-1.5 justify-center">
+                    {(currentPackKey === 'chakki' || currentPackKey === 'all') && (
+                      <Link to="/chakki" className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
+                        🌾 {lang === 'ur' ? 'آٹا چکی پسائی و اسٹاک' : 'Chakki Operations'}
+                      </Link>
+                    )}
+                    {(currentPackKey === 'cosmetics' || currentPackKey === 'all') && (
+                      <Link to="/products" className="px-2.5 py-1 rounded-lg bg-pink-500/10 hover:bg-pink-500/20 text-pink-600 dark:text-pink-400 text-xs font-bold transition">
+                        💄 {lang === 'ur' ? 'کاسمیٹکس پروڈکٹس' : 'Cosmetics Products'}
+                      </Link>
+                    )}
+                    {(currentPackKey === 'garments' || currentPackKey === 'all') && (
+                      <Link to="/uniform-matrix" className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
+                        👗 {lang === 'ur' ? 'سائز میٹرکس' : 'Size Matrix'}
+                      </Link>
+                    )}
+                    {(currentPackKey === 'grocery' || currentPackKey === 'pharmacy' || currentPackKey === 'all') && (
+                      <Link to="/expiry" className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
+                        ⏳ {lang === 'ur' ? 'ایکسپائری چیک' : 'Expiry Check'}
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              cart.map((l) => (
+                <div key={l.key} className="p-2.5 rounded-[8px] bg-gray-50 dark:bg-white/5 border border-line dark:border-white/10">
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-bold truncate text-[#111418] dark:text-gray-100">{l.name}</div>
+                      {l.variant_name && <div className="text-xs text-muted">{l.variant_name}</div>}
+                      <div className="text-xs font-mono text-muted">{fmtRs(l.rate)}</div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button onClick={() => bump(l.key, -1)} aria-label="decrease" className="w-9 h-9 grid place-items-center rounded-[8px] bg-white dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent">
+                        <IconMinus className="w-4 h-4" />
+                      </button>
+                      <span className="w-8 text-center font-mono font-bold">{l.qty}</span>
+                      <button onClick={() => bump(l.key, 1)} aria-label="increase" className="w-9 h-9 grid place-items-center rounded-[8px] bg-white dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent">
+                        <IconPlus className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="w-20 text-end font-mono font-bold text-[15px]">{fmtRs(l.qty * l.rate - (Number(l.lineDisc) || 0))}</div>
+                    <button onClick={() => removeLine(l.key)} aria-label="remove" className="w-9 h-9 grid place-items-center rounded-[8px] text-muted hover:text-danger hover:bg-red-50 dark:hover:bg-red-500/10">
+                      <IconTrash className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 mt-1.5">
+                    <label className={cx('text-xs text-muted', fontCls)}>{t('pos.lineDisc')}</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={l.lineDisc || ''}
+                      placeholder="0"
+                      onChange={(e) => setLineDisc(l.key, e.target.value)}
+                      className="input !min-h-[32px] !py-1 w-24 text-end font-mono !text-xs"
+                    />
+                    {Number(l.lineDisc) > 0 && (
+                      <span className="text-xs font-mono text-success">− {fmtRs(l.lineDisc)}</span>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Totals */}
+          <div className="p-3 border-t border-line dark:border-white/10 space-y-1.5 bg-gray-50/70 dark:bg-white/[0.02] shrink-0">
+            <div className="flex justify-between text-xs font-semibold">
+              <span className="text-muted">{t('pos.subtotal')}</span>
+              <span className="font-mono">{fmtRs(subtotal)}</span>
+            </div>
+
+            {/* Discount & Tax Compact Row */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex items-center justify-between gap-1.5">
+                <label className={cx('text-xs text-muted truncate', fontCls)}>{t('pos.discount')}</label>
+                <input
+                  ref={discountRef}
+                  type="number"
+                  min="0"
+                  value={discount || ''}
+                  placeholder="0"
+                  onChange={(e) => handleDiscountChange(e.target.value)}
+                  className="input !min-h-[32px] !py-1 w-20 text-end font-mono text-xs"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-1.5">
+                <label className={cx('text-xs text-muted truncate', fontCls)}>{t('pos.tax')}</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={taxRate || ''}
+                  placeholder="0"
+                  onChange={(e) => setTaxRate(Number(e.target.value) || 0)}
+                  className="input !min-h-[32px] !py-1 w-16 text-end font-mono text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Promo code */}
+            <div className="space-y-0.5">
+              {promo ? (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-success truncate">
+                    ✓ {promo.code} · − {fmtRs(promoAmt)}
+                  </span>
+                  <button onClick={clearPromo} className="text-[11px] font-bold text-muted hover:text-danger cursor-pointer">
+                    {t('promo.remove')}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={promoInput}
+                    onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); setPromoError(''); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyPromo(promoInput); } }}
+                    placeholder={t('promo.placeholder')}
+                    className="input !min-h-[32px] !py-1 flex-1 font-mono uppercase text-xs"
+                  />
+                  <Button variant="secondary" className="!min-h-[32px] !px-3 !text-xs font-bold" onClick={() => applyPromo(promoInput)} disabled={promoApplying || !promoInput.trim() || !cart.length}>
+                    {promoApplying ? '…' : t('promo.apply')}
+                  </Button>
+                </div>
+              )}
+              {promoError && <p className="text-[11px] text-danger font-bold">{promoError}</p>}
+            </div>
+
+            {saved > 0 && (
+              <div className="flex justify-between text-xs font-bold text-success">
+                <span>{t('pos.youSaved')}</span>
+                <span className="font-mono">{fmtRs(saved)}</span>
+              </div>
+            )}
+
+            <div className="flex justify-between items-baseline pt-0.5">
+              <span className={cx('font-extrabold text-sm', fontCls)}>{t('pos.total')}</span>
+              <span className="font-mono font-black text-2xl text-accent-dark dark:text-accent leading-none">
+                {fmtRs(total)}
+              </span>
+            </div>
+
+            {posStation === 'counter' ? (
+              <div className="space-y-1.5 pt-1">
+                <Button
+                  className="w-full !min-h-[46px] !text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2"
+                  onClick={generateCounterSlip}
+                  disabled={!cart.length}
+                >
+                  <span className="text-lg">🎫</span>
+                  <span>{lang === 'ur' ? 'کاؤنٹر ٹوکن پرچی جاری کریں (F9)' : 'Issue Counter Slip / Token (F9)'}</span>
+                </Button>
+                <p className="text-[10px] text-center text-amber-400/80 font-medium">
+                  {lang === 'ur' ? 'گاہک یہ پرچی لے کر مین کیشئر پر ادائیگی کرے گا' : 'Customer pays at Cashier Desk with this token ticket'}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                <Button className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('cash')} disabled={!cart.length}>
+                  <IconCash className="w-4 h-4" /> {t('pos.cash')}
+                </Button>
+                <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('card')} disabled={!cart.length}>
+                  <IconCard className="w-4 h-4" /> {t('pos.card')}
+                </Button>
+                <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('split')} disabled={!cart.length}>
+                  <IconSplit className="w-4 h-4" /> {t('pos.split')}
+                </Button>
+              </div>
+            )}
+            <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+              <Button variant="secondary" className="!min-h-[34px] !px-1.5 !text-xs font-semibold" onClick={holdCart} disabled={!cart.length}>
+                <IconPause className="w-3.5 h-3.5" /> {t('pos.hold')}
+              </Button>
+              <Button variant="secondary" className="!min-h-[34px] !px-1.5 !text-xs font-semibold" onClick={() => setHeldOpen(true)}>
+                {t('pos.held')}{held.length > 0 && ` (${held.length})`}
+              </Button>
+              <Button variant="ghost" className="!min-h-[34px] !px-1.5 !text-xs font-semibold text-rose-500 hover:text-rose-600 hover:bg-rose-500/10" onClick={handleRequestClearCart} disabled={!cart.length}>
+                {t('pos.clearCart')}
+              </Button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {/* ===== Candela-Style Matrix & Variant Picker ===== */}
+      <Modal open={!!variantFor} onClose={() => setVariantFor(null)} title={variantFor?.name} wide>
+        <div className="space-y-4">
+          <div className="flex items-center gap-4 p-3 rounded-2xl bg-gray-50 dark:bg-white/5 border border-line dark:border-white/10">
+            <ProductImage product={variantFor} size={64} />
+            <div className="flex-1 min-w-0">
+              <h3 className="font-extrabold text-base text-[#111418] dark:text-gray-100 truncate">{variantFor?.name}</h3>
+              {variantFor?.name_ur && (
+                <p className="font-urdu text-xs text-muted">{variantFor.name_ur}</p>
+              )}
+              <div className="flex items-center gap-3 mt-1 text-xs text-muted">
+                <span>Category: <strong className="text-gray-700 dark:text-gray-300">{variantFor?.category || 'General'}</strong></span>
+                <span>•</span>
+                <span>Base Rate: <strong className="font-mono text-accent">{fmtRs(variantFor?.sale_rate)}</strong></span>
+                <span>•</span>
+                <span>Total Stock: <strong className="font-mono">{variantFor?.stock_qty || 0}</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs font-bold text-muted uppercase tracking-wider mb-2">
+              {lang === 'ur' ? 'دستیاب سائز و رنگ ورائٹی (Candela Matrix):' : 'Select Size / Color Variant:'}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 max-h-[50vh] overflow-y-auto p-1">
+              {(variantFor?.variants || []).map((v) => {
+                const out = Number(v.stock_qty) <= 0;
+                return (
+                  <button
+                    key={v.id}
+                    disabled={out}
+                    onClick={() => {
+                      addToCart(variantFor, v);
+                      setVariantFor(null);
+                    }}
+                    className={cx(
+                      'p-3.5 rounded-2xl border text-start transition flex flex-col justify-between gap-2 cursor-pointer relative overflow-hidden',
+                      out
+                        ? 'opacity-40 cursor-not-allowed border-line dark:border-white/10 bg-gray-100 dark:bg-white/5'
+                        : 'border-line dark:border-white/10 hover:border-accent hover:shadow-lg bg-surface dark:bg-[#151b22] hover:scale-[1.02]'
+                    )}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-black text-sm text-[#111418] dark:text-gray-100 truncate">{v.variant_name}</span>
+                        {v.barcode && (
+                          <span className="font-mono text-[9px] text-muted truncate">{v.barcode}</span>
+                        )}
+                      </div>
+                      <div className="font-mono text-accent-dark dark:text-accent font-black text-base mt-1">
+                        {fmtRs(v.price)}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-line dark:border-white/10 text-[11px]">
+                      <span className={cx('font-bold', out ? 'text-danger' : 'text-success')}>
+                        {out ? t('pos.outOfStock') : `${v.stock_qty} in stock`}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent font-bold text-[10px]">
+                        + Add
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ===== Payment modal ===== */}
+      <Modal open={payOpen} onClose={() => setPayOpen(false)} title={t('pos.payment')} wide>
+        <div className="grid sm:grid-cols-2 gap-6">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-sm text-muted">{t('pos.total')}</div>
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-black text-xs">
+                {cart.length} items
+              </span>
+            </div>
+            <div className="font-mono font-extrabold text-4xl text-[#111418] dark:text-gray-100 mb-3">
+              {fmtRs(total)}
+            </div>
+
+            {selectedCustomer ? (
+              <div className="p-3 mb-3.5 rounded-xl bg-amber-50/70 dark:bg-slate-900 border border-amber-500/30 flex items-center justify-between text-xs">
+                <div>
+                  <span className="font-black text-amber-800 dark:text-amber-300 text-sm">{selectedCustomer.name}</span>
+                  {selectedCustomer.phone && <span className="text-[11px] text-slate-500 dark:text-slate-400 block">{selectedCustomer.phone}</span>}
+                </div>
+                <div className="text-end">
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">{lang === 'ur' ? 'سابقہ ادھار کھاتہ' : 'Previous Balance'}</span>
+                  <span className={cx('font-mono font-black text-sm', Number(selectedCustomer.balance) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400')}>
+                    {fmtRs(selectedCustomer.balance || 0)}
+                  </span>
+                </div>
+              </div>
+            ) : customer.trim() ? (
+              <div className="p-2 mb-3 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-white/10 text-xs flex justify-between">
+                <span className="font-bold text-slate-800 dark:text-slate-300">{customer}</span>
+                <span className="text-muted text-[11px]">{lang === 'ur' ? 'کسٹمر کھاتہ' : 'Customer Khata'}</span>
+              </div>
+            ) : null}
+
+            {selectedCustomer && custLoyaltyPoints > 0 && (
+              <div className="p-2.5 mb-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="text-lg">🪙</span>
+                  <div>
+                    <span className="font-extrabold text-amber-300">
+                      {custLoyaltyPoints} {lang === 'ur' ? 'لائلٹی پوائنٹس دستیاب ہیں' : 'Loyalty Points Available'}
+                    </span>
+                    <span className="text-[10px] text-slate-400 block">
+                      {lang === 'ur' ? 'رعایت مالیت' : 'Discount value'}: {fmtRs(maxLoyaltyDisc)}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRedeemLoyalty(!redeemLoyalty)}
+                  className={cx(
+                    'px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm cursor-pointer',
+                    redeemLoyalty
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                  )}
+                >
+                  {redeemLoyalty
+                    ? (lang === 'ur' ? '✓ لاگو ہے (-' + fmtRs(loyaltyDisc) + ')' : '✓ Redeemed (-' + fmtRs(loyaltyDisc) + ')')
+                    : (lang === 'ur' ? 'پوائنٹس استعمال کریں' : 'Redeem Points')}
+                </button>
+              </div>
+            )}
+
+
+            <div className="grid grid-cols-4 gap-1.5 mb-3.5">
+              {[
+                { id: 'cash', label: t('pos.cash'), icon: IconCash },
+                { id: 'card', label: t('pos.card'), icon: IconCard },
+                { id: 'credit', label: lang === 'ur' ? 'ادھار کھاتہ' : 'Khata', icon: IconReceipt },
+                { id: 'split', label: t('pos.split'), icon: IconSplit },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => {
+                    setPayMethod(m.id);
+                    if (m.id === 'credit') {
+                      setPaidInput('0');
+                      setTendered('0');
+                    } else {
+                      setPaidInput(String(Math.round(total)));
+                      setTendered(String(Math.round(total)));
+                    }
+                  }}
+                  className={cx(
+                    'min-h-[46px] rounded-xl border font-bold text-xs flex flex-col items-center justify-center gap-1 transition cursor-pointer',
+                    payMethod === m.id
+                      ? 'border-accent bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent shadow-xs'
+                      : 'border-line dark:border-white/10 text-gray-500 dark:text-gray-400 hover:border-gray-300'
+                  )}
+                >
+                  <m.icon className="w-4 h-4" />
+                  <span>{m.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Paid Amount vs Remaining Due Breakdown */}
+            <div className="p-3 mb-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className={cx('text-xs font-bold text-slate-700 dark:text-slate-300', fontCls)}>
+                  {lang === 'ur' ? 'وصول رقم (Paid Amount):' : 'Amount Received (Paid):'}
+                </label>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaidInput(String(Math.round(total)));
+                      setTendered(String(Math.round(total)));
+                    }}
+                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 cursor-pointer"
+                  >
+                    {lang === 'ur' ? 'مکمل وصول' : 'Full Paid'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaidInput('0');
+                      setTendered('0');
+                    }}
+                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 hover:bg-rose-500/30 cursor-pointer"
+                  >
+                    {lang === 'ur' ? 'مکمل ادھار (Rs 0)' : 'Full Udhar'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  max={total}
+                  value={paidInput}
+                  onChange={(e) => {
+                    setPaidInput(e.target.value);
+                    setTendered(e.target.value);
+                  }}
+                  placeholder="0"
+                  className="input !min-h-[40px] text-lg font-mono font-black text-end flex-1 text-emerald-400"
+                />
+                <span className="text-xs font-mono font-bold text-muted">/ {fmtRs(total)}</span>
+              </div>
+
+              {/* Remaining Due Box */}
+              {dueAmount > 0 ? (
+                <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 space-y-2">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="font-bold text-rose-400">
+                      {lang === 'ur' ? 'باقی ادھار رقم (Remaining Due):' : 'Remaining Due (Khata):'}
+                    </span>
+                    <span className="font-mono font-black text-base text-rose-300">
+                      {fmtRs(dueAmount)}
+                    </span>
+                  </div>
+
+                  {!hasCustomer && (
+                    <p className="text-[11px] text-rose-300 font-bold">
+                      ⚠ {lang === 'ur' ? 'ادھار درج کرنے کے لیے گاہک منتخب کریں یا نام درج کریں!' : 'Please select or enter customer name for Khata due!'}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-rose-500/20 text-xs">
+                    <div>
+                      <span className="text-[10px] text-rose-700 dark:text-rose-300 block font-bold">{lang === 'ur' ? 'تاریخ ادائیگی' : 'Due Date'}</span>
+                      <input
+                        type="date"
+                        value={dueDate}
+                        onChange={(e) => setDueDate(e.target.value)}
+                        className="w-full text-[11px] font-mono p-1 rounded bg-white dark:bg-black/40 border border-rose-500/30 text-rose-700 dark:text-rose-200"
+                      />
+                    </div>
+                    {selectedCustomer && (
+                      <div className="text-end">
+                        <span className="text-[10px] text-rose-300 block">{lang === 'ur' ? 'نیا کل ادھار' : 'New Balance'}</span>
+                        <span className="font-mono font-black text-sm text-rose-200">
+                          {fmtRs((Number(selectedCustomer.balance) || 0) + dueAmount)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[11px] text-emerald-400 font-bold flex items-center justify-between">
+                  <span>✓ {lang === 'ur' ? 'مکمل ادائیگی وصول' : 'Paid in Full'}</span>
+                  <span className="text-muted">{lang === 'ur' ? 'کوئی ادھار باقی نہیں' : 'No remaining due'}</span>
+                </div>
+              )}
+            </div>
+
+            {/* If Card Payment: show POS Terminal machine, network and auth code */}
+            {payMethod === 'card' && (
+              <div className="p-3 mb-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-blue-400">💳 Card POS Terminal</span>
+                  <span className="font-mono text-muted">{localStorage.getItem('shopigo_card_terminal_id') || 'POS-01'}</span>
+                </div>
+                <div className="flex gap-1.5">
+                  {['Visa', 'Mastercard', 'PayPak', 'UnionPay'].map((net) => (
+                    <button
+                      key={net}
+                      type="button"
+                      onClick={() => setCardNetwork(net)}
+                      className={cx(
+                        'px-2 py-0.5 rounded text-[10px] font-bold font-mono transition',
+                        cardNetwork === net ? 'bg-blue-600 text-white' : 'bg-white/10 text-muted'
+                      )}
+                    >
+                      {net}
+                    </button>
+                  ))}
+                </div>
+                <Field label={lang === 'ur' ? 'ٹرانزیکشن ریفرنس / آتھ کوڈ (اختیاری)' : 'Card Auth / Ref # (Optional)'}>
+                  <Input
+                    value={cardAuthCode}
+                    onChange={(e) => setCardAuthCode(e.target.value)}
+                    placeholder="e.g. AUTH-98214"
+                    className="font-mono text-xs"
+                  />
+                </Field>
+              </div>
+            )}
+
+            {/* Charge to table/room needs the live server — hidden offline. */}
+            {online && (store.business_pack === 'restaurant' || store.business_pack === 'hotel' || store.business_pack === 'campus' || store.business_pack === 'all') && (
+              <div className="mt-3 pt-3 border-t border-line dark:border-white/10">
+                <div className={cx('text-sm font-bold text-muted mb-2', fontCls)}>{t('pos.postTo')}</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(store.business_pack === 'restaurant' || store.business_pack === 'campus' || store.business_pack === 'all') && (
+                    <Button variant="secondary" className="!min-h-[44px] !text-xs font-bold" onClick={() => openCharge('table')}>
+                      <IconReceipt className="w-4 h-4" /> {t('pos.chargeToTable')}
+                    </Button>
+                  )}
+                  {(store.business_pack === 'hotel' || store.business_pack === 'campus' || store.business_pack === 'all') && (
+                    <Button variant="secondary" className="!min-h-[44px] !text-xs font-bold" onClick={() => openCharge('room')}>
+                      <IconBox className="w-4 h-4" /> {t('pos.chargeToRoom')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {payMethod === 'split' ? (
+              <div className="space-y-3">
+                {splitRows.map((r, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="w-16 text-sm font-bold capitalize">{r.method}</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      value={r.amount}
+                      onChange={(e) =>
+                        setSplitRows((rows) =>
+                          rows.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x))
+                        )
+                      }
+                      placeholder="0"
+                      className="font-mono text-end"
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <Field label={lang === 'ur' ? 'کسٹمر نے کیش دیا (Tendered Note / Amount):' : 'Cash Given by Customer (Tendered):'}>
+                  <Input
+                    value={tendered}
+                    onChange={(e) => setTendered(e.target.value.replace(/[^\d.]/g, '').slice(0, 10))}
+                    inputMode="decimal"
+                    className="font-mono text-xl font-bold text-end"
+                    autoFocus
+                  />
+                </Field>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => setTendered(String(Math.round(resolvedPaidAmount)))}
+                    className="chip bg-surface dark:bg-[#151b22] border-line dark:border-white/10 text-xs"
+                  >
+                    {t('pos.exact')} ({fmtRs(resolvedPaidAmount)})
+                  </button>
+                  {[100, 500, 1000, 5000].map((a) => (
+                    <button
+                      key={a}
+                      type="button"
+                      onClick={() => setTendered(String(a))}
+                      className="chip bg-surface dark:bg-[#151b22] border-line dark:border-white/10 text-xs font-mono"
+                    >
+                      Rs {a.toLocaleString('en-PK')}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <div className="flex justify-between mt-3 text-base">
+              <span className="font-semibold text-muted">{t('pos.change')}</span>
+              <span className="font-mono font-extrabold text-success text-xl">{fmtRs(change)}</span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            {payMethod !== 'split' && <Numpad onKey={numKey} />}
+            <Button className="w-full !min-h-[56px] !text-lg mt-auto" onClick={completeSale} disabled={!canComplete}>
+              <IconCheck className="w-5 h-5" />
+              {placing ? '…' : t('pos.complete')}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ===== Charge to table / room picker ===== */}
+      <Modal
+        open={!!chargeOpen}
+        onClose={() => setChargeOpen(null)}
+        title={chargeOpen === 'table' ? t('pos.selectTable') : t('pos.selectRoom')}
+      >
+        {chargeLoading ? (
+          <Skeleton className="h-24" />
+        ) : chargeTargets.length === 0 ? (
+          <p className={cx('text-sm text-muted text-center py-6', fontCls)}>
+            {t(chargeOpen === 'table' ? 'pos.noTables' : 'pos.noRooms')}
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            {chargeTargets.map((tg) => (
+              <button
+                key={tg.id}
+                onClick={() => completeCharge(tg)}
+                className="card p-4 text-start hover:border-accent transition active:scale-[.97]"
+              >
+                <div className="font-extrabold text-lg text-[#111418] dark:text-gray-100">
+                  {tg.name || tg.room_no || tg.number || `#${tg.id}`}
+                </div>
+                {tg.status && <div className="text-xs text-muted capitalize">{tg.status}</div>}
+              </button>
+            ))}
+          </div>
+        )}
+      </Modal>
+
+      {/* ===== Held carts drawer ===== */}
+      {heldOpen && (
+        <div className="fixed inset-0 z-[120]">
+          <div className="absolute inset-0 bg-black/45" onClick={() => setHeldOpen(false)} />
+          <aside className="absolute end-0 top-0 bottom-0 w-full max-w-sm bg-white dark:bg-[#151b22] shadow-2xl flex flex-col drawer-in">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-line dark:border-white/10">
+              <h2 className={cx('text-lg font-bold', fontCls)}>{t('pos.held')}</h2>
+              <button onClick={() => setHeldOpen(false)} aria-label="Close" className="w-10 h-10 grid place-items-center rounded-[8px] text-muted hover:bg-gray-100 dark:hover:bg-white/10">
+                <IconX className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {held.length === 0 ? (
+                <div className="text-center py-16">
+                  <IconPause className="w-10 h-10 text-gray-300 dark:text-gray-600 mx-auto mb-2" />
+                  <p className={cx('font-bold text-gray-500', fontCls)}>{t('pos.noHeld')}</p>
+                  <p className="text-xs text-muted mt-1">{t('pos.noHeldHint')}</p>
+                </div>
+              ) : (
+                held.map((h) => {
+                  const hTotal = h.items.reduce((s, l) => s + l.qty * l.rate, 0);
+                  return (
+                    <div key={h.id} className="card p-4">
+                      <div className="flex items-center justify-between text-sm mb-1">
+                        <span className="font-bold">{h.customer || t('pos.walkin')}</span>
+                        <span className="text-muted text-xs">
+                          {new Date(h.at).toLocaleTimeString('en-PK', { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                      <div className="text-xs text-muted mb-3">
+                        {h.cashier} · {h.items.length} items · <span className="font-mono font-bold text-[#111418] dark:text-gray-100">{fmtRs(hTotal)}</span>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button className="flex-1 !min-h-[40px] !px-3" onClick={() => resumeHeld(h)}>
+                          {t('pos.resume')}
+                        </Button>
+                        <Button variant="secondary" className="!min-h-[40px] !px-3" onClick={() => setHeldToDelete(h)}>
+                          <IconTrash className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* ===== Receipt modal ===== */}
+      <Modal
+        open={!!receipt}
+        onClose={() => setReceipt(null)}
+        title={t('pos.receipt')}
+        wide={receiptFormat === 'A4'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => window.print()}>
+              <IconPrint className="w-5 h-5" /> {receiptFormat === 'A4' ? (lang === 'ur' ? 'کیش میمو پرنٹ کریں' : 'Print Cash Memo (A4)') : t('common.print')}
+            </Button>
+            {receipt?.sale_id && (
+              <Button
+                variant="secondary"
+                onClick={() => window.open(`/print/invoice/${receipt.sale_id}`, '_blank', 'noopener')}
+              >
+                <IconPrint className="w-5 h-5" /> {t('pos.a4Invoice')}
+              </Button>
+            )}
+            {receipt?.sale_id && (
+              <Button variant="secondary" onClick={() => setWaShare({ open: true, phone: '', busy: false })}>
+                {t('alerts.receiptSendWa')}
+              </Button>
+            )}
+            <Button onClick={() => { setReceipt(null); searchRef.current?.focus(); }}>
+              {t('common.newSale')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {/* Format Switcher Pills */}
+          <div className="flex items-center justify-between pb-2 border-b border-line dark:border-white/10">
+            <div className="flex items-center gap-1.5 p-1 bg-slate-200 dark:bg-slate-800 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setReceiptFormat('80mm')}
+                className={cx(
+                  'px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer',
+                  receiptFormat === '80mm'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-muted hover:text-slate-900 dark:hover:text-white'
+                )}
+              >
+                🧾 80mm Thermal
+              </button>
+              <button
+                type="button"
+                onClick={() => setReceiptFormat('A4')}
+                className={cx(
+                  'px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer',
+                  receiptFormat === 'A4'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-muted hover:text-slate-900 dark:hover:text-white'
+                )}
+              >
+                📄 Cash Memo / A4
+              </button>
+            </div>
+            <span className="text-[11px] font-mono text-muted">
+              #{receipt?.invoice_no}
+            </span>
+          </div>
+
+          <div className={cx(
+            'flex justify-center rounded-[12px] p-2 sm:p-4 overflow-x-auto',
+            receiptFormat === 'A4' ? 'bg-white text-black' : 'bg-gray-100 dark:bg-white/5'
+          )}>
+            <Receipt sale={receipt} store={store} format={receiptFormat} />
+          </div>
+        </div>
+      </Modal>
+
+      {/* ===== WhatsApp receipt share ===== */}
+      <Modal
+        open={waShare.open}
+        onClose={() => setWaShare((w) => ({ ...w, open: false }))}
+        title={t('alerts.receiptSendWa')}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setWaShare((w) => ({ ...w, open: false }))} disabled={waShare.busy}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              disabled={waShare.busy || !waShare.phone.trim()}
+              onClick={async () => {
+                setWaShare((w) => ({ ...w, busy: true }));
+                try {
+                  await api('/api/alerts/receipt-share', {
+                    method: 'POST',
+                    body: { sale_id: receipt?.sale_id, to: waShare.phone.trim() },
+                  });
+                  setWaShare({ open: false, phone: '', busy: false });
+                  toast.success(t('alerts.shareQueued'));
+                } catch (err) {
+                  if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+                  setWaShare((w) => ({ ...w, busy: false }));
+                }
+              }}
+            >
+              {waShare.busy ? '…' : t('alerts.receiptSendWa')}
+            </Button>
+          </>
+        }
+      >
+        <Field label={t('alerts.phoneAsk')}>
+          <Input
+            value={waShare.phone}
+            onChange={(e) => setWaShare((w) => ({ ...w, phone: e.target.value }))}
+            className="font-mono"
+            dir="ltr"
+            inputMode="tel"
+            placeholder="03001234567"
+            autoFocus
+          />
+        </Field>
+      </Modal>
+
+      {/* ===== TOKEN SLIP MODAL (COUNTER BILL) ===== */}
+      <Modal
+        open={!!tokenModal}
+        onClose={() => setTokenModal(null)}
+        title={lang === 'ur' ? 'کاؤنٹر ٹوکن پرچی (Counter Slip)' : 'Counter Token Ticket'}
+        footer={
+          <div className="flex items-center justify-between w-full">
+            <Button variant="secondary" onClick={() => window.print()}>
+              <IconPrint className="w-5 h-5" /> {t('common.print')}
+            </Button>
+            <Button onClick={() => { setTokenModal(null); searchRef.current?.focus(); }}>
+              {lang === 'ur' ? 'اگلا کسٹمر (نیا بل) ←' : 'Next Customer (New Bill) →'}
+            </Button>
+          </div>
+        }
+      >
+        {tokenModal && (
+          <div className="flex justify-center bg-gray-100 dark:bg-white/5 rounded-2xl p-4">
+            <div id="receipt-print-area" className="receipt-80 bg-white text-slate-950 p-4 font-mono text-xs max-w-[320px] w-full rounded-lg shadow border border-dashed border-slate-300">
+              <div className="text-center pb-2 border-b border-dashed border-slate-400">
+                <div className="font-black text-sm uppercase tracking-wider">{store?.school_name || store?.store_name || 'SHOPIGO COMMERCIAL POS'}</div>
+                <div className="text-[10px] font-bold tracking-widest mt-1 bg-slate-950 text-white py-0.5 px-2.5 inline-block rounded">
+                  *** COUNTER TOKEN SLIP ***
+                </div>
+                <div className="text-3xl font-black mt-2 tracking-widest text-slate-950">
+                  {tokenModal.tokenNo}
+                </div>
+                <div className="text-[10px] text-slate-600 mt-1">
+                  {new Date(tokenModal.timestamp).toLocaleString('en-PK')}
+                </div>
+                <div className="text-[11px] font-bold mt-0.5 text-slate-800">
+                  Counter: {tokenModal.counterName || 'Sales Counter 1'}
+                </div>
+                {tokenModal.customer && (
+                  <div className="text-[11px] text-slate-700">Customer: {tokenModal.customer}</div>
+                )}
+              </div>
+
+              <div className="py-2 border-b border-dashed border-slate-400 space-y-1.5">
+                <div className="flex justify-between font-black border-b border-slate-300 pb-1 text-[11px]">
+                  <span>Item Description</span>
+                  <span className="text-right">Qty × Rate</span>
+                </div>
+                {tokenModal.items.map((it, idx) => (
+                  <div key={idx} className="flex justify-between text-[11px] leading-tight">
+                    <span className="truncate max-w-[170px] font-semibold">{it.name} {it.variant_name ? `(${it.variant_name})` : ''}</span>
+                    <span className="text-right font-mono font-bold">{it.qty} × {fmtRs(it.rate)}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2 text-right space-y-1 text-xs">
+                <div className="flex justify-between text-slate-600">
+                  <span>Total Items / Qty:</span>
+                  <span className="font-bold">{tokenModal.items.length} items ({tokenModal.items.reduce((s, x) => s + x.qty, 0)} pcs)</span>
+                </div>
+                {tokenModal.discount > 0 && (
+                  <div className="flex justify-between text-emerald-600 font-bold">
+                    <span>Discount:</span>
+                    <span>− {fmtRs(tokenModal.discount)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-base font-black pt-1.5 border-t border-slate-400 text-slate-950">
+                  <span>NET PAYABLE:</span>
+                  <span>{fmtRs(tokenModal.total)}</span>
+                </div>
+              </div>
+
+              <div className="text-center pt-3 mt-2 border-t border-dashed border-slate-400 text-[10px] text-slate-600 font-bold leading-relaxed">
+                <div>⚠️ PLEASE PAY AT MAIN CASHIER DESK</div>
+                <div>Official Tax Invoice will be issued upon payment</div>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ===== PENDING COUNTER TOKENS MODAL (CASHIER QUEUE) ===== */}
+      <Modal
+        open={pendingTokensOpen}
+        onClose={() => setPendingTokensOpen(false)}
+        title={lang === 'ur' ? 'پینڈنگ کاؤنٹر بلز قطار (Waiting Counter Bills)' : 'Pending Counter Bills Queue'}
+        wide
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-muted">
+              {lang === 'ur'
+                ? 'کاؤنٹر ملازمین کی طرف سے جاری کردہ تمام بلز یہاں لائیو ظاہر ہوتے ہیں۔ ادائیگی وصول کرنے کے لیے "Load" پر کلک کریں۔'
+                : 'All counter sales tickets issued by salesmen appear here in real-time. Click "Load & Collect" to process.'}
+            </p>
+            <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 font-mono text-xs font-bold shrink-0">
+              {pendingSlips.length} Waiting
+            </span>
+          </div>
+
+          {pendingSlips.length === 0 ? (
+            <div className="py-12 text-center text-muted">
+              <div className="text-4xl mb-2">🎫</div>
+              <div className="font-bold">{lang === 'ur' ? 'کوئی پینڈنگ کاؤنٹر بل نہیں ہے' : 'No Pending Counter Bills'}</div>
+              <div className="text-xs text-muted mt-1">{lang === 'ur' ? 'کاؤنٹر سے نیا ٹوکن جاری ہوتے ہی یہاں خودکار ظاہر ہوگا' : 'New tickets issued at sales counters will automatically appear here'}</div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[60vh] overflow-y-auto p-1">
+              {pendingSlips.map((slip) => (
+                <div
+                  key={slip.tokenNo}
+                  className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-900/60 hover:border-amber-500/60 transition space-y-3 flex flex-col justify-between shadow-sm dark:shadow-lg"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-black text-base text-amber-400 bg-amber-500/10 px-2.5 py-0.5 rounded-lg border border-amber-500/20">
+                        {slip.tokenNo}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {new Date(slip.timestamp).toLocaleTimeString('en-PK', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                    <div className="mt-2">
+                      <div className="text-xs font-bold text-white truncate">{slip.customer || 'Walk-in'}</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">By: {slip.counterName || 'Counter 1'}</div>
+                    </div>
+                    <div className="mt-2 text-xs text-slate-300 line-clamp-2">
+                      {slip.items.map((x) => `${x.qty}x ${x.name}`).join(', ')}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-white/10 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] uppercase text-slate-400 font-bold block">Net Total</span>
+                      <span className="font-mono font-black text-base text-emerald-400">{fmtRs(slip.total)}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        className="!min-h-[36px] !px-3 font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer"
+                        onClick={() => loadTokenToCashier(slip)}
+                      >
+                        ⚡ Load & Pay
+                      </Button>
+                      <button
+                        onClick={() => deleteCounterSlip(slip.tokenNo)}
+                        className="w-8 h-8 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 flex items-center justify-center transition cursor-pointer"
+                        title="Delete ticket"
+                      >
+                        <IconTrash className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {/* ===== Confirms ===== */}
+      <ConfirmModal
+        open={confirmClear}
+        title={t('pos.clearCart')}
+        message={t('pos.confirmClear')}
+        confirmLabel={t('common.clear')}
+        danger
+        onClose={() => setConfirmClear(false)}
+        onConfirm={() => {
+          setCart([]);
+          setDiscount(0);
+          clearPromo();
+          setConfirmClear(false);
+          toast.success(t('pos.cleared'));
+        }}
+      />
+
+      {/* Cashier Manager PIN Override Modal */}
+      <ManagerPinModal
+        open={!!managerPinModal}
+        actionLabel={managerPinModal?.actionLabel}
+        correctPin={store?.manager_pin || '1234'}
+        onSuccess={managerPinModal?.onSuccess}
+        onClose={() => setManagerPinModal(null)}
+      />
+      <ConfirmModal
+        open={!!heldToDelete}
+        title={t('common.delete')}
+        message={t('pos.heldDeleted')}
+        confirmLabel={t('common.delete')}
+        danger
+        onClose={() => setHeldToDelete(null)}
+        onConfirm={() => {
+          const next = held.filter((x) => x.id !== heldToDelete.id);
+          setHeld(next);
+          saveHeld(next);
+          setHeldToDelete(null);
+          toast.success(t('pos.heldDeleted'));
+        }}
+      />
+
+      {/* ===== 1-CLICK BUSINESS MODE SWITCHER MODAL ===== */}
+      <Modal
+        open={suiteModalOpen}
+        onClose={() => setSuiteModalOpen(false)}
+        title={lang === 'ur' ? 'کاروبار کا انتخاب کریں (1-Click Switch)' : 'Switch Business Suite (1-Click)'}
+        wide
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-muted">
+            {lang === 'ur'
+              ? 'کسی بھی وقت بزنس ماڈل تبدیل کریں۔ پی او ایس کے ٹیبز، کارٹ کے فیچرز اور شارٹ کٹس خودکار لاگو ہو جائیں گے۔'
+              : 'Switch business model at any time. POS tabs, cart features, and workflow shortcuts will immediately reconfigure.'}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[60vh] overflow-y-auto p-1">
+            {BUSINESS_SUITES.map((suite) => {
+              const isAct = suite.pack === currentPackKey;
+              return (
+                <button
+                  key={suite.id}
+                  type="button"
+                  onClick={async () => {
+                    setActivePack(suite.pack);
+                    localStorage.setItem('shopigo_active_pack', suite.pack);
+                    localStorage.setItem('shopigo_business_model', suite.id);
+                    setStore((prev) => ({ ...prev, business_pack: suite.pack, business_model: suite.id }));
+                    try {
+                      await api('/api/settings', {
+                        method: 'PUT',
+                        body: { business_pack: suite.pack, business_model: suite.id },
+                      });
+                    } catch {}
+                    window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: suite.pack, suiteId: suite.id } }));
+                    setSuiteModalOpen(false);
+                    toast.success(lang === 'ur' ? `${suite.titleUr} لاگو ہو گیا` : `${suite.titleEn} Mode Activated!`);
+                  }}
+                  className={cx(
+                    'p-3.5 rounded-2xl border text-start transition flex items-start gap-3 cursor-pointer',
+                    isAct
+                      ? 'border-emerald-500 bg-emerald-500/15 ring-2 ring-emerald-500/30 shadow-md'
+                      : 'border-line dark:border-white/10 hover:border-accent hover:bg-surface dark:hover:bg-white/5'
+                  )}
+                >
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-2xl shrink-0">
+                    {suite.icon}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-black text-sm text-slate-900 dark:text-white truncate">
+                        {lang === 'ur' ? suite.titleUr : suite.titleEn}
+                      </span>
+                      {isAct && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-mono text-[9px] font-black">
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted line-clamp-2 mt-0.5">
+                      {lang === 'ur' ? suite.descUr : suite.descEn}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <div className="pt-2 border-t border-line dark:border-white/10 flex justify-between items-center text-xs">
+            <span className="text-muted">Need custom settings, logo or receipt change?</span>
+            <Link to="/settings" className="text-accent hover:underline font-bold">
+              Open Full Settings →
+            </Link>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ===== SUPERMARKET / GROCERY WEIGHT & VARIANT PICKER MODAL ===== */}
+      <Modal
+        open={!!groceryWeightModal}
+        onClose={() => {
+          setGroceryWeightModal(null);
+          setSelectedSubVariant(null);
+          setCustomGrams('');
+          setCustomKg('');
+          setCustomRs('');
+        }}
+        title={
+          groceryWeightModal ? (
+            <div className="flex items-center gap-2.5">
+              <span className="text-2xl">{getProductEmoji(groceryWeightModal)}</span>
+              <div>
+                <div className="font-black text-base text-[#111418] dark:text-gray-100 flex items-center gap-2">
+                  <span>{groceryWeightModal.name}</span>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-mono text-xs font-bold">
+                    {fmtRs(unitPrice(groceryWeightModal, selectedSubVariant))} / {groceryWeightModal.unit || 'kg'}
+                  </span>
+                </div>
+                {groceryWeightModal.name_ur && (
+                  <div className="font-urdu text-xs text-muted -mt-0.5">{groceryWeightModal.name_ur}</div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <span>Weight & Scale Picker</span>
+          )
+        }
+        wide
+      >
+        {groceryWeightModal && (() => {
+          const targetRate = unitPrice(groceryWeightModal, selectedSubVariant);
+          const relatedDaals = (products || []).filter(
+            (p) =>
+              p &&
+              p.id !== groceryWeightModal.id &&
+              p.is_active !== false &&
+              isGroceryScaleProduct(p) &&
+              ((groceryWeightModal.category && p.category === groceryWeightModal.category) ||
+                `${p.name || ''} ${p.name_ur || ''}`.toLowerCase().includes('daal') ||
+                `${p.name || ''} ${p.name_ur || ''}`.toLowerCase().includes('دال') ||
+                `${p.name || ''} ${p.name_ur || ''}`.toLowerCase().includes('chana') ||
+                `${p.name || ''} ${p.name_ur || ''}`.toLowerCase().includes('چنا'))
+          );
+
+          let resolvedKg = 1;
+          let weightLabel = lang === 'ur' ? '1 کلو' : '1 kg';
+
+          if (weightPreset === '1kg') {
+            resolvedKg = 1;
+            weightLabel = lang === 'ur' ? '1 کلو' : '1 kg';
+          } else if (weightPreset === '500g') {
+            resolvedKg = 0.5;
+            weightLabel = lang === 'ur' ? '500 گرام (آدھا کلو)' : '500g (Half kg)';
+          } else if (weightPreset === '250g') {
+            resolvedKg = 0.25;
+            weightLabel = lang === 'ur' ? '250 گرام (ایک پاؤ)' : '250g (Paw)';
+          } else if (weightPreset === '125g') {
+            resolvedKg = 0.125;
+            weightLabel = lang === 'ur' ? '125 گرام (آدھا پاؤ)' : '125g (Aadha Paw)';
+          } else if (weightPreset === '2kg') {
+            resolvedKg = 2;
+            weightLabel = lang === 'ur' ? '2 کلو' : '2 kg';
+          } else if (weightPreset === '5kg') {
+            resolvedKg = 5;
+            weightLabel = lang === 'ur' ? '5 کلو بیگ' : '5 kg Bag';
+          } else if (weightPreset === '10kg') {
+            resolvedKg = 10;
+            weightLabel = lang === 'ur' ? '10 کلو بوری' : '10 kg Bag';
+          } else if (weightPreset === 'custom') {
+            if (customKg && Number(customKg) > 0) {
+              resolvedKg = Math.round(Number(customKg) * 1000) / 1000;
+              weightLabel = `${resolvedKg} kg (${Math.round(resolvedKg * 1000)}g)`;
+            } else if (customGrams && Number(customGrams) > 0) {
+              resolvedKg = Math.round((Number(customGrams) / 1000) * 1000) / 1000;
+              weightLabel = `${customGrams}g (${resolvedKg} kg)`;
+            } else if (customRs && Number(customRs) > 0) {
+              const r = targetRate || 1;
+              resolvedKg = Math.round((Number(customRs) / r) * 1000) / 1000;
+              weightLabel = `Rs ${customRs} (${Math.round(resolvedKg * 1000)}g)`;
+            }
+          }
+
+          const lineTotal = Math.round(resolvedKg * targetRate);
+          const currentStock = availStock(groceryWeightModal, selectedSubVariant);
+
+          return (
+            <div className="space-y-4">
+              {/* Daal / Grain Types Switcher */}
+              {(relatedDaals.length > 0 || (groceryWeightModal.variants || []).length > 0) && (
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-2">
+                  <div className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between">
+                    <span>🌾 {lang === 'ur' ? 'دالیں و اجناس کی اقسام (Types of Daal / Grains):' : 'Select Daal / Grain Type:'}</span>
+                    <span className="text-[11px] text-muted font-normal">
+                      {lang === 'ur' ? 'انوینٹری میں موجود تمام اقسام' : 'All available types in inventory'}
+                    </span>
+                  </div>
+
+                  {/* If item has internal variants */}
+                  {(groceryWeightModal.variants || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pb-1">
+                      {groceryWeightModal.variants.map((v) => {
+                        const isSel = selectedSubVariant?.id === v.id;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => setSelectedSubVariant(v)}
+                            className={cx(
+                              'px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+                              isSel
+                                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md font-black'
+                                : 'bg-white/10 border-white/10 text-gray-700 dark:text-gray-300 hover:bg-white/20'
+                            )}
+                          >
+                            <span>{v.variant_name}</span>
+                            <span className="ms-1.5 font-mono opacity-80 font-normal">({fmtRs(v.price)})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Sister Daal products in inventory */}
+                  {relatedDaals.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-amber-500/20">
+                      <button
+                        type="button"
+                        className="px-2.5 py-1 rounded-lg border text-xs font-bold bg-amber-600 text-white border-amber-500 shadow-xs"
+                      >
+                        ✓ {groceryWeightModal.name}
+                      </button>
+                      {relatedDaals.map((rd) => (
+                        <button
+                          key={rd.id}
+                          type="button"
+                          onClick={() => {
+                            setGroceryWeightModal(rd);
+                            setSelectedSubVariant(rd.variants?.[0] || null);
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-line dark:border-white/10 hover:border-amber-500 bg-white dark:bg-card text-xs font-bold transition cursor-pointer"
+                        >
+                          <span>{getProductEmoji(rd)}</span>
+                          <span className="ms-1">{rd.name}</span>
+                          <span className="ms-1 font-mono text-[10px] text-muted">({fmtRs(rd.sale_rate)})</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Weight Presets Grid */}
+              <div className="space-y-2">
+                <div className="text-xs font-bold text-muted uppercase tracking-wider">
+                  {lang === 'ur' ? 'وزن و پیکنگ منتخب کریں (Weight & Packaging):' : 'Select Weight / Package Size:'}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                  {[
+                    { id: '1kg', labelEn: '1 kg', labelUr: '1 کلو', factor: 1, icon: '⚖️' },
+                    { id: '500g', labelEn: '500g (Half)', labelUr: 'آدھا کلو (500g)', factor: 0.5, icon: '🥣' },
+                    { id: '250g', labelEn: '250g (Paw)', labelUr: 'ایک پاؤ (250g)', factor: 0.25, icon: '🥄' },
+                    { id: '125g', labelEn: '125g (Aadha Paw)', labelUr: 'آدھا پاؤ (125g)', factor: 0.125, icon: '✨' },
+                    { id: '2kg', labelEn: '2 kg', labelUr: '2 کلو', factor: 2, icon: '🛍️' },
+                    { id: '5kg', labelEn: '5 kg Bag', labelUr: '5 کلو بیگ', factor: 5, icon: '🎒' },
+                    { id: '10kg', labelEn: '10 kg Bag', labelUr: '10 کلو بوری', factor: 10, icon: '🌾' },
+                  ].map((preset) => {
+                    const isSelected = weightPreset === preset.id;
+                    const presetPrice = Math.round(preset.factor * targetRate);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setWeightPreset(preset.id);
+                          setCustomGrams('');
+                          setCustomKg('');
+                          setCustomRs('');
+                        }}
+                        className={cx(
+                          'p-3 rounded-2xl border text-center transition flex flex-col justify-between items-center gap-1 cursor-pointer',
+                          isSelected
+                            ? 'bg-emerald-600 text-white border-emerald-500 shadow-md ring-2 ring-emerald-500/30'
+                            : 'bg-surface dark:bg-[#151b22] border-line dark:border-white/10 hover:border-emerald-500 hover:scale-[1.02]'
+                        )}
+                      >
+                        <span className="text-xl">{preset.icon}</span>
+                        <div className={cx('font-black text-xs leading-tight', fontCls)}>
+                          {lang === 'ur' ? preset.labelUr : preset.labelEn}
+                        </div>
+                        <div className={cx('font-mono font-bold text-xs mt-1', isSelected ? 'text-white' : 'text-accent-dark dark:text-accent')}>
+                          {fmtRs(presetPrice)}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Digital Scale Loose Entry */}
+              <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-white/5 border border-line dark:border-white/10 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <span>📟</span>
+                    <span>{lang === 'ur' ? 'ڈجیٹل اسکیل / کھلا وزن (Loose / Scale Entry):' : 'Digital Scale / Custom Loose Entry:'}</span>
+                  </span>
+                  <span className="text-[11px] text-muted">
+                    {lang === 'ur' ? 'گرامز، کلو یا روپوں کی رقم درج کریں' : 'Enter in Grams, Kg or Rupees Amount'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <Field label={lang === 'ur' ? 'گرامز (Grams):' : 'Grams (e.g. 750g):'}>
+                    <Input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={customGrams}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomGrams(val);
+                        setWeightPreset('custom');
+                        if (val && Number(val) > 0) {
+                          const kg = Number(val) / 1000;
+                          setCustomKg(String(kg));
+                          setCustomRs(String(Math.round(kg * targetRate)));
+                        } else {
+                          setCustomKg('');
+                          setCustomRs('');
+                        }
+                      }}
+                      placeholder="e.g. 750"
+                      className="font-mono text-center font-bold"
+                    />
+                  </Field>
+
+                  <Field label={lang === 'ur' ? 'کلو (Kilograms):' : 'Kilograms (e.g. 1.25 kg):'}>
+                    <Input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={customKg}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomKg(val);
+                        setWeightPreset('custom');
+                        if (val && Number(val) > 0) {
+                          const kg = Number(val);
+                          setCustomGrams(String(Math.round(kg * 1000)));
+                          setCustomRs(String(Math.round(kg * targetRate)));
+                        } else {
+                          setCustomGrams('');
+                          setCustomRs('');
+                        }
+                      }}
+                      placeholder="e.g. 1.25"
+                      className="font-mono text-center font-bold"
+                    />
+                  </Field>
+
+                  <Field label={lang === 'ur' ? 'رقم روپئے (Rupees Amount):' : 'Rupees (e.g. Rs 150):'}>
+                    <Input
+                      type="number"
+                      min="1"
+                      value={customRs}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomRs(val);
+                        setWeightPreset('custom');
+                        if (val && Number(val) > 0 && targetRate > 0) {
+                          const kg = Math.round((Number(val) / targetRate) * 1000) / 1000;
+                          setCustomKg(String(kg));
+                          setCustomGrams(String(Math.round(kg * 1000)));
+                        } else {
+                          setCustomKg('');
+                          setCustomGrams('');
+                        }
+                      }}
+                      placeholder="e.g. 200"
+                      className="font-mono text-center font-bold text-emerald-500"
+                    />
+                  </Field>
+                </div>
+              </div>
+
+              {/* Real-time Financial Breakdown & Add Button */}
+              <div className="p-4 rounded-2xl bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+                <div>
+                  <div className="text-xs text-slate-400">Selected Product & Weight:</div>
+                  <div className="font-extrabold text-base text-white flex items-center gap-2 mt-0.5">
+                    <span>{groceryWeightModal.name}</span>
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-mono text-xs">
+                      [{weightLabel}]
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-3">
+                    <span>Rate: <strong className="font-mono text-white">{fmtRs(targetRate)}/{groceryWeightModal.unit || 'kg'}</strong></span>
+                    <span>•</span>
+                    <span>Weight Qty: <strong className="font-mono text-emerald-400">{resolvedKg} kg</strong></span>
+                    <span>•</span>
+                    <span>Stock: <strong className="font-mono text-white">{currentStock}</strong></span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-4">
+                  <div className="text-end">
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block">Total Amount</span>
+                    <span className="font-mono font-black text-2xl text-emerald-400 leading-none">
+                      {fmtRs(lineTotal)}
+                    </span>
+                  </div>
+
+                  <Button
+                    className="!min-h-[50px] !px-6 !text-base bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black shadow-lg shadow-emerald-500/30 cursor-pointer"
+                    onClick={() => {
+                      addGroceryToCart(
+                        groceryWeightModal,
+                        selectedSubVariant,
+                        resolvedKg,
+                        `${selectedSubVariant?.variant_name ? `${selectedSubVariant.variant_name} ` : ''}[${weightLabel}]`
+                      );
+                      setGroceryWeightModal(null);
+                      setSelectedSubVariant(null);
+                      setCustomGrams('');
+                      setCustomKg('');
+                      setCustomRs('');
+                    }}
+                    disabled={currentStock <= 0 || resolvedKg <= 0}
+                  >
+                    <IconCheck className="w-5 h-5" />
+                    <span>{lang === 'ur' ? 'کارٹ میں شامل کریں' : 'Add to Cart'}</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* ===== POS CATEGORY MANAGEMENT MODAL ===== */}
+      <Modal
+        open={catModalOpen}
+        onClose={() => {
+          setCatModalOpen(false);
+          setCatEditing(null);
+        }}
+        title={lang === 'ur' ? 'پی او ایس زمرہ جات مینجمنٹ (Category Manager)' : 'POS Category Management'}
+        wide
+      >
+        <div className="space-y-5">
+          <form onSubmit={saveCategory} className="p-4 rounded-2xl bg-gray-50 dark:bg-white/5 border border-line dark:border-white/10 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-muted uppercase tracking-wider">
+                {catEditing
+                  ? (lang === 'ur' ? 'زمرہ میں تبدیلی (Edit Category):' : 'Edit Category:')
+                  : (lang === 'ur' ? 'نیا زمرہ بنائیں (Add New Category):' : 'Add New Category:')}
+              </span>
+              {catEditing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatEditing(null);
+                    setCatName('');
+                    setCatNameUr('');
+                    setCatIcon('📦');
+                    setCatSort('0');
+                  }}
+                  className="text-xs text-danger font-bold hover:underline cursor-pointer"
+                >
+                  ✕ Cancel Edit
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Field label={lang === 'ur' ? 'زمرہ کا نام (English):' : 'Category Name (English):'}>
+                <Input
+                  value={catName}
+                  onChange={(e) => setCatName(e.target.value)}
+                  placeholder="e.g. Pulses & Daal"
+                  autoFocus
+                />
+              </Field>
+
+              <Field label={lang === 'ur' ? 'زمرہ کا نام (اردو):' : 'Category Name (Urdu):'}>
+                <Input
+                  value={catNameUr}
+                  onChange={(e) => setCatNameUr(e.target.value)}
+                  placeholder="مثال: دالیں و اناج"
+                  className="font-urdu"
+                />
+              </Field>
+
+              <Field label={lang === 'ur' ? 'ترتیب نمبر (Sort):' : 'Sort Order:'}>
+                <Input
+                  type="number"
+                  value={catSort}
+                  onChange={(e) => setCatSort(e.target.value)}
+                  placeholder="0"
+                  className="font-mono"
+                />
+              </Field>
+            </div>
+
+            {/* Icon Picker with Emojis */}
+            <div>
+              <label className="text-xs text-muted block mb-1">
+                {lang === 'ur' ? 'آئیکن منتخب کریں (Icon / Emoji):' : 'Select Icon Preset:'}
+              </label>
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-1 bg-white dark:bg-card rounded-xl border border-line dark:border-white/10">
+                {['🥫', '🌾', '🍚', '🧂', '🫖', '🥛', '🧃', '🍪', '🧼', '🧴', '🌸', '💄', '👗', '🔧', '💊', '📦', '🥩', '🍗', '🍎', '🥦', '🍞', '🍫'].map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => setCatIcon(em)}
+                    className={cx(
+                      'w-8 h-8 rounded-lg text-lg flex items-center justify-center transition cursor-pointer',
+                      catIcon === em
+                        ? 'bg-emerald-500/20 border-2 border-emerald-500 scale-110 shadow-xs'
+                        : 'hover:bg-gray-100 dark:hover:bg-white/10 border border-transparent'
+                    )}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <Button type="submit" disabled={catSaving || !catName.trim()}>
+                {catSaving ? '…' : (catEditing ? (lang === 'ur' ? 'تبدیلی محفوظ کریں' : 'Update Category') : (lang === 'ur' ? '+ زمرہ شامل کریں' : '+ Add Category'))}
+              </Button>
+            </div>
+          </form>
+
+          {/* List of current categories */}
+          <div>
+            <div className="text-xs font-bold text-muted uppercase tracking-wider mb-2">
+              {lang === 'ur' ? 'موجودہ زمرہ جات کی فہرست (All Active Categories):' : 'Existing Categories in POS:'}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[45vh] overflow-y-auto p-1">
+              {suiteCategories.map((c) => (
+                <div
+                  key={c.name}
+                  className="p-3 rounded-xl border border-line dark:border-white/10 bg-surface dark:bg-card flex items-center justify-between gap-2 shadow-xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-2xl shrink-0">{c.icon || '📦'}</span>
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-[#111418] dark:text-gray-100 truncate">{c.name}</div>
+                      {c.name_ur && <div className="font-urdu text-xs text-muted truncate">{c.name_ur}</div>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => editCategory(c)}
+                      className="px-2 py-1 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-white/10 transition cursor-pointer"
+                      title="Edit"
+                    >
+                      ✏️
+                    </button>
+                    {c.id && (
+                      <button
+                        type="button"
+                        onClick={() => setCatToDelete(c)}
+                        className="px-2 py-1 rounded-lg text-xs font-bold text-danger hover:bg-red-50 dark:hover:bg-red-500/10 transition cursor-pointer"
+                        title="Delete"
+                      >
+                        🗑️
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ===== QUICK ADD CUSTOMER MODAL IN POS ===== */}
+      <Modal
+        open={newCustomerModal}
+        onClose={() => setNewCustomerModal(false)}
+        title={lang === 'ur' ? 'نیا گاہک کھاتہ شامل کریں (Quick Add Customer)' : 'Quick Add Customer Khata'}
+      >
+        <form onSubmit={saveQuickCustomer} className="space-y-3">
+          <Field label={lang === 'ur' ? 'گاہک کا نام (Customer Name):' : 'Full Name:'}>
+            <Input
+              value={newCustForm.name}
+              onChange={(e) => setNewCustForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="e.g. Ali Traders / احمد خان"
+              autoFocus
+            />
+          </Field>
+
+          <Field label={lang === 'ur' ? 'موبائل نمبر (Phone Number):' : 'Phone / WhatsApp:'}>
+            <Input
+              value={newCustForm.phone}
+              onChange={(e) => setNewCustForm((f) => ({ ...f, phone: e.target.value }))}
+              placeholder="03001234567"
+              className="font-mono"
+            />
+          </Field>
+
+          <Field label={lang === 'ur' ? 'دکان یا گھر کا پتہ (Address):' : 'Address / Area:'}>
+            <Input
+              value={newCustForm.address}
+              onChange={(e) => setNewCustForm((f) => ({ ...f, address: e.target.value }))}
+              placeholder="e.g. Main Bazar, Shop # 12"
+            />
+          </Field>
+
+          <Field label={lang === 'ur' ? 'ادھار کی حد (Credit Limit):' : 'Credit Limit (Rs):'}>
+            <Input
+              type="number"
+              value={newCustForm.credit_limit}
+              onChange={(e) => setNewCustForm((f) => ({ ...f, credit_limit: e.target.value }))}
+              placeholder="50000"
+              className="font-mono"
+            />
+          </Field>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setNewCustomerModal(false)} disabled={savingCust}>
+              {t('common.cancel')}
+            </Button>
+            <Button type="submit" disabled={savingCust || !newCustForm.name.trim()}>
+              {savingCust ? '…' : (lang === 'ur' ? 'محفوظ کریں اور منتخب کریں' : 'Save & Select')}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ===== DELETE CATEGORY CONFIRM MODAL ===== */}
+      <ConfirmModal
+        open={!!catToDelete}
+        title={lang === 'ur' ? 'زمرہ حذف کریں' : 'Delete Category'}
+        message={lang === 'ur' ? `کیا آپ واقعی زمرہ "${catToDelete?.name}" کو حذف کرنا چاہتے ہیں؟` : `Are you sure you want to delete category "${catToDelete?.name}"?`}
+        confirmLabel={t('common.delete')}
+        danger
+        onClose={() => setCatToDelete(null)}
+        onConfirm={() => deleteCategory(catToDelete)}
+      />
+    </div>
+  );
+}

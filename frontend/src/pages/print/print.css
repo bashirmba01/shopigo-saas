@@ -1,0 +1,152 @@
+/* Print styles for standalone print routes (/print/*).
+ * These pages render WITHOUT the app Shell, so the document is isolated.
+ * The global receipt print rule hides `body *` except #receipt-print-area —
+ * #print-root (and its children) is explicitly made visible here. */
+
+/* ---------- Screen preview ---------- */
+.print-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  background: #0f172a;
+  color: #fff;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+.print-toolbar .pt-title {
+  font-weight: 800;
+  font-size: 15px;
+}
+.print-toolbar .pt-actions {
+  display: flex;
+  gap: 10px;
+}
+.print-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.print-btn.primary {
+  background: #0ea5e9;
+  border-color: #0ea5e9;
+}
+.print-preview-wrap {
+  background: #525659;
+  padding: 32px 16px 64px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  min-height: calc(100vh - 72px);
+}
+
+/* ---------- A4 document ---------- */
+.a4-sheet {
+  width: 210mm;
+  min-height: 297mm;
+  background: #ffffff;
+  color: #111418;
+  margin: 0 auto;
+  padding: 12mm 12mm;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+  font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+  font-size: 11pt;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+.a4-sheet * {
+  box-sizing: border-box;
+}
+
+/* ---------- ID card sheet ---------- */
+.idcard-sheet {
+  width: 210mm;
+  background: #ffffff;
+  color: #111418;
+  margin: 0 auto;
+  padding: 10mm;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+  font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+}
+.idcard-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6mm;
+}
+.idcard-cell {
+  border: 1px dashed #9ca3af; /* cut guide */
+  padding: 2mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.idcard {
+  width: 85.6mm;
+  height: 54mm;
+  border: 1px solid #1f2937;
+  border-radius: 2.5mm;
+  overflow: hidden;
+  position: relative;
+  background: #fff;
+  color: #111418;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- Print overrides ---------- */
+@media print {
+  #print-root,
+  #print-root * {
+    visibility: visible !important;
+  }
+  #print-root {
+    position: absolute !important;
+    inset-inline-start: 0;
+    top: 0;
+    width: 100%;
+  }
+  .print-toolbar,
+  .print-screen-only {
+    display: none !important;
+  }
+  .print-preview-wrap {
+    background: none;
+    padding: 0;
+    display: block;
+    min-height: auto;
+  }
+  .a4-sheet {
+    box-shadow: none;
+    margin: 0;
+    width: 100%;
+    min-height: auto;
+    padding: 0;
+  }
+  .idcard-sheet {
+    box-shadow: none;
+    margin: 0;
+    width: 100%;
+    padding: 0;
+  }
+  .idcard-page-break {
+    break-after: page;
+    page-break-after: always;
+  }
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+}

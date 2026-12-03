@@ -1,0 +1,25 @@
+# Shopigo frontend — stage 1 builds the Vite SPA, stage 2 serves it with Caddy
+# (static files + reverse proxy for /api/*, automatic HTTPS).
+# Build context is the REPO ROOT so the frontend source and Caddyfile are visible.
+
+# ---- Stage 1: build ----
+FROM node:20-alpine AS build
+WORKDIR /app
+
+COPY frontend/package*.json ./
+RUN npm ci
+
+COPY frontend/ ./
+
+# API base URL baked into the bundle at build time (see .env.production.example
+# for why this must be the full public HTTPS origin, not an empty string).
+ARG VITE_API_URL
+RUN VITE_API_URL="${VITE_API_URL}" npm run build
+
+# ---- Stage 2: serve ----
+FROM caddy:2-alpine
+
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/dist /srv
+
+EXPOSE 80 443

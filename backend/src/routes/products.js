@@ -1,0 +1,174 @@
+// Product catalog: list (with embedded variants) + CRUD.
+import { query, getClient, nowIso, flags01 } from '../db.js';
+import { newRouter } from '../http.js';
+import { requireAuth, requireTenant } from '../auth.js';
+
+const router = newRouter();
+router.use(requireAuth, requireTenant);
+
+async function productWithVariants(row) {
+  const vr = await query(
+    'SELECT id, product_id, variant_name, price, stock_qty, barcode FROM product_variants WHERE tenant_id = $1 AND product_id = $2',
+    [row.tenant_id, row.id]
+  );
+  return { ...flags01(row), variants: vr.rows.map(flags01) };
+}
+
+function isUniqueViolation(err) {
+  return err && (err.code === '23505' || /unique|duplicate/i.test(err.message || ''));
+}
+
+// image_url must be a relative /uploads/... path or an absolute http(s) URL;
+// anything else is rejected so arbitrary values can't be stored.
+function imageUrlOrNull(v) {
+  if (v === undefined || v === null) return v === undefined ? null : v;
+  const s = String(v).trim();
+  if (s === '') return null;
+  if (s.startsWith('/uploads/') || /^https?:\/\//i.test(s)) return s;
+  return null;
+}
+
+// GET /api/products?q=&category=&active=1
+router.get('/', async (req, res) => {
+  const { q, category } = req.query;
+  let { active } = req.query;
+  active = active === undefined || active === '' ? true : Number(active) !== 0;
+
+  const conds = ['tenant_id = $1', 'is_active = $2'];
+  const params = [req.user.tenantId, active];
+  if (category) {
+    conds.push(`category = $${params.length + 1}`);
+    params.push(category);
+  }
+  if (q) {
+    conds.push(`(name ILIKE $${params.length + 1} OR name_ur ILIKE $${params.length + 1} OR sku ILIKE $${params.length + 1} OR barcode ILIKE $${params.length + 1} OR generic_name ILIKE $${params.length + 1})`);
+    params.push(`%${q}%`);
+  }
+  const r = await query(`SELECT * FROM products WHERE ${conds.join(' AND ')} ORDER BY name`, params);
+  res.json(await Promise.all(r.rows.map(productWithVariants)));
+});
+
+// POST /api/products
+router.post('/', async (req, res) => {
+  const b = req.body || {};
+  const tid = req.user.tenantId;
+  if (!b.name || b.sale_rate === undefined || b.sale_rate === null || Number(b.sale_rate) < 0) {
+    return res.status(400).json({ error: 'name and sale_rate are required' });
+  }
+  try {
+    const ir = await query(
+      `INSERT INTO products (tenant_id, name, name_ur, sku, barcode, category, unit, purchase_rate, sale_rate, mrp, stock_qty, min_stock, image_url, generic_name, batch_no, expiry_date, rack_location, pack, attributes, is_active, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, true, $20) RETURNING id`,
+      [
+        tid, String(b.name).trim(), b.name_ur ?? null, b.sku ?? null, b.barcode ?? null,
+        b.category ?? null, b.unit || 'pcs', Number(b.purchase_rate) || 0,
+        Number(b.sale_rate), b.mrp ?? null, Number(b.stock_qty) || 0,
+        Number(b.min_stock) || 0, imageUrlOrNull(b.image_url),
+        b.generic_name ?? null, b.batch_no ?? null, b.expiry_date ?? null, b.rack_location ?? null,
+        b.pack || 'all', b.attributes ? JSON.stringify(b.attributes) : null,
+        nowIso(),
+      ]
+    );
+    const productId = ir.rows[0].id;
+
+    // Optional: create variants inline — [{variant_name, price?, stock_qty?}]
+    if (Array.isArray(b.variants)) {
+      for (const v of b.variants) {
+        if (v && v.variant_name) {
+          await query(
+            'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, stock_qty) VALUES ($1, $2, $3, $4, $5)',
+            [tid, productId, String(v.variant_name), v.price ?? null, Number(v.stock_qty) || 0]
+          );
+        }
+      }
+    }
+    const pr = await query('SELECT * FROM products WHERE tenant_id = $1 AND id = $2', [tid, productId]);
+    res.status(201).json(await productWithVariants(pr.rows[0]));
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      return res.status(400).json({ error: 'SKU or barcode already exists' });
+    }
+    throw err;
+  }
+});
+
+// GET /api/products/:id — single product with variants
+router.get('/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const r = await query('SELECT * FROM products WHERE tenant_id = $1 AND id = $2', [req.user.tenantId, id]);
+  const product = r.rows[0];
+  if (!product) return res.status(404).json({ error: 'Product not found' });
+  res.json(await productWithVariants(product));
+});
+
+// PUT /api/products/:id
+router.put('/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const tid = req.user.tenantId;
+  const er = await query('SELECT * FROM products WHERE tenant_id = $1 AND id = $2', [tid, id]);
+  if (!er.rows[0]) return res.status(404).json({ error: 'Product not found' });
+
+  const b = req.body || {};
+  const fields = ['name', 'name_ur', 'sku', 'barcode', 'category', 'unit', 'purchase_rate', 'sale_rate', 'mrp', 'stock_qty', 'min_stock', 'image_url', 'generic_name', 'batch_no', 'expiry_date', 'rack_location', 'pack', 'attributes', 'is_active'];
+  const sets = [];
+  const params = [];
+  for (const f of fields) {
+    if (b[f] !== undefined) {
+      if (f === 'name' && !String(b[f]).trim()) {
+        return res.status(400).json({ error: 'name cannot be empty' });
+      }
+      sets.push(`${f} = $${params.length + 1}`);
+      if (f === 'is_active') params.push(!!b[f]);
+      else if (f === 'image_url') params.push(imageUrlOrNull(b[f]));
+      else if (f === 'attributes') params.push(typeof b[f] === 'object' && b[f] !== null ? JSON.stringify(b[f]) : b[f]);
+      else params.push(b[f]);
+    }
+  }
+  try {
+    if (sets.length) {
+      params.push(tid, id);
+      await query(`UPDATE products SET ${sets.join(', ')} WHERE tenant_id = $${params.length - 1} AND id = $${params.length}`, params);
+    }
+    // Replace variants when an array is supplied
+    if (Array.isArray(b.variants)) {
+      const client = await getClient();
+      try {
+        await client.query('BEGIN');
+        await client.query('DELETE FROM product_variants WHERE tenant_id = $1 AND product_id = $2', [tid, id]);
+        for (const v of b.variants) {
+          if (v && v.variant_name) {
+            await client.query(
+              'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, stock_qty) VALUES ($1, $2, $3, $4, $5)',
+              [tid, id, String(v.variant_name), v.price ?? null, Number(v.stock_qty) || 0]
+            );
+          }
+        }
+        await client.query('COMMIT');
+      } catch (e) {
+        try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+        throw e;
+      } finally {
+        client.release();
+      }
+    }
+    const pr = await query('SELECT * FROM products WHERE tenant_id = $1 AND id = $2', [tid, id]);
+    res.json(await productWithVariants(pr.rows[0]));
+  } catch (err) {
+    if (isUniqueViolation(err)) {
+      return res.status(400).json({ error: 'SKU or barcode already exists' });
+    }
+    throw err;
+  }
+});
+
+// DELETE /api/products/:id — soft delete (is_active = false)
+router.delete('/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  const tid = req.user.tenantId;
+  const er = await query('SELECT id FROM products WHERE tenant_id = $1 AND id = $2', [tid, id]);
+  if (!er.rows[0]) return res.status(404).json({ error: 'Product not found' });
+  await query('UPDATE products SET is_active = false WHERE tenant_id = $1 AND id = $2', [tid, id]);
+  res.json({ ok: true, id });
+});
+
+export default router;

@@ -1,0 +1,28 @@
+# Shopigo web frontend (Caddy). ${DOMAIN} is injected from the compose `web`
+# service environment (set DOMAIN in .env.production).
+#
+# Local test: set DOMAIN=localhost in .env.production → Caddy serves plain HTTP
+# on :80 automatically (no cert for localhost).
+# Real domain: point the DNS A record at the VPS first, then Caddy obtains a
+# Let's Encrypt certificate automatically on first HTTPS request. If DNS has
+# not propagated yet, TLS issuance retries in the background — watch
+# `docker compose logs web` and retry the browser a few minutes later.
+
+{$DOMAIN} {
+	encode gzip
+
+	# API + health checks go to the backend container.
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+
+	# Everything else is the SPA; unknown routes fall back to index.html
+	# so client-side routing (react-router) works on refresh/deep links.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	log
+}

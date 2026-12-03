@@ -1,0 +1,479 @@
+/* NAV: path=/reports labelKey=rep.nav roles=admin,manager packs=all */
+/* I18N: {
+  "en": {
+    "rep.nav": "Reports",
+    "rep.title": "Reports",
+    "rep.daily": "Daily sales",
+    "rep.product": "Product-wise",
+    "rep.cashier": "Cashier-wise",
+    "rep.profit": "Profit",
+    "rep.tax": "Tax",
+    "rep.stock": "Stock",
+    "rep.expiry": "Expiry",
+    "rep.from": "From",
+    "rep.to": "To",
+    "rep.export": "Export CSV",
+    "rep.print": "Print",
+    "rep.days": "Within days",
+    "rep.noData": "No data for this period",
+    "rep.noDataMsg": "Try a different date range.",
+    "rep.revenue": "Revenue",
+    "rep.orders": "Orders",
+    "rep.qty": "Qty",
+    "rep.cogs": "Cost of goods",
+    "rep.expenses": "Expenses",
+    "rep.net": "Net profit",
+    "rep.taxCollected": "Tax collected",
+    "rep.productCol": "Product",
+    "rep.stockQty": "Stock",
+    "rep.minStock": "Min",
+    "rep.cashierCol": "Cashier",
+    "rep.sales": "Sales",
+    "rep.date": "Date",
+    "rep.expiryDate": "Expiry",
+    "rep.status": "Status",
+    "rep.ok": "OK",
+    "rep.low": "Low",
+    "rep.out": "Out",
+    "rep.loadError": "Could not load report"
+  },
+  "ur": {
+    "rep.nav": "رپورٹس",
+    "rep.title": "رپورٹس",
+    "rep.daily": "روزانہ فروخت",
+    "rep.product": "پروڈکٹ کے حساب سے",
+    "rep.cashier": "کیشیئر کے حساب سے",
+    "rep.profit": "منافع",
+    "rep.tax": "ٹیکس",
+    "rep.stock": "اسٹاک",
+    "rep.expiry": "ایکسپائری",
+    "rep.from": "از",
+    "rep.to": "تک",
+    "rep.export": "CSV ڈاؤن لوڈ",
+    "rep.print": "پرنٹ",
+    "rep.days": "دنوں کے اندر",
+    "rep.noData": "اس مدت کا کوئی ڈیٹا نہیں",
+    "rep.noDataMsg": "کوئی اور تاریخ منتخب کریں۔",
+    "rep.revenue": "آمدنی",
+    "rep.orders": "آرڈرز",
+    "rep.qty": "تعداد",
+    "rep.cogs": "اشیاء کی لاگت",
+    "rep.expenses": "اخراجات",
+    "rep.net": "خالص منافع",
+    "rep.taxCollected": "وصول شدہ ٹیکس",
+    "rep.productCol": "پروڈکٹ",
+    "rep.stockQty": "اسٹاک",
+    "rep.minStock": "کم از کم",
+    "rep.cashierCol": "کیشیئر",
+    "rep.sales": "فروخت",
+    "rep.date": "تاریخ",
+    "rep.expiryDate": "ایکسپائری",
+    "rep.status": "حیثیت",
+    "rep.ok": "ٹھیک",
+    "rep.low": "کم",
+    "rep.out": "ختم",
+    "rep.loadError": "رپورٹ لوڈ نہیں ہو سکی"
+  }
+} */
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid,
+} from 'recharts';
+import { api, fmtRs, fmtNum, fmtDate } from '../api';
+import { useLang } from '../lang';
+import { useToast } from '../toast';
+import {
+  Button, Input, Field, Badge, Skeleton, EmptyState, StatCard, ChartTooltip, cx,
+} from '../components/ui';
+import { IconPrint, IconTrend } from '../components/icons';
+
+const REPORTS = [
+  { id: 'daily', labelKey: 'rep.daily', endpoint: '/api/reports/daily', dateRange: true, chart: 'revenue' },
+  { id: 'product', labelKey: 'rep.product', endpoint: '/api/reports/product-wise', dateRange: true, chart: 'revenue' },
+  { id: 'cashier', labelKey: 'rep.cashier', endpoint: '/api/reports/cashier-wise', dateRange: true, chart: 'sales' },
+  { id: 'profit', labelKey: 'rep.profit', endpoint: '/api/reports/profit', dateRange: true, chart: null },
+  { id: 'tax', labelKey: 'rep.tax', endpoint: '/api/reports/tax', dateRange: true, chart: 'tax' },
+  { id: 'stock', labelKey: 'rep.stock', endpoint: '/api/reports/stock', dateRange: false, chart: null },
+  { id: 'expiry', labelKey: 'rep.expiry', endpoint: '/api/reports/expiry', dateRange: false, chart: null, days: true },
+];
+
+function todayStr() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function sevenDaysAgoStr() {
+  const d = new Date();
+  d.setDate(d.getDate() - 6);
+  return d.toISOString().slice(0, 10);
+}
+
+function rowsOf(data) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.rows)) return data.rows;
+  if (Array.isArray(data?.data)) return data.data;
+  return [];
+}
+
+function cellOf(row, ...keys) {
+  for (const k of keys) {
+    if (row?.[k] !== undefined && row?.[k] !== null) return row[k];
+  }
+  return '';
+}
+
+function downloadCSV(filename, columns, rows) {
+  const escape = (v) => {
+    const s = String(v ?? '');
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [
+    columns.map((c) => escape(c.label)).join(','),
+    ...rows.map((r) => columns.map((c) => escape(r[c.key])).join(',')),
+  ];
+  const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export default function Reports() {
+  const { t, lang } = useLang();
+  const toast = useToast();
+  const [activeId, setActiveId] = useState('daily');
+  const [from, setFrom] = useState(sevenDaysAgoStr());
+  const [to, setTo] = useState(todayStr());
+  const [days, setDays] = useState('30');
+  const [rows, setRows] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  const fontCls = lang === 'ur' ? 'font-urdu' : '';
+  const active = REPORTS.find((r) => r.id === activeId);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    (async () => {
+      try {
+        const params = new URLSearchParams();
+        if (active.dateRange) {
+          params.set('from', from);
+          params.set('to', to);
+        }
+        if (active.days) params.set('days', days);
+        const qs = params.toString();
+        const data = await api(`${active.endpoint}${qs ? `?${qs}` : ''}`);
+        if (!alive) return;
+        if (active.id === 'profit' && !Array.isArray(data) && (data?.revenue !== undefined)) {
+          setSummary(data);
+          setRows([]);
+        } else {
+          setSummary(null);
+          setRows(rowsOf(data));
+        }
+      } catch (err) {
+        if (alive && err?.message !== 'UNAUTHORIZED') toast.error(t('rep.loadError'));
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [activeId, from, to, days]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const chartData = useMemo(() => {
+    if (!active.chart || !rows.length) return [];
+    if (activeId === 'daily' || activeId === 'tax') {
+      return rows.map((r) => ({
+        name: fmtDate(cellOf(r, 'date', 'day')) || String(cellOf(r, 'date', 'day')),
+        value: Number(cellOf(r, 'revenue', 'total', 'tax', 'tax_collected', 'amount')) || 0,
+      }));
+    }
+    const top = [...rows].slice(0, 10);
+    return top.map((r) => ({
+      name: String(cellOf(r, 'product', 'product_name', 'cashier', 'cashier_name', 'name')).slice(0, 14),
+      value: Number(cellOf(r, 'revenue', 'sales', 'total')) || 0,
+    }));
+  }, [rows, active, activeId]);
+
+  const columns = useMemo(() => {
+    switch (activeId) {
+      case 'daily':
+        return [
+          { key: 'd', label: t('rep.date') },
+          { key: 'r', label: t('rep.revenue') },
+          { key: 'o', label: t('rep.orders') },
+        ];
+      case 'product':
+        return [
+          { key: 'p', label: t('rep.productCol') },
+          { key: 'q', label: t('rep.qty') },
+          { key: 'r', label: t('rep.revenue') },
+        ];
+      case 'cashier':
+        return [
+          { key: 'c', label: t('rep.cashierCol') },
+          { key: 'o', label: t('rep.orders') },
+          { key: 'r', label: t('rep.sales') },
+        ];
+      case 'tax':
+        return [
+          { key: 'd', label: t('rep.date') },
+          { key: 'r', label: t('rep.taxCollected') },
+        ];
+      case 'stock':
+        return [
+          { key: 'p', label: t('rep.productCol') },
+          { key: 'q', label: t('rep.stockQty') },
+          { key: 'm', label: t('rep.minStock') },
+          { key: 's', label: t('rep.status') },
+        ];
+      case 'expiry':
+        return [
+          { key: 'p', label: t('rep.productCol') },
+          { key: 'e', label: t('rep.expiryDate') },
+          { key: 'q', label: t('rep.stockQty') },
+        ];
+      default:
+        return [];
+    }
+  }, [activeId, t]);
+
+  const tableRows = useMemo(() => {
+    const stockBadge = (r) => {
+      const qty = Number(cellOf(r, 'stock_qty', 'qty')) || 0;
+      const min = Number(cellOf(r, 'min_stock', 'min')) || 0;
+      const s = qty <= 0 ? 'out' : qty <= min ? 'low' : 'ok';
+      return { label: t(`rep.${s}`), tone: s === 'ok' ? 'green' : s === 'low' ? 'amber' : 'red' };
+    };
+    return rows.map((r, i) => {
+      switch (activeId) {
+        case 'daily':
+          return {
+            _key: i,
+            d: fmtDate(cellOf(r, 'date', 'day')),
+            r: fmtRs(cellOf(r, 'revenue', 'total')),
+            o: fmtNum(cellOf(r, 'orders', 'count')),
+          };
+        case 'product':
+          return {
+            _key: i,
+            p: String(cellOf(r, 'product', 'product_name', 'name')),
+            q: fmtNum(cellOf(r, 'qty', 'quantity')),
+            r: fmtRs(cellOf(r, 'revenue', 'total')),
+          };
+        case 'cashier':
+          return {
+            _key: i,
+            c: String(cellOf(r, 'cashier', 'cashier_name', 'name')),
+            o: fmtNum(cellOf(r, 'orders', 'count')),
+            r: fmtRs(cellOf(r, 'sales', 'revenue', 'total')),
+          };
+        case 'tax':
+          return {
+            _key: i,
+            d: fmtDate(cellOf(r, 'date', 'day')),
+            r: fmtRs(cellOf(r, 'tax', 'tax_collected', 'amount')),
+          };
+        case 'stock': {
+          const b = stockBadge(r);
+          return {
+            _key: i,
+            p: String(cellOf(r, 'product', 'product_name', 'name')),
+            q: fmtNum(cellOf(r, 'stock_qty', 'qty')),
+            m: fmtNum(cellOf(r, 'min_stock', 'min')),
+            s: b,
+          };
+        }
+        case 'expiry':
+          return {
+            _key: i,
+            p: String(cellOf(r, 'product', 'product_name', 'name')),
+            e: fmtDate(cellOf(r, 'expiry_date', 'expiry', 'date')),
+            q: fmtNum(cellOf(r, 'stock_qty', 'qty')),
+          };
+        default:
+          return { _key: i };
+      }
+    });
+  }, [rows, activeId, t]);
+
+  const exportCSV = () => {
+    if (activeId === 'profit') {
+      downloadCSV(
+        `profit-${from}-to-${to}.csv`,
+        [
+          { key: 'k', label: 'Metric' },
+          { key: 'v', label: 'Amount' },
+        ],
+        [
+          { k: t('rep.revenue'), v: summary?.revenue ?? 0 },
+          { k: t('rep.cogs'), v: summary?.cogs ?? 0 },
+          { k: t('rep.expenses'), v: summary?.expenses ?? 0 },
+          { k: t('rep.net'), v: summary?.net ?? 0 },
+        ]
+      );
+    } else {
+      downloadCSV(`${activeId}-${from}-to-${to}.csv`, columns, tableRows.map(({ _key, s, ...rest }) => ({
+        ...rest,
+        s: s?.label ?? s ?? '',
+      })));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between print:hidden">
+        <h1 className={cx('text-2xl font-extrabold text-[#111418] dark:text-gray-100', fontCls)}>
+          {t('rep.title')}
+        </h1>
+      </div>
+
+      <div className="grid lg:grid-cols-[220px_1fr] gap-6 items-start">
+        {/* Left: report list */}
+        <div className="card p-2 print:hidden">
+          {REPORTS.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => setActiveId(r.id)}
+              className={cx(
+                'w-full text-start px-4 py-3 rounded-[8px] text-[15px] font-semibold transition min-h-[44px]',
+                activeId === r.id
+                  ? 'bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent border-s-4 border-accent'
+                  : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5'
+              )}
+            >
+              <span className={fontCls}>{t(r.labelKey)}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Main */}
+        <div className="space-y-5 min-w-0">
+          {/* Filter bar */}
+          <div className="card p-4 flex flex-wrap items-end gap-3 print:hidden">
+            {active.dateRange && (
+              <>
+                <Field label={t('rep.from')}>
+                  <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="font-mono" dir="ltr" />
+                </Field>
+                <Field label={t('rep.to')}>
+                  <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="font-mono" dir="ltr" />
+                </Field>
+              </>
+            )}
+            {active.days && (
+              <Field label={t('rep.days')}>
+                <Input
+                  type="number" min="1" value={days}
+                  onChange={(e) => setDays(e.target.value)}
+                  className="font-mono w-28" dir="ltr"
+                />
+              </Field>
+            )}
+            <div className="ms-auto flex gap-2">
+              <Button variant="secondary" onClick={exportCSV}>
+                {t('rep.export')}
+              </Button>
+              <Button variant="secondary" onClick={() => window.print()}>
+                <IconPrint className="w-5 h-5" /> {t('rep.print')}
+              </Button>
+            </div>
+          </div>
+
+          {/* Printable document */}
+          <div id="receipt-print-area" className="print-doc">
+            <div className="card p-5">
+              <h2 className={cx('text-lg font-bold text-[#111418] dark:text-gray-100 mb-1', fontCls)}>
+                {t(active.labelKey)}
+              </h2>
+              <p className="text-xs text-muted mb-4 font-mono" dir="ltr">
+                {active.dateRange ? `${from} → ${to}` : active.days ? `${t('rep.days')}: ${days}` : ''}
+              </p>
+
+              {loading ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-56" />
+                  <Skeleton className="h-10" />
+                  <Skeleton className="h-10" />
+                </div>
+              ) : activeId === 'profit' && summary ? (
+                <div>
+                  <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+                    <StatCard title={t('rep.revenue')} value={summary.revenue} format={(v) => fmtRs(v)} tone="accent" />
+                    <StatCard title={t('rep.cogs')} value={summary.cogs} format={(v) => fmtRs(v)} tone="blue" />
+                    <StatCard title={t('rep.expenses')} value={summary.expenses} format={(v) => fmtRs(v)} tone="amber" />
+                    <StatCard title={t('rep.net')} value={summary.net} format={(v) => fmtRs(v)} tone={Number(summary.net) >= 0 ? 'accent' : 'red'} />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {chartData.length > 0 && (
+                    <div className="h-[260px] mb-5" dir="ltr">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={chartData} margin={{ top: 8, right: 8, left: 8, bottom: 8 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.15} />
+                          <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-20} height={50} />
+                          <YAxis tick={{ fontSize: 11 }} width={70} />
+                          <Tooltip content={<ChartTooltip format={(v) => fmtRs(v)} />} />
+                          <Bar dataKey="value" fill="#0E9F6E" radius={[6, 6, 0, 0]} animationDuration={800} animationEasing="ease-out" />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+
+                  {tableRows.length === 0 ? (
+                    <EmptyState
+                      icon={<IconTrend className="w-7 h-7" />}
+                      title={t('rep.noData')}
+                      message={t('rep.noDataMsg')}
+                    />
+                  ) : (
+                    <div className="overflow-x-auto rounded-[10px] border border-[#E5E7EB] dark:border-white/10">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="bg-gray-50 dark:bg-white/5">
+                            {columns.map((c) => (
+                              <th
+                                key={c.key}
+                                className={cx('text-start px-4 py-3 font-bold text-muted whitespace-nowrap', fontCls)}
+                              >
+                                {c.label}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E5E7EB] dark:divide-white/10">
+                          {tableRows.map((row) => (
+                            <tr key={row._key} className="hover:bg-gray-50 dark:hover:bg-white/5">
+                              {columns.map((c) => (
+                                <td key={c.key} className="px-4 py-3 text-[#111418] dark:text-gray-100">
+                                  {c.key === 's' ? (
+                                    <Badge tone={row.s.tone}>{row.s.label}</Badge>
+                                  ) : (
+                                    <span className={cx((c.key === 'r' || c.key === 'q' || c.key === 'o' || c.key === 'm') && 'font-mono tabular-nums', fontCls)}>
+                                      {row[c.key]}
+                                    </span>
+                                  )}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

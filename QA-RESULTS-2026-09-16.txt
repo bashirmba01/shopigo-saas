@@ -1,0 +1,62 @@
+# Shopigo — Final Handover QA Results (2026-09-16)
+
+Environment: clean rebuild (frontend `vite build` exit 0, backend `node --check` all files),
+fresh PostgreSQL 16 database + `npm run seed`, headless Firefox (Playwright).
+
+## API checks — 22/22 PASS (`/tmp/qa-final.mjs`)
+
+SaaS / multi-tenancy
+- PASS admin login
+- PASS tenant A reads own products (13 seeded)
+- PASS tenant B public signup -> trial status (201)
+- PASS tenant B login
+- PASS tenant B sees only own products (0 rows, no cross-tenant leak)
+- PASS suspend tenant B (owner panel) -> login blocked 403
+- PASS suspended tenant data preserved (no delete path exists)
+- PASS unsuspend -> login works again
+
+POS
+- PASS sale created (INV-20260916-0001)
+- PASS stock decremented exactly once (60 -> 59)
+
+Offline sync (idempotency)
+- PASS /api/sync/push accepted
+- PASS duplicate push of same client_uuid -> duplicate:true, exactly one sale row
+
+Excel/CSV import (`docs/samples/sample-import.xlsx`, 200 rows / 5 bad)
+- PASS dry_run: 195 valid, 5 errors with Excel row numbers
+- PASS confirm mode=skip: imported=195, errors=5
+
+Alerts (log provider)
+- PASS config -> log provider
+- PASS test-send queued
+- PASS background sender (5s tick) delivered; log shows sent
+
+Installer license (MODE=installer, :4001)
+- PASS activate SHOPIGO-DEMO-INSTALLER-2026
+- PASS login while valid
+- PASS expired 10d (past 7-day grace) -> 403 license_expired; restored -> 200
+
+Print
+- PASS GET /api/sales/1 (invoice data)
+
+## Browser route scan — 22/22 authenticated routes, 0 pageerrors (`/tmp/qatools/qa-routes2.mjs`)
+
+`/ /dashboard /pos /products /purchase-orders /suppliers /customers /staff
+/id-cards /sales /reports /day-close /settings /tables /kds /expiry /rooms
+/appointments /alerts /license /print/invoice/1 /print/id-cards`
+- 0 pageerrors, 0 unexpected login redirects
+- PWA: /pos reloads and renders with network disabled (service-worker cache)
+- A4 invoice screenshot verified: letterhead, items, amount-in-words, FBR QR box, signatures
+
+## Secret scan — PASS
+- No hardcoded passwords/tokens/keys in backend/src, frontend/src, or built bundles.
+- Seed credentials are env-driven (ADMIN_PASSWORD, OWNER_PASSWORD, JWT_SECRET, DATABASE_URL);
+  demo fallbacks are documented in .env.example files and printed once at seed time.
+- No `.env` files in the shipped tree. Both zips verified clean.
+
+## Fixes applied during this final pass
+- None needed in product code. (QA script bugs fixed: sale item field is `rate`,
+  product price field is `sale_rate`; env var for seed admin is ADMIN_PASSWORD.)
+- Earlier phases' fixes all intact: IconPOS import, Suppliers Select import,
+  Shell IconBell import, onboarding wizard.
