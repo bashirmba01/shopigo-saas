@@ -570,8 +570,8 @@ export default function Products() {
             className={cx(
               'px-4 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer',
               prodTab === id
-                ? 'bg-accent text-white border-accent shadow-sm'
-                : 'bg-surface dark:bg-card border-line dark:border-white/10 text-gray-600 dark:text-gray-300 hover:border-accent/50'
+                ? 'bg-emerald-600 text-white border-emerald-500 shadow-md'
+                : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 hover:border-emerald-500'
             )}
           >
             {label}

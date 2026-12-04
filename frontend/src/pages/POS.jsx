@@ -991,12 +991,13 @@ export default function POS() {
     }
     const cleanQty = Math.round(Number(qtyKg) * 1000) / 1000;
     if (cleanQty <= 0) return;
-    const rate = unitPrice(p, variant);
+    const rate = resolveTierUnitPrice(p, variant, priceTier, cleanQty);
     const key = `${p.id}::${variant?.id || ''}::${cleanQty}`;
     setCart((prev) => {
       const line = prev.find((l) => l.key === key);
       if (line) {
-        if (line.qty + cleanQty > stock) {
+        const mult = Number(line.unit_multiplier || 1);
+        if ((line.qty + cleanQty) * mult > stock) {
           toast.error(t('pos.outOfStock'));
           return prev;
         }
@@ -1013,7 +1014,15 @@ export default function POS() {
           sku: variant?.sku || p.sku || p.barcode || p.code || '',
           pack_size: p.pack_size || p.pieces_per_carton || null,
           unit: p.unit || 'kg',
+          base_unit: p.unit || 'kg',
+          secondary_unit: p.secondary_unit || '',
+          unit_conversion: Number(p.unit_conversion || 1),
+          unit_multiplier: 1,
+          active_unit: p.unit || 'kg',
+          track_serial: Boolean(p.track_serial),
+          serial_no: '',
           qty: cleanQty,
+          base_rate: rate,
           rate,
           lineDisc: 0,
           max: stock,
@@ -3254,7 +3263,7 @@ export default function POS() {
               {(relatedDaals.length > 0 || (groceryWeightModal.variants || []).length > 0) && (
                 <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-2">
                   <div className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between">
-                    <span>🌾 {lang === 'ur' ? 'دالیں و اجناس کی اقسام (Types of Daal / Grains):' : 'Select Daal / Grain Type:'}</span>
+                    <span>🌾 {groceryWeightModal.name?.toLowerCase().includes('daal') || groceryWeightModal.name?.toLowerCase().includes('grain') ? (lang === 'ur' ? 'دالیں و اجناس کی اقسام (Types of Daal / Grains):' : 'Select Daal / Grain Type:') : (lang === 'ur' ? 'متعلقہ اقسام و ویریئنٹس:' : 'Related Variants / Items:')}</span>
                     <span className="text-[11px] text-muted font-normal">
                       {lang === 'ur' ? 'انوینٹری میں موجود تمام اقسام' : 'All available types in inventory'}
                     </span>
