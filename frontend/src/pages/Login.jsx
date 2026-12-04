@@ -100,8 +100,8 @@ export default function Login() {
     return <Navigate to={user?.role === 'order_booker' ? '/order-booker' : user?.role === 'distributor' ? '/distribution' : user?.role === 'cashier' ? '/pos' : '/'} replace />;
   }
 
-  const activePack = editionData?.active_pack || localStorage.getItem('shopigo_active_pack') || 'chakki';
-  const packMeta = EDITIONS.find((e) => e.id === activePack) || EDITIONS[0];
+  const activePack = editionData?.active_pack || localStorage.getItem('shopigo_active_pack') || 'grocery';
+  const packMeta = EDITIONS.find((e) => e.id === activePack) || EDITIONS.find((e) => e.id === 'retail') || EDITIONS[EDITIONS.length - 1];
   const isUr = lang === 'ur';
   const fontCls = isUr ? 'font-urdu' : '';
   const brandTitle = isUr ? packMeta.titleUr : packMeta.titleEn;
