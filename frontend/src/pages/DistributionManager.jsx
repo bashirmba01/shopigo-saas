@@ -881,9 +881,10 @@ export default function DistributionManager() {
             className="bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-2xl px-3 py-2 text-xs text-slate-800 dark:text-cyan-300 font-bold outline-none"
           >
             <option value="all">{t('All Delivery Routes (تمام روٹس)', 'تمام روٹس')}</option>
-            {routes.map(r => (
-              <option key={r} value={r}>{r}</option>
-            ))}
+            {routes.map(r => {
+              const rName = typeof r === 'string' ? r : (r?.name || '');
+              return rName ? <option key={rName} value={rName}>{rName}</option> : null;
+            })}
           </select>
         </div>
 
@@ -2485,9 +2486,10 @@ export default function DistributionManager() {
                         className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-cyan-300 font-bold outline-none"
                       >
                         <option value="">{t('-- Select Route --', '-- روٹ منتخب کریں --')}</option>
-                        {routes.map(r => (
-                          <option key={r} value={r}>{r}</option>
-                        ))}
+                        {routes.map(r => {
+                          const rName = typeof r === 'string' ? r : (r?.name || '');
+                          return rName ? <option key={rName} value={rName}>{rName}</option> : null;
+                        })}
                         <option value="Special Delivery Route">Special Delivery Route</option>
                       </select>
                     </div>

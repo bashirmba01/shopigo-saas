@@ -352,7 +352,12 @@ export default function DayClose() {
                 <div key={e.id} className="flex items-center justify-between px-4 py-3">
                   <div>
                     <p className={cx('font-bold text-[#111418] dark:text-gray-100', fontCls)}>
-                      {t(e.category?.startsWith('dc.') ? e.category : `dc.${e.category}`) || e.category}
+                      {(() => {
+                        const raw = String(e.category || 'other');
+                        const key = raw.startsWith('dc.') ? raw : raw.startsWith('cat.') ? `dc.${raw}` : `dc.cat.${raw.toLowerCase()}`;
+                        const tr = t(key);
+                        return tr && tr !== key ? tr : raw.replace(/^cat\./i, '');
+                      })()}
                     </p>
                     {e.note && <p className="text-sm text-muted">{e.note}</p>}
                   </div>

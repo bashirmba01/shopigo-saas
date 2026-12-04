@@ -706,9 +706,10 @@ export default function FieldOrderBooker() {
                     className="bg-slate-950 border border-slate-700/80 rounded-2xl px-3 py-2.5 text-xs text-amber-300 font-bold focus:ring-1 focus:ring-amber-500 outline-none"
                   >
                     <option value="all">{t('All Market Routes (تمام روٹس)', 'تمام روٹس')}</option>
-                    {routes.map(r => (
-                      <option key={r} value={r}>{r}</option>
-                    ))}
+                    {routes.map(r => {
+                      const rName = typeof r === 'string' ? r : (r?.name || '');
+                      return rName ? <option key={rName} value={rName}>{rName}</option> : null;
+                    })}
                   </select>
                 </div>
 

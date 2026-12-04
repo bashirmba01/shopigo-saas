@@ -785,12 +785,19 @@ export async function handleCloudFallback(path, method, body) {
         }
       }
       scheduleCloudSync();
-      return await db.purchase_orders.get(id);
+      const updatedPo = await db.purchase_orders.get(id);
+      return { po: updatedPo, items: updatedPo?.items || [] };
     }
 
     if (cleanPath.startsWith('/api/purchase-orders/') && m === 'GET') {
       const id = cleanPath.replace('/api/purchase-orders/', '');
-      return await db.purchase_orders.get(id);
+      const po = await db.purchase_orders.get(id);
+      if (!po) {
+        const err = new Error('Purchase order not found');
+        err.status = 404;
+        throw err;
+      }
+      return { po, items: po.items || [] };
     }
     if (cleanPath.startsWith('/api/purchase-orders/') && m === 'PUT') {
       const id = cleanPath.replace('/api/purchase-orders/', '');
@@ -999,7 +1006,8 @@ export async function handleCloudFallback(path, method, body) {
         return d >= from && d <= to;
       });
       const expenses = exps.reduce((sum, e) => sum + Number(e.amount || 0), 0);
-      return { revenue, cogs, expenses, net_profit: revenue - cogs - expenses };
+      const netVal = revenue - cogs - expenses;
+      return { revenue, cogs, expenses, net: netVal, net_profit: netVal };
     }
 
     if (cleanPath === '/api/reports/tax') {
@@ -1170,7 +1178,10 @@ export async function handleCloudFallback(path, method, body) {
 
   // 19. Distribution & Order Booker & Van Trips
   if (cleanPath === '/api/distribution/bookers') return await db.distribution_bookers.toArray();
-  if (cleanPath === '/api/distribution/routes') return await db.distribution_routes.toArray();
+  if (cleanPath === '/api/distribution/routes') {
+    const rList = await db.distribution_routes.toArray();
+    return rList.map((r) => (typeof r === 'string' ? r : r.name)).filter(Boolean);
+  }
   if (cleanPath === '/api/distribution/distributors') {
     return [
       { id: 'dst_1', name: 'Tariq Mehmood (Van #1)', phone: '0301-9988112', vehicle_no: 'LHR-4510' },
