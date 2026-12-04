@@ -131,7 +131,8 @@ export async function askSaasCloudCopilot({
 
 let activeNeuralAudio = null;
 let activeNeuralObjectUrl = null;
-let audioUnlocked = false;
+let sharedAudioCtx = null;
+let activeBufferSource = null;
 let neuralSpeakSeq = 0;
 
 function getSharedAudioElement() {
@@ -142,40 +143,86 @@ function getSharedAudioElement() {
   return activeNeuralAudio;
 }
 
+function getSharedAudioContext() {
+  if (typeof window === 'undefined') return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!sharedAudioCtx) {
+    try { sharedAudioCtx = new Ctx(); } catch { return null; }
+  }
+  return sharedAudioCtx;
+}
+
 export function unlockSaasAudio() {
-  if (audioUnlocked || typeof window === 'undefined') return;
+  if (typeof window === 'undefined') return;
+  const seqSnap = neuralSpeakSeq;
   try {
+    const ctx = getSharedAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
     const audio = getSharedAudioElement();
-    if (!audio) return;
-    audio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+    if (!audio || activeNeuralObjectUrl) return;
+    audio.onerror = null;
+    audio.onended = null;
+    audio.muted = true;
+    audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
     const p = audio.play();
     if (p && typeof p.then === 'function') {
       p.then(() => {
-        try {
-          audio.pause();
-          audio.currentTime = 0;
-        } catch {}
-        audioUnlocked = true;
-      }).catch(() => {});
+        if (seqSnap === neuralSpeakSeq && !activeNeuralObjectUrl) {
+          try { audio.pause(); } catch {}
+        }
+        audio.muted = false;
+      }).catch(() => { audio.muted = false; });
+    } else {
+      audio.muted = false;
     }
   } catch {}
 }
 
-function base64ToBlobUrl(b64, mime = 'audio/wav') {
+function base64ToUint8Array(b64) {
   const byteChars = atob(b64);
-  const byteNums = new Array(byteChars.length);
+  const byteArray = new Uint8Array(byteChars.length);
   for (let i = 0; i < byteChars.length; i++) {
-    byteNums[i] = byteChars.charCodeAt(i);
+    byteArray[i] = byteChars.charCodeAt(i);
   }
-  const byteArray = new Uint8Array(byteNums);
+  return byteArray;
+}
+
+function base64ToBlobUrl(b64, mime = 'audio/mp3') {
+  const byteArray = base64ToUint8Array(b64);
   const blob = new Blob([byteArray], { type: mime });
   return URL.createObjectURL(blob);
 }
 
+async function playViaWebAudioFallback(b64, rate, seq) {
+  try {
+    const ctx = getSharedAudioContext();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') await ctx.resume();
+    if (seq !== neuralSpeakSeq) return false;
+    const bytes = base64ToUint8Array(b64);
+    const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+    if (seq !== neuralSpeakSeq) return false;
+    const src = ctx.createBufferSource();
+    src.buffer = decoded;
+    src.playbackRate.value = rate;
+    src.connect(ctx.destination);
+    activeBufferSource = src;
+    src.onended = () => { if (activeBufferSource === src) activeBufferSource = null; };
+    src.start(0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function formatTextForSpeech(text = '') {
   let clean = String(text || '')
+    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, ' ')
     .replace(/<action>[\s\S]*?(?:<\/action>|$)/gi, ' ')
-    .replace(/<\/?(?:speech|action)>/gi, ' ')
+    .replace(/<\/?(?:speech|speak|action|think)\b[^>]*>/gi, ' ')
     .replace(/\[[^\]]{1,60}\]\s*/g, ' ')
     .replace(/<[a-z\- ]{2,20}>\s*/gi, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
@@ -212,10 +259,10 @@ export function formatTextForSpeech(text = '') {
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (clean.length > 440) {
-    const sub = clean.slice(0, 440);
+  if (clean.length > 800) {
+    const sub = clean.slice(0, 800);
     const cut = Math.max(sub.lastIndexOf('. '), sub.lastIndexOf('? '), sub.lastIndexOf('! '));
-    clean = cut > 140 ? sub.slice(0, cut + 1).trim() : sub.replace(/\s+\S*$/, '').trim();
+    clean = cut > 160 ? sub.slice(0, cut + 1).trim() : sub.replace(/\s+\S*$/, '').trim();
   }
   return clean;
 }
@@ -287,8 +334,17 @@ export function saveVoiceProfileLocal(product = 'shopigo', profile = '') {
 
 export function stopSaasNeuralVoice() {
   neuralSpeakSeq++;
+  if (activeBufferSource) {
+    try { activeBufferSource.onended = null; activeBufferSource.stop(); } catch {}
+    activeBufferSource = null;
+  }
   if (activeNeuralAudio) {
-    try { activeNeuralAudio.pause(); activeNeuralAudio.currentTime = 0; } catch {}
+    try {
+      activeNeuralAudio.onended = null;
+      activeNeuralAudio.onerror = null;
+      activeNeuralAudio.pause();
+      activeNeuralAudio.currentTime = 0;
+    } catch {}
   }
   if (activeNeuralObjectUrl) {
     try { URL.revokeObjectURL(activeNeuralObjectUrl); } catch {}
@@ -308,7 +364,10 @@ export async function speakSaasNeuralVoice({ product = 'shopigo', text, persona,
   const resolvedPersona = persona || getSavedAgentPersona(product);
   const resolvedEmotion = emotion || getSavedVoiceEmotion(product) || 'warm';
   const resolvedProfile = voiceProfile ?? getSavedVoiceProfile(product);
-  try {
+  const resolvedLang = languageMode || getSavedLanguageMode(product);
+  const safeRate = rate >= 0.7 && rate <= 1.6 ? rate : 1.0;
+
+  const requestNeural = async (preferEngine = '', timeoutMs = 26000) => {
     const res = await fetchWithTimeout(`${getSaasAiApiBase()}/api/ai/tts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -319,19 +378,33 @@ export async function speakSaasNeuralVoice({ product = 'shopigo', text, persona,
         persona: resolvedPersona,
         emotion: resolvedEmotion,
         voiceProfile: resolvedProfile,
-        languageMode: languageMode || getSavedLanguageMode(product),
+        languageMode: resolvedLang,
+        ...(preferEngine ? { preferEngine } : {}),
       }),
-    }, 20000);
-    if (seq !== neuralSpeakSeq) return false;
+    }, timeoutMs);
+    if (!res.ok) return null;
     const data = await res.json();
-    if (data && data.ok && data.audio) {
-      const mime = data.format || 'audio/wav';
+    return data && data.ok && data.audio ? data : null;
+  };
+
+  try {
+    let data = await requestNeural('', 26000).catch(() => null);
+    if (seq !== neuralSpeakSeq) return false;
+    if (!data) {
+      data = await requestNeural('edge', 12000).catch(() => null);
+    }
+    if (seq !== neuralSpeakSeq) return false;
+    if (data && data.audio) {
+      const mime = data.format || 'audio/mp3';
       const blobUrl = base64ToBlobUrl(data.audio, mime);
-      activeNeuralObjectUrl = blobUrl;
       const audio = getSharedAudioElement() || new Audio();
+      audio.onended = null;
+      audio.onerror = null;
+      activeNeuralObjectUrl = blobUrl;
       activeNeuralAudio = audio;
+      audio.muted = false;
       audio.src = blobUrl;
-      audio.playbackRate = rate >= 0.7 && rate <= 1.6 ? rate : 1.0;
+      audio.playbackRate = safeRate;
       audio.onended = () => {
         if (activeNeuralObjectUrl === blobUrl) {
           try { URL.revokeObjectURL(blobUrl); } catch {}
@@ -343,12 +416,17 @@ export async function speakSaasNeuralVoice({ product = 'shopigo', text, persona,
           try { URL.revokeObjectURL(blobUrl); } catch {}
           activeNeuralObjectUrl = null;
         }
-        fallbackFn?.();
       };
-      await audio.play();
-      return true;
+      try {
+        await audio.play();
+        return true;
+      } catch {
+        if (seq !== neuralSpeakSeq) return false;
+        const okWeb = await playViaWebAudioFallback(data.audio, safeRate, seq);
+        if (okWeb) return true;
+      }
     }
   } catch {}
-  if (seq === neuralSpeakSeq) fallbackFn?.();
+  if (seq === neuralSpeakSeq && (typeof navigator === 'undefined' || !navigator.onLine)) fallbackFn?.();
   return false;
 }

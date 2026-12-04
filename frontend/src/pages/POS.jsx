@@ -49,6 +49,24 @@ export const SUITE_POS_META = {
     emptyHintEn: 'Select hardware fittings, sanitary parts or search SKU',
     emptyHintUr: 'ہارڈویئر یا سینیٹری پارٹس منتخب کریں',
   },
+  hardware: {
+    icon: '🔧',
+    nameEn: 'Hardware & Sanitary POS',
+    nameUr: 'ہارڈویئر و سینیٹری بلنگ',
+    cartTitleEn: 'Hardware Cart',
+    cartTitleUr: 'ہارڈویئر کارٹ',
+    emptyHintEn: 'Select hardware fittings, sanitary parts or search SKU',
+    emptyHintUr: 'ہارڈویئر یا سینیٹری پارٹس منتخب کریں',
+  },
+  distribution: {
+    icon: '🚚',
+    nameEn: 'FMCG Distribution & Wholesale POS',
+    nameUr: 'ڈسٹری بیوشن و ہول سیل کاؤنٹر',
+    cartTitleEn: 'Wholesale Dispatch Cart',
+    cartTitleUr: 'ڈسٹری بیوشن کارٹ',
+    emptyHintEn: 'Select wholesale cartons, FMCG items or search SKU',
+    emptyHintUr: 'ہول سیل کارٹن یا ایف ایم سی جی آئٹم منتخب کریں',
+  },
   chakki: {
     icon: '🌾',
     nameEn: 'Atta Chakki & Milling Counter',
@@ -121,6 +139,18 @@ export const SUITE_DEFAULT_CATS = {
     { name: 'Sanitary & Pipes', name_ur: 'سینیٹری و پائپس', icon: '🚿', pack: 'retail', sort_order: 2 },
     { name: 'Paints & Chemicals', name_ur: 'پینٹ و کیمیکلز', icon: '🎨', pack: 'retail', sort_order: 3 },
     { name: 'Fittings & Screws', name_ur: 'فٹنگز و نٹ بولٹ', icon: '🔩', pack: 'retail', sort_order: 4 },
+  ],
+  hardware: [
+    { name: 'Tools & Machinery', name_ur: 'ٹولز و مشینری', icon: '🔧', pack: 'hardware', sort_order: 1 },
+    { name: 'Sanitary & Pipes', name_ur: 'سینیٹری و پائپس', icon: '🚿', pack: 'hardware', sort_order: 2 },
+    { name: 'Paints & Chemicals', name_ur: 'پینٹ و کیمیکلز', icon: '🎨', pack: 'hardware', sort_order: 3 },
+    { name: 'Fittings & Screws', name_ur: 'فٹنگز و نٹ بولٹ', icon: '🔩', pack: 'hardware', sort_order: 4 },
+  ],
+  distribution: [
+    { name: 'Pulses & Oil', name_ur: 'دالیں و کوکنگ آئل', icon: '🥫', pack: 'grocery', sort_order: 1 },
+    { name: 'Beverages & Snacks', name_ur: 'مشروبات و سنیکس', icon: '🧃', pack: 'grocery', sort_order: 2 },
+    { name: 'Household & Soaps', name_ur: 'صابن و سرف', icon: '🧼', pack: 'grocery', sort_order: 3 },
+    { name: 'Wholesale Cartons', name_ur: 'ہول سیل کارٹن', icon: '📦', pack: 'distribution', sort_order: 4 },
   ],
   grocery: [
     { name: 'Pulses & Oil', name_ur: 'دالیں و کوکنگ آئل', icon: '🥫', pack: 'grocery', sort_order: 1 },
@@ -209,9 +239,19 @@ function playChime() {
   } catch {}
 }
 
-function unitPrice(p, variant) {
+function resolveTierUnitPrice(p, variant, tier = 'auto', qty = 1) {
   if (!p && !variant) return 0;
-  return Number(variant ? variant.price : (p?.sale_rate ?? 0)) || 0;
+  const retail = Number(variant ? variant.price : (p?.sale_rate ?? 0)) || 0;
+  const ws = Number(variant?.wholesale_price ?? p?.wholesale_rate ?? 0) || 0;
+  const dst = Number(p?.distributor_rate ?? ws ?? 0) || 0;
+  const minWsQty = Number(p?.wholesale_min_qty || 0);
+  if (tier === 'distributor' && dst > 0) return dst;
+  if (tier === 'wholesale' && ws > 0) return ws;
+  if (tier === 'auto' && ws > 0 && minWsQty > 0 && Number(qty) >= minWsQty) return ws;
+  return retail;
+}
+function unitPrice(p, variant) {
+  return resolveTierUnitPrice(p, variant, 'retail', 1);
 }
 function availStock(p, variant) {
   if (!p && !variant) return 0;
@@ -430,6 +470,14 @@ export default function POS() {
   const [cardNetwork, setCardNetwork] = useState('Visa');
   const [dbCategories, setDbCategories] = useState([]);
   const [managerPinModal, setManagerPinModal] = useState(null);
+  const [priceTier, setPriceTier] = useState('auto'); // 'auto' | 'retail' | 'wholesale' | 'distributor'
+  const [warehouseId, setWarehouseId] = useState('wh_shop');
+  const [warehouses, setWarehouses] = useState([
+    { id: 'wh_shop', name: 'Main Shop Counter' },
+    { id: 'wh_godown', name: 'Central Godown #1' },
+    { id: 'wh_van', name: 'Delivery Van #1' },
+  ]);
+  const [inStockSerials, setInStockSerials] = useState([]);
 
   // Listen to business pack changes dispatched by Topbar switcher or Settings
   useEffect(() => {
@@ -574,6 +622,12 @@ export default function POS() {
         }
         let catRows = await db.categories.toArray();
         let custRows = await db.customers.toArray();
+        const [whRows, serRows] = await Promise.all([
+          api('/api/warehouses').catch(() => []),
+          api('/api/serials?status=in_stock').catch(() => []),
+        ]);
+        if (alive && Array.isArray(whRows) && whRows.length) setWarehouses(whRows);
+        if (alive && Array.isArray(serRows)) setInStockSerials(serRows);
         const srows = await db.settings.toArray();
         const smap = {};
         srows.forEach((r) => {
@@ -745,6 +799,13 @@ export default function POS() {
     searchRef.current?.focus();
   }, []);
 
+  const packMatches = (resolvedPack, targetPack) => {
+    if (!targetPack || targetPack === 'all') return true;
+    if (targetPack === 'hardware' || targetPack === 'retail') return resolvedPack === 'hardware' || resolvedPack === 'retail' || resolvedPack === 'all';
+    if (targetPack === 'distribution') return ['distribution', 'grocery', 'cosmetics', 'retail', 'all'].includes(resolvedPack);
+    return resolvedPack === targetPack || resolvedPack === 'all';
+  };
+
   const suiteCategories = useMemo(() => {
     const list = [];
     const seen = new Set();
@@ -752,7 +813,9 @@ export default function POS() {
     // 1. Categories from DB matching this pack (or all commercial packs if in 'all' mode)
     (dbCategories || []).forEach((c) => {
       if (!c || !c.name) return;
-      const packMatch = currentPackKey === 'all' ? (c.pack !== 'hotel') : (c.pack === currentPackKey);
+      const cPack = c.pack || 'all';
+      if (['hotel', 'pharmacy', 'campus', 'restaurant'].includes(cPack)) return;
+      const packMatch = currentPackKey === 'all' || packMatches(cPack, currentPackKey);
       const nameKey = String(c.name).trim().toLowerCase();
       if (packMatch && nameKey && !seen.has(nameKey)) {
         seen.add(nameKey);
@@ -777,8 +840,8 @@ export default function POS() {
     (products || []).forEach((p) => {
       if (!p || p.is_active === false) return;
       const resolvedPack = getProductPack(p);
-      if (resolvedPack === 'hotel') return; // never show hotel in shopigo
-      const packMatch = currentPackKey === 'all' || resolvedPack === currentPackKey;
+      if (['hotel', 'pharmacy', 'campus', 'restaurant'].includes(resolvedPack)) return;
+      const packMatch = currentPackKey === 'all' || packMatches(resolvedPack, currentPackKey);
       if (packMatch && p.category) {
         const catKey = String(p.category).trim().toLowerCase();
         if (catKey && !seen.has(catKey)) {
@@ -796,13 +859,11 @@ export default function POS() {
     return (products || []).filter((p) => {
       if (!p || p.is_active === false) return false;
       const resolvedPack = getProductPack(p);
-      if (resolvedPack === 'hotel') return false;
+      if (['hotel', 'pharmacy', 'campus', 'restaurant'].includes(resolvedPack)) return false;
 
       // 1. Suite pack filter:
-      if (currentPackKey !== 'all') {
-        if (resolvedPack !== currentPackKey) {
-          return false;
-        }
+      if (!packMatches(resolvedPack, currentPackKey)) {
+        return false;
       }
 
       // 2. Selected category tab filter:
@@ -823,6 +884,50 @@ export default function POS() {
   }, [products, q, category, currentPackKey]);
 
   // ---- Cart ops ----
+  const applyPriceTierToCart = useCallback(
+    (nextTier, sourceProducts = products) => {
+      setPriceTier(nextTier);
+      setCart((prev) =>
+        prev.map((l) => {
+          const prod = sourceProducts.find((p) => p.id === l.product_id);
+          if (!prod) return l;
+          const variant = (prod.variants || []).find((v) => v.id === l.variant_id) || null;
+          const mult = Number(l.unit_multiplier || 1);
+          const effectiveBaseQty = l.qty * mult;
+          const baseRate = resolveTierUnitPrice(prod, variant, nextTier, effectiveBaseQty);
+          return { ...l, base_rate: baseRate, rate: Math.round(baseRate * mult * 100) / 100 };
+        })
+      );
+    },
+    [products]
+  );
+
+  const toggleCartLineUnit = (key) => {
+    setCart((prev) =>
+      prev.map((l) => {
+        if (l.key !== key) return l;
+        const conv = Number(l.unit_conversion || 1);
+        if (!(conv > 1 && l.secondary_unit)) return l;
+        const isBulk = Number(l.unit_multiplier || 1) > 1;
+        const nextMult = isBulk ? 1 : conv;
+        const prod = products.find((p) => p.id === l.product_id);
+        const variant = (prod?.variants || []).find((v) => v.id === l.variant_id) || null;
+        const baseRate = resolveTierUnitPrice(prod, variant, priceTier, l.qty * nextMult) || Number(l.base_rate || l.rate);
+        return {
+          ...l,
+          unit_multiplier: nextMult,
+          active_unit: nextMult > 1 ? l.secondary_unit : l.base_unit,
+          base_rate: baseRate,
+          rate: Math.round(baseRate * nextMult * 100) / 100,
+        };
+      })
+    );
+  };
+
+  const setCartLineSerial = (key, serial_no) => {
+    setCart((prev) => prev.map((l) => (l.key === key ? { ...l, serial_no } : l)));
+  };
+
   const addToCart = useCallback(
     (p, variant) => {
       const stock = availStock(p, variant);
@@ -830,14 +935,21 @@ export default function POS() {
       const key = `${p.id}::${variant?.id || ''}`;
       setCart((prev) => {
         const line = prev.find((l) => l.key === key);
-        const rate = unitPrice(p, variant);
         if (line) {
-          if (line.qty + 1 > stock) {
+          const nextQty = line.qty + 1;
+          const mult = Number(line.unit_multiplier || 1);
+          if (nextQty * mult > stock) {
             toast.error(t('pos.outOfStock'));
             return prev;
           }
-          return prev.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l));
+          const baseRate = resolveTierUnitPrice(p, variant, priceTier, nextQty * mult);
+          return prev.map((l) =>
+            l.key === key
+              ? { ...l, qty: nextQty, base_rate: baseRate, rate: Math.round(baseRate * mult * 100) / 100 }
+              : l
+          );
         }
+        const rate = resolveTierUnitPrice(p, variant, priceTier, 1);
         return [
           ...prev,
           {
@@ -848,8 +960,16 @@ export default function POS() {
             variant_name: variant?.variant_name || '',
             sku: variant?.sku || p.sku || p.barcode || p.code || '',
             pack_size: p.pack_size || p.pieces_per_carton || null,
-            unit: p.unit || 'Box',
+            unit: p.unit || 'pcs',
+            base_unit: p.unit || 'pcs',
+            secondary_unit: p.secondary_unit || '',
+            unit_conversion: Number(p.unit_conversion || 1),
+            unit_multiplier: 1,
+            active_unit: p.unit || 'pcs',
+            track_serial: Boolean(p.track_serial),
+            serial_no: '',
             qty: 1,
+            base_rate: rate,
             rate,
             lineDisc: 0,
             max: stock,
@@ -860,7 +980,7 @@ export default function POS() {
       window.setTimeout(() => setPulseKey(''), 450);
       toast.success(`${p.name} · ${t('pos.added')}`);
     },
-    [t, toast]
+    [t, toast, priceTier]
   );
 
   const addGroceryToCart = (p, variant, qtyKg, labelUrdu) => {
@@ -1298,10 +1418,16 @@ export default function POS() {
     setPlacing(true);
     try {
       const payload = {
+        warehouse_id: warehouseId,
+        price_tier: priceTier,
         items: cart.map((l) => ({
           product_id: l.product_id,
           variant_id: l.variant_id,
+          name: l.name,
           qty: l.qty,
+          unit: l.active_unit || l.unit || 'pcs',
+          unit_multiplier: Number(l.unit_multiplier || 1),
+          serial_no: l.serial_no || undefined,
           rate: l.rate,
           line_discount: Math.round((Number(l.lineDisc) || 0) * 100) / 100,
         })),
@@ -1383,10 +1509,10 @@ export default function POS() {
           if (!p) continue;
           if (l.variant_id && Array.isArray(p.variants)) {
             const v = p.variants.find((x) => x.id === l.variant_id);
-            if (v) v.stock_qty = Math.max(0, Number(v.stock_qty) - l.qty);
+            if (v) v.stock_qty = Math.max(0, Number(v.stock_qty) - l.qty * Number(l.unit_multiplier || 1));
             await db.products.put(p);
           } else {
-            const stock = Math.max(0, Number(p.stock_qty) - l.qty);
+            const stock = Math.max(0, Number(p.stock_qty) - l.qty * Number(l.unit_multiplier || 1));
             await db.products.update(l.product_id, { stock_qty: stock, stock });
           }
         } catch {
@@ -1474,10 +1600,16 @@ export default function POS() {
     try {
       const activeCust = selectedCustomer || (customer.trim() ? { name: customer.trim() } : null);
       const payload = {
+        warehouse_id: warehouseId,
+        price_tier: priceTier,
         items: cart.map((l) => ({
           product_id: l.product_id,
           variant_id: l.variant_id,
+          name: l.name,
           qty: l.qty,
+          unit: l.active_unit || l.unit || 'pcs',
+          unit_multiplier: Number(l.unit_multiplier || 1),
+          serial_no: l.serial_no || undefined,
           rate: l.rate,
           line_discount: Math.round((Number(l.lineDisc) || 0) * 100) / 100,
         })),
@@ -1503,6 +1635,8 @@ export default function POS() {
       setReceipt({
         sale_id: res.id,
         invoice_no: res.invoice_no,
+        fbr_pos_id: res.fbr_pos_id,
+        fbr_invoice_no: res.fbr_invoice_no,
         date: now,
         cashier: user?.username || '',
         customer_name: activeCust?.name || t('pos.walkin'),
@@ -1514,7 +1648,7 @@ export default function POS() {
         card_network: payMethod === 'card' ? cardNetwork : undefined,
         card_auth_code: payMethod === 'card' ? cardAuthCode : undefined,
         items: cart.map((l) => ({
-          name: l.name,
+          name: l.serial_no ? `${l.name} [IMEI: ${l.serial_no}]` : (Number(l.unit_multiplier || 1) > 1 ? `${l.name} (${l.active_unit})` : l.name),
           variant_name: l.variant_name,
           sku: l.sku || '',
           ctn: l.ctn ?? (l.pack_size ? Math.floor(l.qty / l.pack_size) : '-'),
@@ -1565,6 +1699,7 @@ export default function POS() {
       setSelectedCustomer(null);
       setPaidInput('');
       toast.success(t('pos.saleDone'));
+      api('/api/serials?status=in_stock').then((sr) => { if (Array.isArray(sr)) setInStockSerials(sr); }).catch(() => {});
       // refresh stock quietly
       productsApi
         .list()
@@ -1844,6 +1979,9 @@ export default function POS() {
                     if (found) {
                       setSelectedCustomer(found);
                       setCustomer(found.name);
+                      if (found.price_tier && ['wholesale', 'distributor', 'retail'].includes(found.price_tier)) {
+                        applyPriceTierToCart(found.price_tier);
+                      }
                     }
                   }
                 }}
@@ -1914,6 +2052,31 @@ export default function POS() {
                 className="!text-xs !min-h-[34px] !py-1"
               />
             )}
+
+            {/* Price Tier (Retail / Wholesale / Distributor) & Godown Selector */}
+            <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <select
+                aria-label="Price Tier"
+                value={priceTier}
+                onChange={(e) => applyPriceTierToCart(e.target.value)}
+                className="text-[11px] font-bold px-2 py-1.5 rounded-lg border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300"
+              >
+                <option value="auto">🏷️ {lang === 'ur' ? 'آٹو ریٹ' : 'Auto Rate Slab'}</option>
+                <option value="retail">🛍️ {lang === 'ur' ? 'ریٹیل ریٹ' : 'Retail Price'}</option>
+                <option value="wholesale">📦 {lang === 'ur' ? 'ہول سیل ریٹ' : 'Wholesale Tier'}</option>
+                <option value="distributor">🚚 {lang === 'ur' ? 'ڈسٹریبیوٹر ریٹ' : 'Distributor Tier'}</option>
+              </select>
+              <select
+                aria-label="Godown / Warehouse"
+                value={warehouseId}
+                onChange={(e) => setWarehouseId(e.target.value)}
+                className="text-[11px] font-bold px-2 py-1.5 rounded-lg border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300"
+              >
+                {warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>🏭 {w.name}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-2">
@@ -1961,7 +2124,26 @@ export default function POS() {
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-bold truncate text-[#111418] dark:text-gray-100">{l.name}</div>
                       {l.variant_name && <div className="text-xs text-muted">{l.variant_name}</div>}
-                      <div className="text-xs font-mono text-muted">{fmtRs(l.rate)}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <span className="text-xs font-mono text-muted">{fmtRs(l.rate)} / {l.active_unit || l.unit || 'pcs'}</span>
+                        {l.secondary_unit && Number(l.unit_conversion) > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleCartLineUnit(l.key)}
+                            className={cx(
+                              'text-[10px] font-extrabold px-1.5 py-0.5 rounded border transition cursor-pointer',
+                              Number(l.unit_multiplier || 1) > 1
+                                ? 'bg-sky-600 text-white border-sky-500'
+                                : 'bg-white dark:bg-white/10 text-sky-600 dark:text-sky-300 border-sky-400/50 hover:bg-sky-50'
+                            )}
+                            title="Switch between Piece & Bulk Carton/Box"
+                          >
+                            {Number(l.unit_multiplier || 1) > 1
+                              ? `📦 ${l.secondary_unit} (×${l.unit_conversion})`
+                              : `↔ ${l.secondary_unit}`}
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="flex items-center gap-1">
                       <button onClick={() => bump(l.key, -1)} aria-label="decrease" className="w-9 h-9 grid place-items-center rounded-[8px] bg-white dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent">
@@ -1991,6 +2173,24 @@ export default function POS() {
                       <span className="text-xs font-mono text-success">− {fmtRs(l.lineDisc)}</span>
                     )}
                   </div>
+                  {l.track_serial && (
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <span className="text-[11px] font-bold text-purple-600 dark:text-purple-400 shrink-0">📱 IMEI:</span>
+                      <input
+                        type="text"
+                        list={`serials-${l.product_id}`}
+                        value={l.serial_no || ''}
+                        onChange={(e) => setCartLineSerial(l.key, e.target.value)}
+                        placeholder="Scan or select IMEI / Serial..."
+                        className="input !min-h-[28px] !py-0.5 flex-1 font-mono !text-[11px]"
+                      />
+                      <datalist id={`serials-${l.product_id}`}>
+                        {inStockSerials.filter((sr) => sr.product_id === l.product_id).map((sr) => (
+                          <option key={sr.id} value={sr.serial_no} />
+                        ))}
+                      </datalist>
+                    </div>
+                  )}
                 </div>
               ))
             )}

@@ -29,7 +29,7 @@ export const BUSINESS_SUITES = [
   { id: 'grocery', pack: 'grocery', icon: '🛒', titleEn: 'Supermarket & Grocery', titleUr: 'سپر مارکیٹ و گروسری اسٹور', descEn: 'Fast Barcode POS, Digital Scales, Expiry Dates', descUr: 'بارکوڈ، وزنی کانٹا، بلک ریٹ' },
   { id: 'distribution', pack: 'distribution', icon: '🚚', titleEn: 'FMCG Distribution & Agency', titleUr: 'ایف ایم سی جی ڈسٹری بیوشن و ایجنسی', descEn: 'Order Booker App, Route Delivery, Brand Packs', descUr: 'آرڈر برکر ایپ، روٹ ڈلیوری چالان، کمپنی برانڈز' },
   { id: 'garments', pack: 'garments', icon: '👗', titleEn: 'Garments & Footwear', titleUr: 'گارمنٹس، کپڑا و جوتے', descEn: 'Size/Color Matrix, Barcode Printing', descUr: 'سائز و کلر میٹرکس، بارکوڈ' },
-  { id: 'hardware', pack: 'retail', icon: '🔧', titleEn: 'Hardware & Sanitary', titleUr: 'ہارڈویئر و سینیٹری', descEn: 'Multi-Unit Sales, Contractor Khata', descUr: 'ملٹی یونٹ، ادھار کھاتہ' },
+  { id: 'hardware', pack: 'hardware', icon: '🔧', titleEn: 'Hardware & Sanitary', titleUr: 'ہارڈویئر و سینیٹری', descEn: 'Multi-Unit Sales, Contractor Khata', descUr: 'ملٹی یونٹ، ادھار کھاتہ' },
   { id: 'chakki', pack: 'chakki', icon: '🌾', titleEn: 'Atta Chakki & Flour Mill', titleUr: 'آٹا چکی و غلہ منڈی', descEn: 'Wheat Grinding, Peesai Ledger, 5-50kg Bags', descUr: 'گندم اسٹاک، پسائی کٹوتی' },
   { id: 'cosmetics', pack: 'cosmetics', icon: '💄', titleEn: 'Cosmetics & Beauty Store', titleUr: 'کاسمیٹکس، بیوٹی و میک اپ اسٹور', descEn: 'Skincare, Makeup Shades, Perfumes, Haircare', descUr: 'میک اپ، سکن کیئر، پرفیومز و کاسمیٹکس' },
   { id: 'all', pack: 'all', icon: '⚡', titleEn: 'General Retail & Superstore', titleUr: 'جنرل ریٹیل و سپر اسٹور', descEn: 'Grocery, Garments, Hardware, Chakki & Cosmetics', descUr: 'گروسری، گارمنٹس، ہارڈویئر، چکی اور کاسمیٹکس' },
@@ -49,25 +49,23 @@ export const NAV_GROUPS = [
     titleUr: 'کاروباری ماڈیولز',
     items: [
       // Multi-Industry Distribution & Order Booker
-      { to: '/order-booker', icon: IconClipboard, label: 'nav.orderBooker', roles: ALL },
-      { to: '/distribution', icon: IconTruck, label: 'nav.distribution', roles: DIST },
-      // Grocery & Cosmetics Expiry
-      { to: '/expiry', icon: IconClock, label: 'nav.expiry', roles: MGT, packs: ['grocery', 'cosmetics'] },
+      { to: '/order-booker', icon: IconClipboard, label: 'nav.orderBooker', roles: ALL, packs: ['distribution', 'grocery', 'all'] },
+      { to: '/distribution', icon: IconTruck, label: 'nav.distribution', roles: DIST, packs: ['distribution', 'grocery', 'all'] },
+      // Grocery, Cosmetics & Distribution Expiry
+      { to: '/expiry', icon: IconClock, label: 'nav.expiry', roles: MGT, packs: ['grocery', 'cosmetics', 'distribution'] },
       // Garments Size & Color Matrix
       { to: '/uniform-matrix', icon: IconGrid, label: 'nav.uniformMatrix', roles: ALL, packs: ['garments'] },
       // Atta Chakki & Flour Mill
       { to: '/chakki', icon: IconBox, label: 'nav.chakki', roles: ALL, packs: ['chakki'] },
-      // Appointments & Services
-      { to: '/appointments', icon: IconCalendar, label: 'nav.appt', roles: ALL, packs: ['services'] },
     ],
   },
   {
     titleEn: 'Catalog & Inventory',
     titleUr: 'اسٹاک و انوینٹری',
     items: [
-      { to: '/products', icon: IconBox, label: 'nav.products', roles: MGT, packs: ['retail', 'grocery', 'garments', 'chakki', 'pharmacy', 'cosmetics', 'restaurant', 'hotel'] },
-      { to: '/purchase-orders', icon: IconReceipt, label: 'nav.purchaseOrders', roles: MGT, packs: ['retail', 'grocery', 'pharmacy', 'garments', 'cosmetics', 'restaurant', 'hotel'] },
-      { to: '/suppliers', icon: IconTruck, label: 'nav.suppliers', roles: MGT, packs: ['retail', 'grocery', 'garments', 'chakki', 'pharmacy', 'cosmetics', 'restaurant', 'hotel'] },
+      { to: '/products', icon: IconBox, label: 'nav.products', roles: MGT, packs: ['retail', 'hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'all'] },
+      { to: '/purchase-orders', icon: IconReceipt, label: 'nav.purchaseOrders', roles: MGT, packs: ['retail', 'hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'all'] },
+      { to: '/suppliers', icon: IconTruck, label: 'nav.suppliers', roles: MGT, packs: ['retail', 'hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'all'] },
     ],
   },
   {
@@ -227,7 +225,7 @@ export default function Shell() {
     navigate('/login');
   };
 
-  const currentSuite = BUSINESS_SUITES.find((s) => s.pack === pack) || BUSINESS_SUITES[0];
+  const currentSuite = BUSINESS_SUITES.find((s) => s.pack === pack || (pack === 'retail' && s.id === 'hardware')) || BUSINESS_SUITES[0];
 
   const handleSuiteSelect = async (suite) => {
     setPack(suite.pack);

@@ -12,12 +12,14 @@ import { getProductPack } from './POS';
 
 const EMPTY_FORM = {
   name: '', name_ur: '', sku: '', barcode: '', category: '',
-  unit: 'pcs', purchase_rate: '', sale_rate: '', mrp: '',
+  unit: 'pcs', secondary_unit: '', unit_conversion: '12',
+  purchase_rate: '', sale_rate: '', wholesale_rate: '', distributor_rate: '', wholesale_min_qty: '6', mrp: '',
   stock_qty: '', min_stock: '5', image_url: '',
   generic_name: '', batch_no: '', expiry_date: '', rack_location: '',
   pack: 'all',
   commodity_type: 'flour', default_bag_kg: '20',
   brand: '', shade: '', volume: '',
+  track_serial: false, warranty_months: '12',
 };
 
 function VariantsEditor({ variants, setVariants, t, pack, lang }) {
@@ -159,6 +161,34 @@ export default function Products() {
   const [deleting, setDeleting] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
+  // All-in-One ERP Tabs: 'catalog' | 'godowns' | 'serials'
+  const [prodTab, setProdTab] = useState('catalog');
+  const [warehouses, setWarehouses] = useState([]);
+  const [transfers, setTransfers] = useState([]);
+  const [trfForm, setTrfForm] = useState({ product_id: '', from_warehouse: 'wh_godown', to_warehouse: 'wh_shop', qty: '1', note: '' });
+  const [trfBusy, setTrfBusy] = useState(false);
+  const [serials, setSerials] = useState([]);
+  const [serialSearch, setSerialSearch] = useState('');
+  const [serialForm, setSerialForm] = useState({ product_id: '', serial_no: '', warehouse_id: 'wh_shop', warranty_months: '12' });
+  const [serialBusy, setSerialBusy] = useState(false);
+
+  const loadLogistics = async () => {
+    try {
+      const [whs, trfs, sers] = await Promise.all([
+        api('/api/warehouses').catch(() => []),
+        api('/api/stock-transfers').catch(() => []),
+        api('/api/serials').catch(() => []),
+      ]);
+      setWarehouses(Array.isArray(whs) ? whs : []);
+      setTransfers(Array.isArray(trfs) ? trfs : []);
+      setSerials(Array.isArray(sers) ? sers : []);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (prodTab === 'godowns' || prodTab === 'serials') loadLogistics();
+  }, [prodTab]);
+
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
   const loadCategories = async () => {
@@ -181,7 +211,9 @@ export default function Products() {
     loadCategories();
 
     const handlePackChange = (e) => {
-      const np = e?.detail || localStorage.getItem('shopigo_active_pack');
+      const np = typeof e?.detail === 'string'
+        ? e.detail
+        : (e?.detail?.pack || localStorage.getItem('shopigo_active_pack'));
       if (np) setPack(np);
     };
     window.addEventListener('shopigo_pack_changed', handlePackChange);
@@ -224,12 +256,19 @@ export default function Products() {
     return [...set].sort();
   }, [catList, products]);
 
+  const packMatches = (rp, targetPack) => {
+    if (!targetPack || targetPack === 'all') return true;
+    if (targetPack === 'hardware' || targetPack === 'retail') return rp === 'hardware' || rp === 'retail' || rp === 'all';
+    if (targetPack === 'distribution') return ['distribution', 'grocery', 'cosmetics', 'retail', 'all'].includes(rp);
+    return rp === targetPack || rp === 'all';
+  };
+
   const visible = useMemo(() => {
     return products.filter((p) => {
       if (p.is_active === false) return false;
       const rp = getProductPack(p);
-      if (rp === 'hotel') return false;
-      if (storeScope === 'current' && pack && pack !== 'all' && rp !== pack) return false;
+      if (rp === 'hotel' || rp === 'pharmacy' || rp === 'campus' || rp === 'restaurant') return false;
+      if (storeScope === 'current' && !packMatches(rp, pack)) return false;
       if (stockFilter === 'low') return stockStatus(p) === 'low';
       if (stockFilter === 'out') return stockStatus(p) === 'out';
       return true;
@@ -252,7 +291,10 @@ export default function Products() {
     setForm({
       name: p.name || '', name_ur: p.name_ur || '', sku: p.sku || '',
       barcode: p.barcode || '', category: p.category || '', unit: p.unit || 'pcs',
+      secondary_unit: p.secondary_unit || '', unit_conversion: p.unit_conversion ?? '12',
       purchase_rate: p.purchase_rate ?? '', sale_rate: p.sale_rate ?? '',
+      wholesale_rate: p.wholesale_rate ?? '', distributor_rate: p.distributor_rate ?? '',
+      wholesale_min_qty: p.wholesale_min_qty ?? '6',
       mrp: p.mrp ?? '', stock_qty: p.stock_qty ?? '', min_stock: p.min_stock ?? '5',
       image_url: p.image_url || '',
       generic_name: p.generic_name || '',
@@ -265,6 +307,8 @@ export default function Products() {
       brand: attrs.brand || '',
       shade: attrs.shade || '',
       volume: attrs.volume || '',
+      track_serial: Boolean(p.track_serial),
+      warranty_months: p.warranty_months ?? '12',
     });
     setVariants((p.variants || []).map((v) => ({
       id: v.id, variant_name: v.variant_name || '', price: v.price ?? '', stock_qty: v.stock_qty ?? '',
@@ -368,6 +412,13 @@ export default function Products() {
         },
         purchase_rate: Number(form.purchase_rate) || 0,
         sale_rate: Number(form.sale_rate) || 0,
+        wholesale_rate: Number(form.wholesale_rate) || 0,
+        distributor_rate: Number(form.distributor_rate) || 0,
+        wholesale_min_qty: Number(form.wholesale_min_qty) || 0,
+        secondary_unit: String(form.secondary_unit || '').trim(),
+        unit_conversion: Math.max(1, Number(form.unit_conversion) || 1),
+        track_serial: Boolean(form.track_serial),
+        warranty_months: Number(form.warranty_months) || 0,
         mrp: Number(form.mrp) || 0,
         stock_qty: Number(form.stock_qty) || 0,
         min_stock: Number(form.min_stock) || 0,
@@ -505,6 +556,183 @@ export default function Products() {
         </div>
       </div>
 
+      {/* Workspace Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          ['catalog', lang === 'ur' ? '📦 اسٹاک و قیمتیں (Catalog)' : '📦 Inventory & Multi-Unit Catalog'],
+          ['godowns', lang === 'ur' ? '🏭 گودام و ٹرانسفر (Godowns)' : '🏭 Godowns & Stock Transfers'],
+          ['serials', lang === 'ur' ? '📱 IMEI / سیریل و وارنٹی' : '📱 IMEI / Serial & Warranty'],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setProdTab(id)}
+            className={cx(
+              'px-4 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer',
+              prodTab === id
+                ? 'bg-accent text-white border-accent shadow-sm'
+                : 'bg-surface dark:bg-card border-line dark:border-white/10 text-gray-600 dark:text-gray-300 hover:border-accent/50'
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {prodTab === 'godowns' && (
+        <div className="space-y-4">
+          <div className="grid sm:grid-cols-3 gap-3">
+            {warehouses.map((w) => {
+              const totalQty = products.reduce((s, p) => s + Number(p.warehouse_stocks?.[w.id] ?? (w.id === 'wh_shop' ? p.stock_qty : 0)), 0);
+              return (
+                <div key={w.id} className="card p-4">
+                  <div className="text-xs font-bold text-muted uppercase">{w.type}</div>
+                  <div className="text-base font-extrabold mt-0.5">{lang === 'ur' && w.name_ur ? w.name_ur : w.name}</div>
+                  <div className="text-xs text-muted">{w.location}</div>
+                  <div className="text-xl font-black font-mono text-accent mt-2">{Math.round(totalQty)} units</div>
+                </div>
+              );
+            })}
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!trfForm.product_id || !(Number(trfForm.qty) > 0)) return;
+              setTrfBusy(true);
+              try {
+                await api('/api/stock-transfers', { method: 'POST', body: { ...trfForm, qty: Number(trfForm.qty) } });
+                toast.success(lang === 'ur' ? 'اسٹاک کامیابی سے ٹرانسفر ہو گیا' : 'Stock transferred between godowns');
+                setTrfForm((f) => ({ ...f, qty: '1', note: '' }));
+                await Promise.all([load(), loadLogistics()]);
+              } catch (err) {
+                toast.error(err.message || 'Transfer failed');
+              } finally {
+                setTrfBusy(false);
+              }
+            }}
+            className="card p-4 grid sm:grid-cols-5 gap-3 items-end"
+          >
+            <Field label={lang === 'ur' ? 'پروڈکٹ' : 'Product'} className="sm:col-span-2">
+              <Select value={trfForm.product_id} onChange={(e) => setTrfForm((f) => ({ ...f, product_id: e.target.value }))} required>
+                <option value="">{lang === 'ur' ? 'پروڈکٹ منتخب کریں' : 'Select Product...'}</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} (Shop:{p.warehouse_stocks?.wh_shop ?? p.stock_qty ?? 0} | Godown:{p.warehouse_stocks?.wh_godown ?? 0})
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={lang === 'ur' ? 'کہاں سے' : 'From'}>
+              <Select value={trfForm.from_warehouse} onChange={(e) => setTrfForm((f) => ({ ...f, from_warehouse: e.target.value }))}>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </Select>
+            </Field>
+            <Field label={lang === 'ur' ? 'کہاں' : 'To'}>
+              <Select value={trfForm.to_warehouse} onChange={(e) => setTrfForm((f) => ({ ...f, to_warehouse: e.target.value }))}>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </Select>
+            </Field>
+            <div className="flex gap-2">
+              <Input type="number" min="1" value={trfForm.qty} onChange={(e) => setTrfForm((f) => ({ ...f, qty: e.target.value }))} className="font-mono w-20" placeholder="Qty" />
+              <Button type="submit" disabled={trfBusy}>{trfBusy ? '…' : 'Transfer'}</Button>
+            </div>
+          </form>
+          <div className="card overflow-x-auto">
+            <table className="w-full min-w-[560px]">
+              <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
+                <tr>
+                  <th className="th">Product</th>
+                  <th className="th">From</th>
+                  <th className="th">To</th>
+                  <th className="th text-end">Qty</th>
+                  <th className="th">Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line dark:divide-white/10">
+                {transfers.length === 0 ? (
+                  <tr><td colSpan={5} className="td text-center text-muted py-6">No stock transfers yet. Move inventory between Central Godown, Shop Counter & Van above.</td></tr>
+                ) : transfers.map((tr) => (
+                  <tr key={tr.id}>
+                    <td className="td font-bold">{tr.product_name}</td>
+                    <td className="td font-mono text-xs">{warehouses.find((w) => w.id === tr.from_warehouse)?.name || tr.from_warehouse}</td>
+                    <td className="td font-mono text-xs">{warehouses.find((w) => w.id === tr.to_warehouse)?.name || tr.to_warehouse}</td>
+                    <td className="td text-end font-mono font-bold text-accent">{tr.qty}</td>
+                    <td className="td text-xs text-muted">{new Date(tr.created_at).toLocaleString('en-PK')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {prodTab === 'serials' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!serialForm.product_id || !serialForm.serial_no.trim()) return;
+              setSerialBusy(true);
+              try {
+                await api('/api/serials', { method: 'POST', body: serialForm });
+                toast.success(lang === 'ur' ? 'IMEI / سیریل نمبر محفوظ ہو گیا' : 'IMEI / Serial registered');
+                setSerialForm((f) => ({ ...f, serial_no: '' }));
+                loadLogistics();
+              } catch (err) {
+                toast.error(err.message || 'Failed');
+              } finally {
+                setSerialBusy(false);
+              }
+            }}
+            className="card p-4 grid sm:grid-cols-4 gap-3 items-end"
+          >
+            <Field label={lang === 'ur' ? 'پروڈکٹ' : 'Serial/Warranty Product'}>
+              <Select value={serialForm.product_id} onChange={(e) => setSerialForm((f) => ({ ...f, product_id: e.target.value }))} required>
+                <option value="">Select Product...</option>
+                {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </Select>
+            </Field>
+            <Field label="IMEI / Serial No.">
+              <Input value={serialForm.serial_no} onChange={(e) => setSerialForm((f) => ({ ...f, serial_no: e.target.value }))} placeholder="35849209..." className="font-mono" required />
+            </Field>
+            <Field label="Warranty (Months)">
+              <Input type="number" min="0" value={serialForm.warranty_months} onChange={(e) => setSerialForm((f) => ({ ...f, warranty_months: e.target.value }))} className="font-mono" />
+            </Field>
+            <Button type="submit" disabled={serialBusy}>{serialBusy ? '…' : '+ Add Serial / IMEI'}</Button>
+          </form>
+          <div className="card p-3">
+            <Input value={serialSearch} onChange={(e) => setSerialSearch(e.target.value)} placeholder="Search IMEI, serial number, product, or invoice..." />
+          </div>
+          <div className="card overflow-x-auto">
+            <table className="w-full min-w-[600px]">
+              <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
+                <tr>
+                  <th className="th">IMEI / Serial</th>
+                  <th className="th">Product</th>
+                  <th className="th">Status</th>
+                  <th className="th">Warranty</th>
+                  <th className="th">Invoice / Customer</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line dark:divide-white/10">
+                {serials
+                  .filter((s) => !serialSearch.trim() || `${s.serial_no} ${s.product_name} ${s.invoice_no || ''} ${s.customer_name || ''}`.toLowerCase().includes(serialSearch.trim().toLowerCase()))
+                  .map((s) => (
+                    <tr key={s.id}>
+                      <td className="td font-mono font-bold">{s.serial_no}</td>
+                      <td className="td">{s.product_name}</td>
+                      <td className="td"><Badge tone={s.status === 'sold' ? 'amber' : 'green'}>{s.status === 'sold' ? 'Sold' : 'In Stock'}</Badge></td>
+                      <td className="td font-mono text-xs">{s.warranty_months || 0} mo</td>
+                      <td className="td text-xs text-muted">{s.invoice_no ? `${s.invoice_no} · ${s.customer_name || ''}` : 'Available'}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {prodTab === 'catalog' && (<>
       {/* Toolbar */}
       <div className="card p-3 flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 min-w-[220px]">
@@ -590,6 +818,21 @@ export default function Products() {
                                   {p.rack_location}
                                 </span>
                               )}
+                              {p.secondary_unit && Number(p.unit_conversion) > 1 && (
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                                  1 {p.secondary_unit} = {p.unit_conversion} {p.unit || 'pcs'}
+                                </span>
+                              )}
+                              {Number(p.wholesale_rate) > 0 && (
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300">
+                                  WS: {fmtRs(p.wholesale_rate)}
+                                </span>
+                              )}
+                              {p.track_serial && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-300">
+                                  📱 IMEI/Serial
+                                </span>
+                              )}
                               {storeScope === 'all' && (
                                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 uppercase tracking-wider">
                                   {getProductPack(p)}
@@ -626,6 +869,7 @@ export default function Products() {
           </div>
         )}
       </div>
+      </>)}
 
       {/* Add/Edit modal */}
       <Modal
@@ -668,7 +912,6 @@ export default function Products() {
               <option value="grocery">🛒 گروسری و کریانہ (Grocery)</option>
               <option value="garments">👗 گارمنٹس و کپڑے (Garments)</option>
               <option value="hardware">🔧 ہارڈویئر و سینیٹری (Hardware)</option>
-              <option value="retail">🏬 جنرل ریٹیل (General Retail)</option>
               <option value="all">🌐 تمام شعبہ جات (All Suites)</option>
             </select>
           </div>
@@ -729,6 +972,54 @@ export default function Products() {
             <Field label={t('prod.minStock')}>
               <Input type="number" min="0" value={form.min_stock} onChange={set('min_stock')} className="font-mono sm:max-w-[220px]" />
             </Field>
+          </div>
+
+          {/* Wholesale Price Tiers & Multi-Unit Conversion (Carton <-> Pcs) */}
+          <div className="sm:col-span-2 border-t border-line dark:border-white/10 pt-3">
+            <div className="text-xs font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wide mb-2 flex items-center justify-between">
+              <span>📦 {lang === 'ur' ? 'ہول سیل ریٹ، ڈسٹریبیوشن اور کارٹن یونٹ تبدیلی' : 'Wholesale Price Tiers & Multi-Unit (Carton ↔ Pcs)'}</span>
+              <span className="text-[10px] font-normal text-muted">{lang === 'ur' ? 'ملٹی یونٹ اور تھوک قیمت' : 'Auto POS rate + bulk pack conversion'}</span>
+            </div>
+            <div className="grid sm:grid-cols-5 gap-2.5">
+              <Field label={lang === 'ur' ? 'ہول سیل ریٹ' : 'Wholesale Rate'}>
+                <Input type="number" min="0" value={form.wholesale_rate} onChange={set('wholesale_rate')} placeholder="e.g. 555" className="font-mono" />
+              </Field>
+              <Field label={lang === 'ur' ? 'ڈسٹریبیوٹر ریٹ' : 'Distributor Rate'}>
+                <Input type="number" min="0" value={form.distributor_rate} onChange={set('distributor_rate')} placeholder="e.g. 540" className="font-mono" />
+              </Field>
+              <Field label={lang === 'ur' ? 'کم از کم تھوک تعداد' : 'Wholesale Min Qty'}>
+                <Input type="number" min="0" value={form.wholesale_min_qty} onChange={set('wholesale_min_qty')} className="font-mono" />
+              </Field>
+              <Field label={lang === 'ur' ? 'بڑا پیک / کارٹن نام' : 'Bulk Unit (Carton/Box)'}>
+                <Input value={form.secondary_unit} onChange={set('secondary_unit')} placeholder="e.g. Carton" />
+              </Field>
+              <Field label={lang === 'ur' ? 'پیک میں تعداد' : 'Pcs Per Bulk Unit'}>
+                <Input type="number" min="1" value={form.unit_conversion} onChange={set('unit_conversion')} className="font-mono" />
+              </Field>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.track_serial)}
+                  onChange={(e) => setForm((f) => ({ ...f, track_serial: e.target.checked }))}
+                  className="w-4 h-4 accent-[#0ea5e9]"
+                />
+                <span>📱 {lang === 'ur' ? 'IMEI / سیریل نمبر اور وارنٹی ٹریک کریں' : 'Track IMEI / Serial No. & Warranty'}</span>
+              </label>
+              {form.track_serial && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted">Warranty (Months):</span>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={form.warranty_months}
+                    onChange={set('warranty_months')}
+                    className="!w-20 font-mono !min-h-[34px]"
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Grocery & Pharmacy: Batch & Expiry */}
@@ -885,10 +1176,9 @@ export default function Products() {
                   <option value="chakki">🌾 Atta Chakki (آٹا چکی)</option>
                   <option value="cosmetics">💄 Cosmetics & Beauty (کاسمیٹکس)</option>
                   <option value="garments">👗 Garments & Footwear (گارمنٹس)</option>
-                  <option value="retail">🔧 Hardware & Sanitary (ہارڈویئر)</option>
+                  <option value="hardware">🔧 Hardware & Sanitary (ہارڈویئر)</option>
                   <option value="grocery">🛒 Supermarket & Grocery (گروسری)</option>
-                  <option value="pharmacy">💊 Pharmacy & Medical (فارمیسی)</option>
-                  <option value="campus">🏫 School & Campus (کیمپس)</option>
+                  <option value="distribution">🚚 FMCG Distribution (ڈسٹری بیوشن)</option>
                 </Select>
               </Field>
               <Field label={lang === 'ur' ? 'ترتیب نمبر' : 'Sort Order'}>

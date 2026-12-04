@@ -587,6 +587,7 @@ export default function AIAssistantWidget() {
   const speakText = (text, emotionHint = 'warm', forcePlay = false) => {
     if (!forcePlay && !ttsEnabled) return;
     if (!text || !String(text).trim()) return;
+    if (forcePlay) unlockSaasAudio();
     const lm = speechLang === 'en' ? 'en' : speechLang === 'roman_urdu' || speechLang === 'hi' ? 'roman_urdu' : speechLang === 'urdu' || speechLang === 'ur' ? 'urdu' : 'auto';
     void speakSaasNeuralVoice({
       product: 'shopigo',
@@ -1558,16 +1559,73 @@ export default function AIAssistantWidget() {
         });
         if (cloudRes && cloudRes.reply && (cloudRes.mode === 'cloud_llm' || cloudRes.mode === 'news_direct' || !res)) {
           if (cloudRes.mood) setAiMood(cloudRes.mood);
-          if (cloudRes.action?.type === 'navigate' && cloudRes.action?.route) {
-            navigate(cloudRes.action.route);
+          let replyText = cloudRes.reply;
+          let cloudActions = cloudRes.action?.route ? [{ label: `Open ${cloudRes.action.route}`, labelUr: 'اسکرین کھولیں', to: cloudRes.action.route }] : (res?.actions || []);
+          const cAct = cloudRes.action;
+          if (cAct && typeof cAct === 'object') {
+            if (cAct.type === 'navigate' && cAct.route) {
+              navigate(cAct.route);
+            } else if (cAct.type === 'add_product' && cAct.name) {
+              const pPrice = Number(String(cAct.price || '100').replace(/[^0-9.]/g, '')) || 100;
+              const pStock = Number(String(cAct.stock || '20').replace(/[^0-9.]/g, '')) || 20;
+              const prodPayload = {
+                name: String(cAct.name).trim(),
+                sale_rate: pPrice,
+                purchase_rate: Math.round(pPrice * 0.8),
+                stock_qty: pStock,
+                min_stock: 5,
+                unit: 'pcs',
+                category: 'General',
+                pack: currentPack || 'retail',
+              };
+              try {
+                const created = await productsApi.create(prodPayload);
+                await db.products.put({ id: created?.id || `loc-${Date.now()}`, ...prodPayload, ...created }).catch(() => {});
+              } catch {
+                await db.products.put({ id: `loc-${Date.now()}`, ...prodPayload }).catch(() => {});
+              }
+              window.dispatchEvent(new CustomEvent('shopigo_products_updated', { detail: prodPayload }));
+              replyText = `${replyText}\n\n✅ **Product Added:** **${prodPayload.name}** @ Rs. ${pPrice} (${pStock} pcs)`;
+              cloudActions = [{ label: '📦 Open Products', labelUr: 'پروڈکٹس دیکھیں', to: '/products' }];
+            } else if (cAct.type === 'update_price' && cAct.name && cAct.price) {
+              const newRate = Number(String(cAct.price).replace(/[^0-9.]/g, '')) || 0;
+              const list = await db.products.toArray().catch(() => []);
+              const target = list.find((p) => (p.name || '').toLowerCase().includes(String(cAct.name).toLowerCase().trim()));
+              if (target && newRate > 0) {
+                await productsApi.update(target.id, { ...target, sale_rate: newRate }).catch(() => {});
+                await db.products.put({ ...target, sale_rate: newRate }).catch(() => {});
+                window.dispatchEvent(new CustomEvent('shopigo_products_updated', { detail: target }));
+                replyText = `${replyText}\n\n✅ **Price Updated:** **${target.name}** set to Rs. ${newRate}`;
+                cloudActions = [{ label: '📦 Open Products', labelUr: 'پروڈکٹس دیکھیں', to: '/products' }];
+              }
+            } else if (cAct.type === 'create_expense' && cAct.amount) {
+              const amt = Number(String(cAct.amount).replace(/[^0-9.]/g, '')) || 0;
+              if (amt > 0) {
+                await api('/api/ai/action', {
+                  method: 'POST',
+                  body: { type: 'create_expense', payload: { amount: amt, note: String(cAct.note || 'Expense').trim(), category: 'General', payment_mode: 'cash' } },
+                }).catch(() => null);
+                window.dispatchEvent(new CustomEvent('shopigo_expenses_updated'));
+                replyText = `${replyText}\n\n✅ **Expense Saved:** Rs. ${amt}`;
+                cloudActions = [{ label: '💸 View Expenses', labelUr: 'اخراجات دیکھیں', to: '/expenses' }];
+              }
+            } else if (cAct.type === 'create_customer' && cAct.name) {
+              await api('/api/ai/action', {
+                method: 'POST',
+                body: { type: 'create_customer', payload: { name: String(cAct.name).trim(), phone: String(cAct.phone || ''), address: '', opening_balance: 0 } },
+              }).catch(() => null);
+              window.dispatchEvent(new CustomEvent('shopigo_customers_updated'));
+              replyText = `${replyText}\n\n✅ **Customer Added:** **${String(cAct.name).trim()}**`;
+              cloudActions = [{ label: '👥 View Customers', labelUr: 'گاہک دیکھیں', to: '/customers' }];
+            }
           }
           res = {
-            answer: cloudRes.reply,
+            answer: replyText,
             speechText: cloudRes.speechText,
             emotionHint: cloudRes.emotionHint,
             mode: cloudRes.mode,
             metrics: res?.metrics || [],
-            actions: cloudRes.action?.route ? [{ label: `Open ${cloudRes.action.route}`, labelUr: 'اسکرین کھولیں', to: cloudRes.action.route }] : (res?.actions || []),
+            actions: cloudActions,
           };
         }
       }

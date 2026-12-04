@@ -214,10 +214,14 @@ export default function InvoicePrint() {
                   />
                 </div>
                 <div style={{ fontSize: 9, fontWeight: 700, color: '#1e293b' }}>
-                  {store.raast_id ? '📱 Scan to Pay (Raast / Banking)' : (t('inv.fbrQr') || '📱 Scan for Instant Payment')}
+                  {store.raast_id
+                    ? '📱 Scan to Pay (Raast / Banking)'
+                    : (sale?.fbr_invoice_no ? `✅ FBR POS Verified #${sale.fbr_invoice_no}` : '📱 Digital Invoice Verification QR')}
                 </div>
                 <div style={{ fontSize: 8, color: '#64748b', fontFamily: 'monospace' }}>
-                  {store.raast_id ? `Raast ID: ${store.raast_id}` : `Ref: ${sale?.invoice_no}`}
+                  {store.raast_id
+                    ? `Raast ID: ${store.raast_id}`
+                    : (sale?.fbr_pos_id ? `FBR POS ID: ${sale.fbr_pos_id}` : `Ref: ${sale?.invoice_no}`)}
                 </div>
               </div>
               <table style={{ fontSize: 11, minWidth: 260 }}>

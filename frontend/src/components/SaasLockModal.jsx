@@ -85,8 +85,8 @@ export default function SaasLockModal({ cache, onUnlocked }) {
         {canStartTrial && (
           <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-500/30 flex items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-black text-emerald-300">7-Day Free Web Trial</div>
-              <div className="text-[11px] text-slate-300">Full POS, Inventory &amp; Khata free for 7 days.</div>
+              <div className="text-xs font-black text-emerald-300">1-Month (30-Day) Free Web Trial · 1/IP</div>
+              <div className="text-[11px] text-slate-300">Full POS, Inventory &amp; Khata free for 30 days.</div>
             </div>
             <button
               type="button"
@@ -94,10 +94,21 @@ export default function SaasLockModal({ cache, onUnlocked }) {
               disabled={loading}
               className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer shrink-0"
             >
-              Start Trial
+              Start 1-Month Trial
             </button>
           </div>
         )}
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="p-2.5 rounded-2xl bg-slate-950/80 border border-cyan-500/30 text-center">
+            <div className="text-[10px] font-black uppercase text-cyan-300">Monthly Plan</div>
+            <div className="text-base font-black text-white">$5 <span className="text-[11px] font-normal text-slate-400">/ month</span></div>
+          </div>
+          <div className="p-2.5 rounded-2xl bg-slate-950/80 border border-amber-500/40 text-center">
+            <div className="text-[10px] font-black uppercase text-amber-300">One-Time Lifetime</div>
+            <div className="text-base font-black text-white">$120 <span className="text-[11px] font-normal text-slate-400">one-time</span></div>
+          </div>
+        </div>
 
         <form onSubmit={handleActivate} className="space-y-2">
           <label className="block text-xs font-bold text-slate-300">Enter Cloud SaaS Key</label>

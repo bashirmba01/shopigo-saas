@@ -15,7 +15,7 @@ export const EDITIONS = [
     titleUr: 'فارمیگو کلاؤڈ ای آر پی (فارمیسی و ہیلتھ کیئر)',
     descEn: '100,000+ Medicine catalog, generic salts, batch & FEFO expiry alerts, narcotic register, multi-counter token billing.',
     descUr: '1,00,000 ادویات کیٹالاگ، جنرک فارمولا، FEFO بیچ ایکسپائری الرٹ، نارکوٹک رجسٹر، ملٹی کاؤنٹر ٹوکن بلنگ۔',
-    priceLifetime: 'Rs. 30,000', priceSaas: 'Rs. 2,500 / mo',
+    priceLifetime: '$120 Lifetime', priceSaas: '$5 / mo',
     platform: 'Desktop App + Cloud Web + SaaS',
     features: [
       '💊 100,000+ ادویات کیٹالاگ مع جنرک نام و قیمتیں',
@@ -32,7 +32,7 @@ export const EDITIONS = [
     titleUr: 'اسکول و جامعہ اسلامیہ ہائبرڈ ای آر پی',
     descEn: 'Unified academic suite: Admissions, 3-part bank fee challans, DMC marksheets, Quran Hifz diary, hostel, timetable & payroll.',
     descUr: 'مکمل تعلیمی نظام: داخلے، 3 کاپی بینک فیس چالان، امتحانی ڈی ایم سی رزلٹ کارڈ، حفظ قرآن ڈائری، دارالاقامہ اور پے رول۔',
-    priceLifetime: 'Rs. 35,000', priceSaas: 'Rs. 3,500 / mo',
+    priceLifetime: '$120 Lifetime', priceSaas: '$5 / mo',
     platform: 'Desktop App + Cloud Web + SaaS',
     features: [
       '🎓 اسکول و جامعہ داخلے، طالب علم و اساتذہ کارڈز مع کیو آر',
@@ -49,7 +49,7 @@ export const EDITIONS = [
     titleUr: 'ہاسپیٹلیٹی ای آر پی (ہوٹل، ریسٹورنٹ و کچن)',
     descEn: 'Table POS, KDS kitchen display, Under Taken (UT), room booking grid, check-in/out, CNIC scanner, folio billing & housekeeping.',
     descUr: 'ٹیبل پی او ایس، کچن ڈسپلے اسکرین (KDS)، ٹیک اوے و ڈیلیوری، روم بکنگ گرڈ، شناختی کارڈ اسکینر اور ماسٹر فولیو بلنگ۔',
-    priceLifetime: 'Rs. 35,000', priceSaas: 'Rs. 3,500 / mo',
+    priceLifetime: '$120 Lifetime', priceSaas: '$5 / mo',
     platform: 'Desktop App + Cloud Web + SaaS',
     features: [
       '🍽️ ٹیبل پی او ایس، کچن ڈسپلے اسکرین (KDS) اور شیف اسکرین',
@@ -66,7 +66,7 @@ export const EDITIONS = [
     titleUr: 'شوپیگو کمرشل ریٹیل مینجمنٹ سسٹم',
     descEn: 'Candela-style commercial engine: Supermarket/Grocery, Garments/Shoes (Size Matrix), Hardware, Atta Chakki & Wholesale.',
     descUr: 'کینڈیلا سے ایڈوانسڈ ریٹیل سسٹم: گروسری، گارمنٹس و جوتے (سائز کلر میٹرکس)، ہارڈویئر، آٹا چکی اور ہول سیل۔',
-    priceLifetime: 'Rs. 32,000', priceSaas: 'Rs. 2,800 / mo',
+    priceLifetime: '$120 Lifetime', priceSaas: '$5 / mo',
     platform: 'Desktop App + Cloud Web + SaaS',
     features: [
       '👗 کینڈیلا سٹائل سائز (S/M/L/XL) × رنگ میٹرکس اور بارکوڈ پرنٹنگ',
@@ -549,22 +549,22 @@ export default function Editions() {
           {/* ── TWO ACTION PATHS ──────────────────────────────────── */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-white/10">
 
-            {/* OPTION 1: 7-Day Free Trial */}
+            {/* OPTION 1: 1-Month (30-Day) SaaS / Free Trial */}
             <div className="rounded-2xl p-6 bg-gradient-to-br from-emerald-950/40 to-teal-950/20 border border-emerald-500/30 space-y-4 flex flex-col justify-between">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Option 1 · Single PC Trial</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Option 1 · 1-Month Web Trial (1/IP)</span>
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
-                    {isUr ? '100% مفت آزمائش' : 'Free 7 Days'}
+                    {isUr ? '1 ماہ مفت آزمائش' : 'Free 30 Days · Then $5/mo'}
                   </span>
                 </div>
                 <h3 className={'text-lg font-black text-white ' + fc}>
-                  {isUr ? '7 دن کا مفت ٹرائل شروع کریں (Single PC)' : 'Start 7-Day Free Trial (Single PC)'}
+                  {isUr ? '1 ماہ (30 دن) کا مفت ٹرائل شروع کریں' : 'Start 1-Month (30-Day) Free Trial'}
                 </h3>
                 <p className={'text-xs text-slate-300 leading-relaxed ' + fc}>
                   {isUr
-                    ? 'بغیر کسی کارڈ یا پیمنٹ کے 7 دن تک اس کمپیوٹر پر اس سافٹ ویئر کے تمام فیچرز چلا کر تسلی کریں۔ یہ ٹرائل ایک پی سی پر صرف ایک مرتبہ استعمال ہو سکتا ہے۔'
-                    : 'Experience all unlocked features on this PC for 7 days with zero upfront payment. Strictly locked to this machine HWID once.'}
+                    ? 'بغیر کسی کارڈ یا پیمنٹ کے 30 دن تک تمام فیچرز چلا کر تسلی کریں (ہر IP پر ایک بار)۔ بعد ازاں صرف $5/ماہ یا $120 تاحیات لائسنس!'
+                    : 'Experience all unlocked features for 30 days with zero upfront payment (strictly once per IP). Upgrade anytime for $5/mo or $120 Lifetime.'}
                 </p>
               </div>
               <div className="pt-2">
@@ -573,7 +573,7 @@ export default function Editions() {
                   disabled={startingTrial}
                   className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-60 text-slate-950 font-black text-sm tracking-wider uppercase shadow-xl shadow-emerald-500/25 transition-all hover:scale-[1.01] flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  🚀 {startingTrial ? 'Starting...' : (isUr ? '7 دن کا مفت ٹرائل ابھی شروع کریں' : 'Start 7-Day Free Trial Now')}
+                  🚀 {startingTrial ? 'Starting...' : (isUr ? '1 ماہ کا مفت ٹرائل ابھی شروع کریں' : 'Start 1-Month Free Trial Now')}
                 </button>
                 <p className="text-[10px] text-slate-500 text-center mt-2 font-mono">
                   Device HWID: <span className="text-slate-400">{fullHwidDisplay}</span>

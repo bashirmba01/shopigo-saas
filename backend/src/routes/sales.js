@@ -61,7 +61,7 @@ router.post('/', async (req, res) => {
 router.post('/:id/void', requirePermission('void'), async (req, res) => {
   const id = Number(req.params.id);
   const tid = req.user.tenantId;
-  const sr = await query('SELECT id, voided, invoice_no, total, customer_id FROM sales WHERE tenant_id = $1 AND id = $2', [tid, id]);
+  const sr = await query('SELECT id, voided, invoice_no, total, paid_amount, due_amount, customer_id FROM sales WHERE tenant_id = $1 AND id = $2', [tid, id]);
   const sale = sr.rows[0];
   if (!sale) return res.status(404).json({ error: 'Sale not found' });
   if (sale.voided) return res.status(400).json({ error: 'Sale is already voided' });
@@ -81,13 +81,14 @@ router.post('/:id/void', requirePermission('void'), async (req, res) => {
         await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE tenant_id = $2 AND id = $3', [it.qty, tid, it.product_id]);
       }
     }
-    // Reverse the khata entry for customer sales.
-    if (sale.customer_id) {
-      await client.query('UPDATE customers SET balance = balance - $1 WHERE tenant_id = $2 AND id = $3', [sale.total, tid, sale.customer_id]);
+    // Reverse only the unpaid Khata portion (due_amount) for customer sales so cash payments aren't wrongly credited.
+    const creditToReverse = Math.max(0, Number(sale.due_amount ?? sale.total) || 0);
+    if (sale.customer_id && creditToReverse > 0) {
+      await client.query('UPDATE customers SET balance = GREATEST(0, balance - $1) WHERE tenant_id = $2 AND id = $3', [creditToReverse, tid, sale.customer_id]);
       await client.query(
         `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, created_at)
          VALUES ($1, $2, $3, $4, 0, $5, $6, $7)`,
-        [tid, sale.customer_id, todayKey(), `VOID-${sale.invoice_no}`, sale.total, 'Sale voided', nowIso()]
+        [tid, sale.customer_id, todayKey(), `VOID-${sale.invoice_no}`, creditToReverse, reason ? `Sale voided: ${reason}` : 'Sale voided', nowIso()]
       );
     }
     try {

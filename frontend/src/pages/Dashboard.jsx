@@ -87,8 +87,11 @@ export default function Dashboard() {
         const suiteProds = rawProds.filter((p) => {
           if (p.is_active === false) return false;
           const rp = getProductPack(p);
+          if (['hotel', 'pharmacy', 'campus', 'restaurant'].includes(rp)) return false;
           if (currentPack === 'all') return true;
-          return rp === currentPack;
+          if (currentPack === 'hardware' || currentPack === 'retail') return rp === 'hardware' || rp === 'retail' || rp === 'all';
+          if (currentPack === 'distribution') return ['distribution', 'grocery', 'cosmetics', 'retail', 'all'].includes(rp);
+          return rp === currentPack || rp === 'all';
         });
 
         setStats(s);
@@ -527,10 +530,11 @@ export default function Dashboard() {
             <div>
               <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                 {pack === 'grocery' ? 'Grocery & Supermarket POS' :
+                 pack === 'distribution' ? 'FMCG Distribution & Wholesale Agency' :
                  pack === 'garments' ? 'Garments & Footwear RMS (Candela Mode)' :
                  pack === 'chakki' ? 'Atta Chakki & Flour Mill Counter' :
                  pack === 'cosmetics' ? 'Cosmetics & Beauty Care Center' :
-                 pack === 'hardware' ? 'Hardware & Sanitary Commercial Store' : 'Commercial Retail Management'}
+                 (pack === 'hardware' || pack === 'retail') ? 'Hardware & Sanitary Commercial Store' : 'Commercial Retail Management'}
               </span>
               <span className="block text-[10px] text-slate-500 dark:text-slate-400">
                 {lang === 'ur' ? 'کلاؤڈ اور آف لائن ہائبرڈ ہم آہنگی فعال ہے' : 'Hybrid Cloud & Local Dexie Sync Active'}
@@ -550,6 +554,38 @@ export default function Dashboard() {
             >
               <span>📦</span><span>{lang === 'ur' ? 'آئٹم شامل کریں' : '+ Add Item'}</span>
             </Link>
+            {(pack === 'distribution' || pack === 'all') && (
+              <>
+                <Link
+                  to="/order-booker"
+                  className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+                >
+                  <span>📋</span><span>{lang === 'ur' ? 'آرڈر بوکر' : 'Order Booker'}</span>
+                </Link>
+                <Link
+                  to="/distribution"
+                  className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+                >
+                  <span>🚚</span><span>{lang === 'ur' ? 'وین ڈسپچ' : 'Fleet Dispatch'}</span>
+                </Link>
+              </>
+            )}
+            {pack === 'garments' && (
+              <Link
+                to="/uniform-matrix"
+                className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+              >
+                <span>👗</span><span>{lang === 'ur' ? 'سائز و کلر میٹرکس' : 'Size/Color Matrix'}</span>
+              </Link>
+            )}
+            {(pack === 'grocery' || pack === 'cosmetics') && (
+              <Link
+                to="/expiry"
+                className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+              >
+                <span>⏰</span><span>{lang === 'ur' ? 'ایکسپائری الرٹس' : 'Expiry Tracker'}</span>
+              </Link>
+            )}
             <Link
               to={pack === 'chakki' ? '/chakki' : '/reports'}
               className="px-3.5 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
@@ -559,8 +595,9 @@ export default function Dashboard() {
                 {pack === 'chakki' ? (lang === 'ur' ? 'چکی رپورٹس' : 'Chakki Reports') :
                  pack === 'cosmetics' ? (lang === 'ur' ? 'کاسمیٹکس رپورٹس' : 'Cosmetics Reports') :
                  pack === 'grocery' ? (lang === 'ur' ? 'گروسری رپورٹس' : 'Grocery Reports') :
+                 pack === 'distribution' ? (lang === 'ur' ? 'ڈسٹری بیوشن رپورٹس' : 'Distribution Reports') :
                  pack === 'garments' ? (lang === 'ur' ? 'کینڈیلا رپورٹس' : 'Candela Reports') :
-                 pack === 'hardware' ? (lang === 'ur' ? 'ہارڈویئر رپورٹس' : 'Hardware Reports') :
+                 (pack === 'hardware' || pack === 'retail') ? (lang === 'ur' ? 'ہارڈویئر رپورٹس' : 'Hardware Reports') :
                  (lang === 'ur' ? 'سیلز رپورٹس' : 'Sales Reports')}
               </span>
             </Link>

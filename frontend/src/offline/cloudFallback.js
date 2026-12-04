@@ -1,13 +1,203 @@
-// Intelligent Client Fallback for Shopigo Cloud PWA
-// Seamlessly serves data from Dexie (IndexedDB) & LocalStorage when running
-// on Cloudflare Pages static hosting or when the backend server is unreachable.
-import { db } from './db';
+// Full-Stack Offline-First + Multi-Tenant Cloud Sync Fallback Engine for Shopigo Commercial ERP
+// Serves zero-latency Dexie (IndexedDB) persistence on Cloudflare Pages / PWA and synchronizes
+// multi-tenant store snapshots cleanly with https://api.mbasofthub.com/api/shopigo/sync*.
+import { db, metaGet, metaSet } from './db';
+import { getShopigoTenantDomain } from '../services/saasSubscriptionService';
 import {
-  SAMPLE_PRODUCTS, SAMPLE_CUSTOMERS, SAMPLE_CATEGORIES,
-  SAMPLE_SUPPLIERS, SAMPLE_EXPENSES, SAMPLE_BOOKERS, SAMPLE_ROUTES
+  SAMPLE_PRODUCTS,
+  SAMPLE_CUSTOMERS,
+  SAMPLE_CUSTOMER_LEDGER,
+  SAMPLE_CATEGORIES,
+  SAMPLE_SUPPLIERS,
+  SAMPLE_EXPENSES,
+  SAMPLE_PURCHASE_ORDERS,
+  SAMPLE_BOOKERS,
+  SAMPLE_ROUTES,
+  SAMPLE_DISTRIBUTION_ORDERS,
+  SAMPLE_WAREHOUSES,
+  SAMPLE_IMEI_SERIALS,
 } from './sampleData';
 
+const CLOUD_SYNC_BASE = 'https://api.mbasofthub.com';
 let seeded = false;
+let pushTimer = null;
+
+function todayKey(d = new Date()) {
+  return d.toISOString().slice(0, 10);
+}
+
+function parseUrl(rawPath) {
+  const [cleanPath, qs] = String(rawPath || '').split('?');
+  const params = new URLSearchParams(qs || '');
+  return { cleanPath, params };
+}
+
+function daysBetween(dateStr, refNow = Date.now()) {
+  const ts = new Date(dateStr || refNow).getTime();
+  if (!Number.isFinite(ts)) return 0;
+  return Math.max(0, Math.floor((refNow - ts) / 86400000));
+}
+
+// FIFO Receivable Aging: settles oldest debits first using total payments/credits
+export function computeCustomerAging(ledgerRows = [], fallbackBalance = 0) {
+  const sorted = [...ledgerRows].sort(
+    (a, b) => new Date(a.date || a.created_at) - new Date(b.date || b.created_at)
+  );
+  const debits = [];
+  let totalCredit = 0;
+  for (const row of sorted) {
+    const d = Number(row.debit || 0);
+    const c = Number(row.credit || 0);
+    if (d > 0) debits.push({ date: row.date || row.created_at, amount: d });
+    if (c > 0) totalCredit += c;
+  }
+
+  let remCredit = totalCredit;
+  const openItems = [];
+  for (const d of debits) {
+    if (remCredit >= d.amount) {
+      remCredit -= d.amount;
+    } else {
+      openItems.push({ date: d.date, amount: d.amount - remCredit });
+      remCredit = 0;
+    }
+  }
+
+  const aging = {
+    current_0_15: 0,
+    bucket_16_30: 0,
+    bucket_31_60: 0,
+    bucket_60_plus: 0,
+    oldest_days: 0,
+  };
+
+  const now = Date.now();
+  for (const it of openItems) {
+    const age = daysBetween(it.date, now);
+    if (age > aging.oldest_days) aging.oldest_days = age;
+    if (age <= 15) aging.current_0_15 += it.amount;
+    else if (age <= 30) aging.bucket_16_30 += it.amount;
+    else if (age <= 60) aging.bucket_31_60 += it.amount;
+    else aging.bucket_60_plus += it.amount;
+  }
+
+  const totalOpen =
+    aging.current_0_15 + aging.bucket_16_30 + aging.bucket_31_60 + aging.bucket_60_plus;
+  if (totalOpen === 0 && Number(fallbackBalance) > 0) {
+    aging.current_0_15 = Number(fallbackBalance);
+  }
+  return aging;
+}
+
+const SYNC_TABLE_KEYS = [
+  'products',
+  'categories',
+  'customers',
+  'customer_ledger',
+  'suppliers',
+  'supplier_payments',
+  'purchase_orders',
+  'expenses',
+  'day_closes',
+  'distribution_bookers',
+  'distribution_routes',
+  'distribution_orders',
+  'distribution_trips',
+  'warehouses',
+  'stock_transfers',
+  'imei_serials',
+  'chakki_runs',
+  'sales_cache',
+  'settings',
+];
+
+export async function pushSnapshotToCloud() {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, offline: true };
+  try {
+    const tenantId = getShopigoTenantDomain();
+    const tables = {};
+    for (const key of SYNC_TABLE_KEYS) {
+      if (!db[key]) continue;
+      if (key === 'settings') {
+        const srows = await db.settings.toArray();
+        tables.settings = srows.reduce((acc, r) => {
+          acc[r.key] = r.value;
+          return acc;
+        }, {});
+      } else {
+        tables[key] = await db[key].toArray();
+      }
+    }
+    const res = await fetch(`${CLOUD_SYNC_BASE}/api/shopigo/sync-batch`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-tenant-domain': tenantId,
+      },
+      body: JSON.stringify({
+        tenant_id: tenantId,
+        tables,
+        products: tables.products || [],
+        sales: (tables.sales_cache || []).slice(-50),
+      }),
+    });
+    if (!res.ok) return { ok: false, status: res.status };
+    const data = await res.json().catch(() => ({ ok: true }));
+    await metaSet('lastCloudPush', Date.now());
+    return data;
+  } catch {
+    return { ok: false };
+  }
+}
+
+export function scheduleCloudSync() {
+  if (typeof window === 'undefined') return;
+  if (pushTimer) window.clearTimeout(pushTimer);
+  pushTimer = window.setTimeout(() => {
+    void pushSnapshotToCloud();
+  }, 1500);
+}
+
+export async function pullRemoteShopigoSnapshot() {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+  try {
+    const tenantId = getShopigoTenantDomain();
+    const res = await fetch(
+      `${CLOUD_SYNC_BASE}/api/shopigo/sync?tenant_id=${encodeURIComponent(tenantId)}`,
+      { headers: { 'x-tenant-domain': tenantId } }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const tables = data?.tables;
+    if (tables && typeof tables === 'object' && Object.keys(tables).length > 0) {
+      for (const [k, rows] of Object.entries(tables)) {
+        if (!db[k]) continue;
+        if (k === 'settings' && rows && typeof rows === 'object' && !Array.isArray(rows)) {
+          const srows = Object.entries(rows).map(([key, value]) => ({ key, value }));
+          if (srows.length) {
+            await db.settings.clear();
+            await db.settings.bulkPut(srows);
+          }
+        } else if (Array.isArray(rows) && rows.length > 0) {
+          await db[k].clear();
+          await db[k].bulkPut(rows);
+        }
+      }
+      await metaSet('lastCloudPull', Date.now());
+      return data;
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+async function seedIfEmpty(table, rows) {
+  if (!db[table] || !rows?.length) return;
+  const count = await db[table].count();
+  if (count === 0) await db[table].bulkPut(rows);
+}
+
 export async function ensureDexieSeeded() {
   if (seeded) return;
   try {
@@ -15,126 +205,170 @@ export async function ensureDexieSeeded() {
     if (prodCount === 0) {
       await db.products.bulkPut(SAMPLE_PRODUCTS);
       await db.customers.bulkPut(SAMPLE_CUSTOMERS);
+      await db.customer_ledger.bulkPut(SAMPLE_CUSTOMER_LEDGER);
       await db.categories.bulkPut(SAMPLE_CATEGORIES);
       await db.settings.bulkPut([
         { key: 'store_name', value: 'Shopigo Enterprise POS' },
         { key: 'business_pack', value: 'grocery' },
         { key: 'currency', value: 'PKR' },
         { key: 'tax_rate', value: '0' },
+        { key: 'loyalty_rate', value: '100' },
       ]);
-      console.log('✅ Shopigo Dexie IndexedDB auto-seeded with sample business suites!');
+    } else {
+      // Normalize legacy Hardware sample tags ('retail' -> 'hardware') in existing browser DBs
+      const legacyHardware = ['prd_hrd_1', 'prd_hrd_2', 'prd_hrd_3'];
+      for (const pid of legacyHardware) {
+        const p = await db.products.get(pid);
+        if (p && p.pack === 'retail') {
+          await db.products.update(pid, { pack: 'hardware' });
+        }
+      }
+      for (const catName of ['Tools & Machinery', 'Sanitary & Pipes', 'Paints & Chemicals']) {
+        const c = await db.categories.get(catName);
+        if (c && c.pack === 'retail') {
+          await db.categories.update(catName, { pack: 'hardware' });
+        }
+      }
     }
+
+    // Backfill newly introduced tables cleanly without wiping existing user items
+    await Promise.all([
+      seedIfEmpty('warehouses', SAMPLE_WAREHOUSES),
+      seedIfEmpty('imei_serials', SAMPLE_IMEI_SERIALS),
+      seedIfEmpty('suppliers', SAMPLE_SUPPLIERS),
+      seedIfEmpty('expenses', SAMPLE_EXPENSES),
+      seedIfEmpty('purchase_orders', SAMPLE_PURCHASE_ORDERS),
+      seedIfEmpty('distribution_bookers', SAMPLE_BOOKERS),
+      seedIfEmpty('distribution_routes', SAMPLE_ROUTES),
+      seedIfEmpty('distribution_orders', SAMPLE_DISTRIBUTION_ORDERS),
+      seedIfEmpty('customer_ledger', SAMPLE_CUSTOMER_LEDGER),
+    ]);
+
     seeded = true;
   } catch (err) {
     console.warn('Dexie seed warning:', err);
   }
 }
 
-// Immediately trigger background seed
 ensureDexieSeeded().catch(() => {});
+
+async function getSettingsMap() {
+  const rows = await db.settings.toArray();
+  const map = {
+    store_name: localStorage.getItem('shopigo_store_name') || 'Shopigo Enterprise POS',
+    business_pack: localStorage.getItem('shopigo_active_pack') || 'grocery',
+    currency: localStorage.getItem('shopigo_currency') || 'PKR',
+    tax_rate: '0',
+    loyalty_rate: '100',
+    onboarded: '1',
+    subscription_status: 'active',
+  };
+  for (const r of rows) {
+    map[r.key] = r.value;
+  }
+  return map;
+}
 
 export async function handleCloudFallback(path, method, body) {
   await ensureDexieSeeded();
-  const cleanPath = path.split('?')[0];
+  const { cleanPath, params } = parseUrl(path);
+  const m = String(method || 'GET').toUpperCase();
 
   // 1. Auth Login
-  if (cleanPath === '/api/auth/login' && method === 'POST') {
+  if (cleanPath === '/api/auth/login' && m === 'POST') {
     const { username, password } = body || {};
     const u = String(username || '').trim().toLowerCase();
     const p = String(password || '').trim();
 
-    // Standard valid accounts: admin, owner, cashier, booker, order_booker, rider, distributor, manager
-    const isMasterAdmin = (u === 'admin' || u === 'owner');
-    const isCashier = (u === 'cashier');
-    const isBooker = (u === 'booker' || u === 'order_booker' || u === 'orderbooker' || u === 'dsr');
-    const isDistributor = (u === 'rider' || u === 'distributor' || u === 'delivery' || u === 'delivery_boy' || u === 'van');
-    const isManager = (u === 'manager');
+    const isMasterAdmin = u === 'admin' || u === 'owner';
+    const isCashier = u === 'cashier';
+    const isBooker = u === 'booker' || u === 'order_booker' || u === 'orderbooker' || u === 'dsr';
+    const isDistributor = u === 'rider' || u === 'distributor' || u === 'delivery' || u === 'delivery_boy' || u === 'van';
+    const isManager = u === 'manager';
 
-    // Allow standard passwords, OR enforce custom password if Admin reset/set one
     const customAdminPwd = localStorage.getItem('shopigo_admin_custom_pwd');
     const validPwd = (isMasterAdmin && customAdminPwd)
-      ? (p === customAdminPwd)
+      ? p === customAdminPwd
       : (p === 'admin123' || p === '123456' || p === 'admin' || p === `${u}123` || p === u);
 
     if (validPwd || (!customAdminPwd && (isMasterAdmin || isCashier || isBooker || isDistributor || isManager))) {
       let role = 'admin';
       let displayName = username.trim() || 'Admin';
-      if (isCashier) {
-        role = 'cashier';
-        displayName = 'Counter Cashier';
-      } else if (isBooker) {
-        role = 'order_booker';
-        displayName = 'Muhammad Ali (Order Booker DSR)';
-      } else if (isDistributor) {
-        role = 'distributor';
-        displayName = 'Tariq Mehmood (Delivery & Rider Dispatch)';
-      } else if (isManager) {
-        role = 'manager';
-        displayName = 'Branch Manager';
-      }
+      if (isCashier) { role = 'cashier'; displayName = 'Counter Cashier'; }
+      else if (isBooker) { role = 'order_booker'; displayName = 'Muhammad Ali (Order Booker DSR)'; }
+      else if (isDistributor) { role = 'distributor'; displayName = 'Tariq Mehmood (Delivery & Rider Dispatch)'; }
+      else if (isManager) { role = 'manager'; displayName = 'Branch Manager'; }
 
       const user = {
         id: `usr_${u || 'admin'}`,
         username: displayName,
         role,
-        tenant_id: 'ten_demo',
+        tenant_id: getShopigoTenantDomain(),
         branch_id: 'br_main',
         phone: '+92 303 7700067',
       };
-      const token = `shopigo_cloud_jwt_${u}_${Date.now()}`;
-      return { token, user };
+      return { token: `shopigo_cloud_jwt_${u}_${Date.now()}`, user };
     }
     const err = new Error('Invalid username or password');
     err.status = 401;
     throw err;
   }
 
-  // 2. Settings (GET / PUT)
+  // 2. Settings
   if (cleanPath === '/api/settings') {
-    if (method === 'PUT' && body) {
+    if (m === 'PUT' && body) {
       if (body.store_name) localStorage.setItem('shopigo_store_name', body.store_name);
       if (body.business_pack) localStorage.setItem('shopigo_active_pack', body.business_pack);
       if (body.currency) localStorage.setItem('shopigo_currency', body.currency);
       localStorage.setItem('shopigo_onboarded', '1');
-      try {
+      if (body.key !== undefined) {
+        await db.settings.put({ key: String(body.key), value: body.value === undefined ? '' : String(body.value) });
+      } else {
         for (const [k, v] of Object.entries(body)) {
-          await db.settings.put({ key: k, value: String(v) });
+          await db.settings.put({ key: k, value: v === undefined || v === null ? '' : String(v) });
         }
-      } catch {}
+      }
+      scheduleCloudSync();
       return { ok: true };
     }
-    return {
-      store_name: localStorage.getItem('shopigo_store_name') || 'Shopigo Enterprise POS',
-      business_pack: localStorage.getItem('shopigo_active_pack') || 'grocery',
-      currency: localStorage.getItem('shopigo_currency') || 'PKR',
-      tax_rate: '0',
-      onboarded: '1',
-      subscription_status: 'active',
-    };
+    return await getSettingsMap();
   }
 
-  // Users (Staff / Cashier)
+  // 3. Users
   if (cleanPath === '/api/users' || cleanPath.startsWith('/api/users/')) {
-    if (method === 'POST') {
-      try {
-        const u = {
-          id: `usr_${Date.now()}`,
-          username: body.username,
-          role: body.role || 'cashier',
-          pin: body.pin,
-          created_at: new Date().toISOString(),
-        };
-        await db.users.put(u);
-        return { ok: true, user: u };
-      } catch {
-        return { ok: true, user: body };
-      }
+    if (m === 'POST') {
+      const u = {
+        id: `usr_${Date.now()}`,
+        username: body?.username || 'staff',
+        role: body?.role || 'cashier',
+        pin: body?.pin || '',
+        is_active: true,
+        created_at: new Date().toISOString(),
+      };
+      await db.users.put(u);
+      return { ok: true, user: u };
     }
-    const allUsers = await db.users.toArray();
-    return allUsers;
+    if (m === 'PUT') {
+      const id = cleanPath.replace('/api/users/', '');
+      await db.users.update(id, body || {});
+      return await db.users.get(id);
+    }
+    if (m === 'DELETE') {
+      const id = cleanPath.replace('/api/users/', '');
+      await db.users.delete(id);
+      return { ok: true };
+    }
+    const list = await db.users.toArray();
+    if (!list.length) {
+      return [
+        { id: 'usr_admin', username: 'admin', role: 'admin', is_active: true },
+        { id: 'usr_cashier', username: 'cashier', role: 'cashier', is_active: true },
+      ];
+    }
+    return list;
   }
 
-  // 3. Edition & License Info
+  // 4. License / Edition Status
   if (cleanPath === '/api/license/edition-info' || cleanPath === '/api/license/status') {
     return {
       ok: true,
@@ -145,214 +379,1149 @@ export async function handleCloudFallback(path, method, body) {
     };
   }
 
-  // 4. Dashboard Stats
-  if (cleanPath === '/api/dashboard/stats') {
-    try {
-      const sales = await db.sales_cache.toArray();
-      const products = await db.products.toArray();
-      let todaySales = 0;
-      sales.forEach((s) => {
-        todaySales += Number(s.net_total || s.total || 0);
-      });
-      if (todaySales === 0) todaySales = 68450;
-      const transCount = sales.length || 45;
-
-      return {
-        todaySales,
-        transactions: transCount,
-        avgBill: Math.round(todaySales / transCount),
-        cashInHand: Math.round(todaySales * 0.75),
-        bankTotal: Math.round(todaySales * 0.25),
-        lowStockCount: products.filter((p) => Number(p.stock_qty) <= Number(p.min_stock || 0)).length || 4,
-        trend: [
-          { date: 'Mon', total: 42000, count: 28 },
-          { date: 'Tue', total: 51200, count: 35 },
-          { date: 'Wed', total: 64500, count: 42 },
-          { date: 'Thu', total: 48900, count: 31 },
-          { date: 'Fri', total: 72000, count: 50 },
-          { date: 'Sat', total: 88500, count: 62 },
-          { date: 'Sun', total: todaySales, count: transCount },
-        ],
-        paymentSplit: [
-          { name: 'Cash', value: 72 },
-          { name: 'Card / POS', value: 18 },
-          { name: 'Khata / Credit', value: 10 },
-        ],
-        topProducts: products.slice(0, 5).map((p) => ({
-          name: p.name,
-          qty: 25,
-          revenue: 25 * Number(p.sale_rate || 250),
-        })),
-      };
-    } catch {
-      return {
-        todaySales: 68450,
-        transactions: 45,
-        avgBill: 1520,
-        cashInHand: 51300,
-        bankTotal: 17150,
-        lowStockCount: 4,
-        trend: [
-          { date: 'Mon', total: 42000, count: 28 },
-          { date: 'Tue', total: 51200, count: 35 },
-          { date: 'Wed', total: 64500, count: 42 },
-          { date: 'Thu', total: 48900, count: 31 },
-          { date: 'Fri', total: 72000, count: 50 },
-          { date: 'Sat', total: 88500, count: 62 },
-          { date: 'Sun', total: 68450, count: 45 },
-        ],
-        paymentSplit: [
-          { name: 'Cash', value: 72 },
-          { name: 'Card / POS', value: 18 },
-          { name: 'Khata / Credit', value: 10 },
-        ],
-        topProducts: [
-          { name: 'Pulses & Daal Collection', qty: 45, revenue: 13050 },
-          { name: 'Cooking Oil 1L', qty: 22, revenue: 12870 },
-          { name: 'Basmati Rice 5kg', qty: 6, revenue: 11340 },
-          { name: 'Flour 20kg Bag', qty: 4, revenue: 10720 },
-        ],
-      };
+  // 5. Warehouses & Godown Stock Transfers
+  if (cleanPath === '/api/warehouses') {
+    if (m === 'POST') {
+      const w = { id: body?.id || `wh_${Date.now()}`, ...body, created_at: new Date().toISOString() };
+      await db.warehouses.put(w);
+      scheduleCloudSync();
+      return w;
     }
+    return await db.warehouses.toArray();
   }
 
-  // 5. Chakki Stats
-  if (cleanPath === '/api/chakki/stats') {
-    return {
-      raw_wheat_kg: 2850,
-      loose_flour_kg: 920,
-      total_bags: 75,
-      chokar_kg: 460,
-      today_peesai: { income: 5400, count: 22, wheat_kg: 890 },
-    };
+  if (cleanPath === '/api/stock-transfers') {
+    if (m === 'POST') {
+      const { product_id, from_warehouse, to_warehouse, qty, note } = body || {};
+      const amount = Math.max(0, Number(qty) || 0);
+      const prod = await db.products.get(product_id);
+      if (!prod || !amount || from_warehouse === to_warehouse) {
+        const err = new Error('Invalid product or transfer quantity');
+        err.status = 400;
+        throw err;
+      }
+      const ws = { wh_shop: Number(prod.stock_qty || 0), wh_godown: 0, wh_van: 0, ...(prod.warehouse_stocks || {}) };
+      const avail = Number(ws[from_warehouse] || 0);
+      if (avail < amount) {
+        const err = new Error(`Insufficient stock in source godown (${avail} available)`);
+        err.status = 400;
+        throw err;
+      }
+      ws[from_warehouse] = avail - amount;
+      ws[to_warehouse] = Number(ws[to_warehouse] || 0) + amount;
+      const totalStock = Object.values(ws).reduce((s, v) => s + (Number(v) || 0), 0);
+      await db.products.update(product_id, { warehouse_stocks: ws, stock_qty: totalStock });
+
+      const transfer = {
+        id: `trf_${Date.now()}`,
+        product_id,
+        product_name: prod.name,
+        from_warehouse,
+        to_warehouse,
+        qty: amount,
+        note: note || '',
+        created_at: new Date().toISOString(),
+      };
+      await db.stock_transfers.put(transfer);
+      scheduleCloudSync();
+      return { ok: true, transfer, warehouse_stocks: ws };
+    }
+    const list = await db.stock_transfers.toArray();
+    return list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   }
 
-  // 6. Products API
+  // 6. IMEI / Serial Numbers & Warranty Tracking
+  if (cleanPath === '/api/serials' || cleanPath.startsWith('/api/serials/')) {
+    if (m === 'POST') {
+      const serialNo = String(body?.serial_no || '').trim();
+      if (!serialNo) {
+        const err = new Error('Serial / IMEI is required');
+        err.status = 400;
+        throw err;
+      }
+      const prod = body?.product_id ? await db.products.get(body.product_id) : null;
+      const entry = {
+        id: `ser_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        product_id: body.product_id,
+        product_name: prod?.name || body.product_name || 'Product',
+        serial_no: serialNo,
+        warehouse_id: body.warehouse_id || 'wh_shop',
+        warranty_months: Number(body.warranty_months ?? prod?.warranty_months ?? 12) || 0,
+        status: body.status || 'in_stock',
+        created_at: new Date().toISOString(),
+      };
+      await db.imei_serials.put(entry);
+      scheduleCloudSync();
+      return entry;
+    }
+    if (m === 'DELETE') {
+      const id = cleanPath.replace('/api/serials/', '');
+      await db.imei_serials.delete(id);
+      scheduleCloudSync();
+      return { ok: true };
+    }
+    const q = (params.get('q') || '').toLowerCase();
+    const pid = params.get('product_id') || '';
+    const status = params.get('status') || '';
+    let list = await db.imei_serials.toArray();
+    if (pid) list = list.filter((x) => x.product_id === pid);
+    if (status) list = list.filter((x) => x.status === status);
+    if (q) list = list.filter((x) => `${x.serial_no} ${x.product_name} ${x.invoice_no || ''}`.toLowerCase().includes(q));
+    return list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+
+  // 7. Products API
   if (cleanPath === '/api/products' || cleanPath.startsWith('/api/products/')) {
-    if (method === 'GET') {
-      const all = await db.products.toArray();
-      return all.length ? all : SAMPLE_PRODUCTS;
+    if (cleanPath === '/api/products' && m === 'GET') {
+      let all = await db.products.toArray();
+      const q = (params.get('q') || '').trim().toLowerCase();
+      const cat = params.get('category') || '';
+      if (cat) all = all.filter((p) => p.category === cat);
+      if (q) {
+        all = all.filter((p) =>
+          [p.name, p.name_ur, p.sku, p.barcode, p.category, p.brand]
+            .filter(Boolean)
+            .some((v) => String(v).toLowerCase().includes(q))
+        );
+      }
+      return all;
     }
-    if (method === 'POST') {
+    if (cleanPath.startsWith('/api/products/') && m === 'GET') {
+      const id = cleanPath.replace('/api/products/', '');
+      return (await db.products.get(id)) || null;
+    }
+    if (m === 'POST') {
+      const stockNum = Number(body?.stock_qty) || 0;
+      const ws = body?.warehouse_stocks || { wh_shop: stockNum, wh_godown: 0, wh_van: 0 };
       const newProd = {
         ...body,
-        id: body.id || `prd_${Date.now()}`,
+        id: body?.id || `prd_${Date.now()}`,
+        stock_qty: stockNum,
+        warehouse_stocks: ws,
         created_at: new Date().toISOString(),
         is_active: true,
       };
       await db.products.put(newProd);
+      scheduleCloudSync();
       return newProd;
     }
-    if (method === 'PUT') {
+    if (m === 'PUT') {
       const id = cleanPath.replace('/api/products/', '');
-      await db.products.update(id, body);
-      const updated = await db.products.get(id);
-      return updated || body;
+      await db.products.update(id, body || {});
+      scheduleCloudSync();
+      return (await db.products.get(id)) || body;
     }
-    if (method === 'DELETE') {
+    if (m === 'DELETE') {
       const id = cleanPath.replace('/api/products/', '');
       await db.products.delete(id);
+      scheduleCloudSync();
       return { ok: true };
     }
   }
 
-  // 7. Categories API
-  if (cleanPath === '/api/categories') {
-    const cats = await db.categories.toArray();
-    return cats.length ? cats : SAMPLE_CATEGORIES;
+  // 8. Batches & Expiry Dashboard
+  if (cleanPath === '/api/batches/expiry') {
+    const days = Number(params.get('days') || 90);
+    const cutoff = Date.now() + days * 86400000;
+    const products = await db.products.toArray();
+    const out = [];
+    for (const p of products) {
+      if (!p.expiry_date) continue;
+      const exp = p.expiry_date.length === 7 ? `${p.expiry_date}-28` : p.expiry_date;
+      const ts = new Date(exp).getTime();
+      if (Number.isFinite(ts) && ts <= cutoff && Number(p.stock_qty || 0) > 0) {
+        out.push({
+          id: p.id,
+          product_id: p.id,
+          product_name: p.name,
+          batch_no: p.batch_no || 'BATCH-01',
+          expiry_date: exp,
+          qty: Number(p.stock_qty || 0),
+          purchase_rate: Number(p.purchase_rate || 0),
+          sale_rate: Number(p.sale_rate || 0),
+        });
+      }
+    }
+    return out;
+  }
+  if (cleanPath.startsWith('/api/batches/') && cleanPath.endsWith('/write-off') && m === 'POST') {
+    const pid = cleanPath.replace('/api/batches/', '').replace('/write-off', '');
+    await db.products.update(pid, { stock_qty: 0 });
+    scheduleCloudSync();
+    return { ok: true };
   }
 
-  // 8. Customers API
-  if (cleanPath === '/api/customers' || cleanPath.startsWith('/api/customers/')) {
-    if (method === 'GET') {
-      const custs = await db.customers.toArray();
-      return custs.length ? custs : SAMPLE_CUSTOMERS;
+  // 9. Categories API
+  if (cleanPath === '/api/categories' || cleanPath.startsWith('/api/categories/')) {
+    if (m === 'POST') {
+      const cat = { sort_order: 99, icon: '📦', pack: 'all', ...body };
+      await db.categories.put(cat);
+      scheduleCloudSync();
+      return cat;
     }
-    if (method === 'POST') {
+    if (m === 'PUT') {
+      const key = decodeURIComponent(cleanPath.replace('/api/categories/', ''));
+      await db.categories.update(key, body || {});
+      scheduleCloudSync();
+      return { ok: true };
+    }
+    if (m === 'DELETE') {
+      const key = decodeURIComponent(cleanPath.replace('/api/categories/', ''));
+      await db.categories.delete(key);
+      scheduleCloudSync();
+      return { ok: true };
+    }
+    return await db.categories.toArray();
+  }
+
+  // 10. Customers + Khata Ledger + Payment + FIFO Aging
+  if (cleanPath === '/api/customers' || cleanPath.startsWith('/api/customers/')) {
+    if (cleanPath.endsWith('/pay') && m === 'POST') {
+      const id = cleanPath.replace('/api/customers/', '').replace('/pay', '');
+      const cust = await db.customers.get(id);
+      if (!cust) {
+        const err = new Error('Customer not found');
+        err.status = 404;
+        throw err;
+      }
+      const amt = Math.max(0, Number(body?.amount) || 0);
+      const nextBal = Math.max(0, (Number(cust.balance ?? cust.current_balance ?? 0)) - amt);
+      await db.customers.update(id, { balance: nextBal, current_balance: nextBal });
+      await db.customer_ledger.put({
+        id: `cl_${Date.now()}`,
+        customer_id: id,
+        date: todayKey(),
+        ref: body?.ref || `PAY-${Date.now().toString().slice(-4)}`,
+        description: body?.note || 'Khata Cash Recovery',
+        debit: 0,
+        credit: amt,
+        note: body?.note || '',
+        created_at: new Date().toISOString(),
+      });
+      scheduleCloudSync();
+      return { ok: true, balance: nextBal };
+    }
+
+    if (cleanPath.startsWith('/api/customers/') && m === 'GET') {
+      const id = cleanPath.replace('/api/customers/', '');
+      const cust = await db.customers.get(id);
+      const ledger = await db.customer_ledger.where('customer_id').equals(id).toArray();
+      const aging = computeCustomerAging(ledger, cust?.balance ?? 0);
+      return { customer: cust, ledger, aging };
+    }
+
+    if (cleanPath === '/api/customers' && m === 'GET') {
+      const [custs, allLedger] = await Promise.all([
+        db.customers.toArray(),
+        db.customer_ledger.toArray(),
+      ]);
+      const byCust = new Map();
+      for (const l of allLedger) {
+        if (!byCust.has(l.customer_id)) byCust.set(l.customer_id, []);
+        byCust.get(l.customer_id).push(l);
+      }
+      return custs.map((c) => ({
+        ...c,
+        aging: computeCustomerAging(byCust.get(c.id) || [], c.balance ?? c.current_balance ?? 0),
+      }));
+    }
+
+    if (m === 'POST') {
       const newCust = {
+        balance: 0,
+        current_balance: 0,
+        credit_limit: 0,
+        loyalty_points: 0,
+        price_tier: 'retail',
         ...body,
-        id: body.id || `cust_${Date.now()}`,
+        id: body?.id || `cust_${Date.now()}`,
       };
       await db.customers.put(newCust);
+      scheduleCloudSync();
       return newCust;
+    }
+
+    if (m === 'PUT') {
+      const id = cleanPath.replace('/api/customers/', '');
+      await db.customers.update(id, body || {});
+      scheduleCloudSync();
+      return await db.customers.get(id);
+    }
+
+    if (m === 'DELETE') {
+      const id = cleanPath.replace('/api/customers/', '');
+      await db.customers.delete(id);
+      scheduleCloudSync();
+      return { ok: true };
     }
   }
 
-  // Suppliers API
+  // 11. Suppliers + Payables + Payment
   if (cleanPath === '/api/suppliers' || cleanPath.startsWith('/api/suppliers/')) {
-    if (method === 'GET') return SAMPLE_SUPPLIERS;
-    if (method === 'POST') return { ...body, id: `sup_${Date.now()}` };
-    return { ok: true };
+    if (cleanPath.endsWith('/pay') && m === 'POST') {
+      const id = cleanPath.replace('/api/suppliers/', '').replace('/pay', '');
+      const sup = await db.suppliers.get(id);
+      if (!sup) {
+        const err = new Error('Supplier not found');
+        err.status = 404;
+        throw err;
+      }
+      const amt = Math.max(0, Number(body?.amount) || 0);
+      const nextBal = Math.max(0, Number(sup.balance ?? sup.payable ?? 0) - amt);
+      await db.suppliers.update(id, { balance: nextBal, payable: nextBal });
+      await db.supplier_payments.put({
+        id: `sp_${Date.now()}`,
+        supplier_id: id,
+        amount: amt,
+        payment_mode: body?.payment_mode || 'cash',
+        note: body?.note || '',
+        created_at: new Date().toISOString(),
+      });
+      scheduleCloudSync();
+      return { ok: true, balance: nextBal };
+    }
+
+    if (cleanPath.startsWith('/api/suppliers/') && m === 'GET') {
+      const id = cleanPath.replace('/api/suppliers/', '');
+      const supplier = await db.suppliers.get(id);
+      const purchases = (await db.purchase_orders.toArray()).filter((po) => po.supplier_id === id);
+      const payments = (await db.supplier_payments.toArray())
+        .filter((p) => p.supplier_id === id)
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      const rates = [];
+      for (const po of purchases) {
+        for (const it of po.items || []) {
+          rates.push({
+            product_id: it.product_id,
+            product_name: it.product_name || it.name,
+            rate: Number(it.rate || 0),
+            date: po.created_at,
+          });
+        }
+      }
+      return { supplier, purchases, payments, rates };
+    }
+
+    if (cleanPath === '/api/suppliers' && m === 'GET') {
+      return await db.suppliers.toArray();
+    }
+    if (m === 'POST') {
+      const bal = Number(body?.opening_balance ?? body?.balance ?? 0) || 0;
+      const sup = {
+        ...body,
+        id: body?.id || `sup_${Date.now()}`,
+        balance: bal,
+        payable: bal,
+        created_at: new Date().toISOString(),
+      };
+      await db.suppliers.put(sup);
+      scheduleCloudSync();
+      return sup;
+    }
+    if (m === 'PUT') {
+      const id = cleanPath.replace('/api/suppliers/', '');
+      await db.suppliers.update(id, body || {});
+      scheduleCloudSync();
+      return await db.suppliers.get(id);
+    }
+    if (m === 'DELETE') {
+      const id = cleanPath.replace('/api/suppliers/', '');
+      await db.suppliers.delete(id);
+      scheduleCloudSync();
+      return { ok: true };
+    }
   }
 
-  // Expenses API
+  // 12. Purchase Orders & GRN Receiving (increments stock & supplier payable!)
+  if (cleanPath === '/api/purchase-orders' || cleanPath.startsWith('/api/purchase-orders/')) {
+    if (cleanPath.endsWith('/receive') && m === 'POST') {
+      const id = cleanPath.replace('/api/purchase-orders/', '').replace('/receive', '');
+      const po = await db.purchase_orders.get(id);
+      if (!po) return { ok: false };
+      const recvItems = body?.items || [];
+      let totalRecvValue = 0;
+
+      const updatedItems = (po.items || []).map((it) => {
+        const match = recvItems.find((r) => String(r.product_id) === String(it.product_id));
+        if (!match) return it;
+        const addQty = Math.max(0, Number(match.qty) || 0);
+        totalRecvValue += addQty * Number(it.rate || 0);
+        return {
+          ...it,
+          received_qty: Number(it.received_qty || 0) + addQty,
+          batch_no: match.batch_no || it.batch_no || '',
+          expiry_date: match.expiry_date || it.expiry_date || '',
+        };
+      });
+
+      for (const r of recvItems) {
+        const addQty = Math.max(0, Number(r.qty) || 0);
+        if (!addQty || !r.product_id) continue;
+        const prod = await db.products.get(r.product_id);
+        if (prod) {
+          const mult = Math.max(1, Number(r.unit_multiplier) || 1);
+          const unitsToAdd = addQty * mult;
+          const ws = { wh_shop: Number(prod.stock_qty || 0), wh_godown: 0, wh_van: 0, ...(prod.warehouse_stocks || {}) };
+          ws.wh_godown = Number(ws.wh_godown || 0) + unitsToAdd;
+          const patch = {
+            stock_qty: Number(prod.stock_qty || 0) + unitsToAdd,
+            warehouse_stocks: ws,
+          };
+          if (r.batch_no) patch.batch_no = r.batch_no;
+          if (r.expiry_date) patch.expiry_date = r.expiry_date;
+          await db.products.update(prod.id, patch);
+        }
+      }
+
+      const allReceived = updatedItems.every((it) => Number(it.received_qty || 0) >= Number(it.qty || 0));
+      const newStatus = allReceived ? 'received' : 'partial';
+      await db.purchase_orders.update(id, { items: updatedItems, status: newStatus });
+
+      if (po.supplier_id && totalRecvValue > 0) {
+        const sup = await db.suppliers.get(po.supplier_id);
+        if (sup) {
+          const nextBal = Number(sup.balance ?? sup.payable ?? 0) + totalRecvValue;
+          await db.suppliers.update(sup.id, { balance: nextBal, payable: nextBal, last_purchase_at: new Date().toISOString() });
+        }
+      }
+      scheduleCloudSync();
+      return await db.purchase_orders.get(id);
+    }
+
+    if (cleanPath.startsWith('/api/purchase-orders/') && m === 'GET') {
+      const id = cleanPath.replace('/api/purchase-orders/', '');
+      return await db.purchase_orders.get(id);
+    }
+    if (cleanPath.startsWith('/api/purchase-orders/') && m === 'PUT') {
+      const id = cleanPath.replace('/api/purchase-orders/', '');
+      await db.purchase_orders.update(id, body || {});
+      scheduleCloudSync();
+      return await db.purchase_orders.get(id);
+    }
+    if (cleanPath === '/api/purchase-orders' && m === 'POST') {
+      const sup = body?.supplier_id ? await db.suppliers.get(body.supplier_id) : null;
+      const items = await Promise.all(
+        (body?.items || []).map(async (it) => {
+          const prod = await db.products.get(it.product_id);
+          return {
+            product_id: it.product_id,
+            product_name: prod?.name || it.name || 'Item',
+            qty: Number(it.qty) || 0,
+            ordered_qty: Number(it.qty) || 0,
+            received_qty: 0,
+            rate: Number(it.rate) || 0,
+          };
+        })
+      );
+      const total = items.reduce((s, x) => s + x.qty * x.rate, 0);
+      const po = {
+        id: `po_${Date.now()}`,
+        po_no: `PO-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(Math.floor(Math.random() * 900 + 100))}`,
+        supplier_id: body?.supplier_id,
+        supplier_name: sup?.name || 'Supplier',
+        expected_date: body?.expected_date || todayKey(),
+        status: body?.status || 'draft',
+        items,
+        subtotal: total,
+        total,
+        created_at: new Date().toISOString(),
+      };
+      await db.purchase_orders.put(po);
+      scheduleCloudSync();
+      return po;
+    }
+    const list = await db.purchase_orders.toArray();
+    return list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+
+  // 13. Expenses
   if (cleanPath === '/api/expenses' || cleanPath.startsWith('/api/expenses/')) {
-    if (method === 'GET') return { data: SAMPLE_EXPENSES, total: SAMPLE_EXPENSES.length };
-    if (method === 'POST') return { ...body, id: `exp_${Date.now()}` };
-    return { ok: true };
+    if (m === 'POST') {
+      const exp = {
+        id: `exp_${Date.now()}`,
+        title: body?.note || body?.title || body?.category || 'Expense',
+        category: body?.category || 'Other',
+        amount: Number(body?.amount) || 0,
+        payment_mode: body?.payment_mode || 'cash',
+        paid_to: body?.paid_to || '',
+        note: body?.note || '',
+        date: body?.date || todayKey(),
+        created_at: new Date().toISOString(),
+      };
+      await db.expenses.put(exp);
+      scheduleCloudSync();
+      return exp;
+    }
+    if (m === 'DELETE') {
+      const id = cleanPath.replace('/api/expenses/', '');
+      await db.expenses.delete(id);
+      scheduleCloudSync();
+      return { ok: true };
+    }
+    const dateFilter = params.get('date');
+    const fromFilter = params.get('from');
+    const toFilter = params.get('to');
+    let list = await db.expenses.toArray();
+    if (dateFilter) {
+      list = list.filter((e) => (e.date || String(e.created_at || '').slice(0, 10)) === dateFilter);
+    } else if (fromFilter || toFilter) {
+      list = list.filter((e) => {
+        const d = e.date || String(e.created_at || '').slice(0, 10);
+        if (fromFilter && d < fromFilter) return false;
+        if (toFilter && d > toFilter) return false;
+        return true;
+      });
+    }
+    list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return { data: list, rows: list, total: list.length };
   }
 
-  // Distribution & Field Order Booker APIs
-  if (cleanPath === '/api/distribution/bookers') {
-    return SAMPLE_BOOKERS;
+  // 14. Day Close / Z-Report
+  if (cleanPath === '/api/day-close') {
+    const date = params.get('date') || todayKey();
+    if (m === 'GET') {
+      const existing = await db.day_closes.get(date);
+      if (!existing) {
+        const err = new Error('Not closed');
+        err.status = 404;
+        throw err;
+      }
+      return existing;
+    }
+    if (m === 'POST') {
+      const existing = await db.day_closes.get(date);
+      if (existing) {
+        const err = new Error('Day already closed');
+        err.status = 400;
+        throw err;
+      }
+      const sales = (await db.sales_cache.toArray()).filter(
+        (s) => !s.voided && String(s.created_at || '').slice(0, 10) === date
+      );
+      const exps = (await db.expenses.toArray()).filter(
+        (e) => (e.date || String(e.created_at || '').slice(0, 10)) === date
+      );
+      const totalSales = sales.reduce((sum, s) => sum + Number(s.total || 0), 0);
+      const cashSales = sales
+        .filter((s) => ['cash', 'split'].includes(String(s.payment_method || 'cash').toLowerCase()))
+        .reduce((sum, s) => sum + Number(s.paid_amount ?? s.total ?? 0), 0);
+      const expTotal = exps.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+      const expected = cashSales - expTotal;
+      const counted = Number(body?.counted_cash) || 0;
+      const zrep = {
+        date,
+        total_sales: totalSales,
+        cash_sales: cashSales,
+        expenses_total: expTotal,
+        expected_cash: expected,
+        counted_cash: counted,
+        difference: counted - expected,
+        orders_count: sales.length,
+        closed_at: new Date().toISOString(),
+      };
+      await db.day_closes.put(zrep);
+      scheduleCloudSync();
+      return zrep;
+    }
   }
-  if (cleanPath === '/api/distribution/routes') {
-    return SAMPLE_ROUTES;
+
+  // 15. Reports Engine (100% Real Computed From Sales, Products & Expenses)
+  if (cleanPath.startsWith('/api/reports/')) {
+    const from = params.get('from') || '2000-01-01';
+    const to = params.get('to') || '2099-12-31';
+    const [allSales, allProducts, allExpenses] = await Promise.all([
+      db.sales_cache.toArray(),
+      db.products.toArray(),
+      db.expenses.toArray(),
+    ]);
+    const validSales = allSales.filter((s) => {
+      if (s.voided) return false;
+      const d = String(s.created_at || '').slice(0, 10);
+      return d >= from && d <= to;
+    });
+
+    if (cleanPath === '/api/reports/daily') {
+      const byDay = new Map();
+      for (const s of validSales) {
+        const d = String(s.created_at || '').slice(0, 10);
+        const cur = byDay.get(d) || { date: d, revenue: 0, cash_sales: 0, orders: 0 };
+        const tot = Number(s.total || 0);
+        cur.revenue += tot;
+        if (String(s.payment_method || 'cash').toLowerCase() === 'cash') {
+          cur.cash_sales += Number(s.paid_amount ?? tot);
+        }
+        cur.orders += 1;
+        byDay.set(d, cur);
+      }
+      return Array.from(byDay.values()).sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    if (cleanPath === '/api/reports/product-wise') {
+      const byProd = new Map();
+      for (const s of validSales) {
+        for (const it of s.items || []) {
+          const name = it.product_name || it.name || 'Item';
+          const cur = byProd.get(name) || { product: name, qty: 0, revenue: 0 };
+          cur.qty += Number(it.qty || 0);
+          cur.revenue += Number(it.total ?? it.amount ?? (Number(it.qty || 0) * Number(it.rate || 0)));
+          byProd.set(name, cur);
+        }
+      }
+      return Array.from(byProd.values()).sort((a, b) => b.revenue - a.revenue);
+    }
+
+    if (cleanPath === '/api/reports/cashier-wise') {
+      const byCashier = new Map();
+      for (const s of validSales) {
+        const name = s.cashier || s.cashier_name || 'Admin';
+        const cur = byCashier.get(name) || { cashier: name, orders: 0, sales: 0 };
+        cur.orders += 1;
+        cur.sales += Number(s.total || 0);
+        byCashier.set(name, cur);
+      }
+      return Array.from(byCashier.values()).sort((a, b) => b.sales - a.sales);
+    }
+
+    if (cleanPath === '/api/reports/profit') {
+      const prodMap = new Map(allProducts.map((p) => [p.id, p]));
+      let revenue = 0;
+      let cogs = 0;
+      for (const s of validSales) {
+        revenue += Number(s.total || 0);
+        for (const it of s.items || []) {
+          const p = prodMap.get(it.product_id);
+          const cost = Number(p?.purchase_rate || 0);
+          cogs += cost * Number(it.qty || 0);
+        }
+      }
+      const exps = allExpenses.filter((e) => {
+        const d = e.date || String(e.created_at || '').slice(0, 10);
+        return d >= from && d <= to;
+      });
+      const expenses = exps.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+      return { revenue, cogs, expenses, net_profit: revenue - cogs - expenses };
+    }
+
+    if (cleanPath === '/api/reports/tax') {
+      const byDay = new Map();
+      for (const s of validSales) {
+        const d = String(s.created_at || '').slice(0, 10);
+        const cur = byDay.get(d) || { date: d, tax: 0 };
+        cur.tax += Number(s.tax || 0);
+        byDay.set(d, cur);
+      }
+      return Array.from(byDay.values()).sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    if (cleanPath === '/api/reports/stock') {
+      return allProducts.map((p) => ({
+        product: p.name,
+        stock_qty: Number(p.stock_qty || 0),
+        min_stock: Number(p.min_stock || 0),
+      }));
+    }
+
+    if (cleanPath === '/api/reports/expiry') {
+      const days = Number(params.get('days') || 30);
+      const cutoff = Date.now() + days * 86400000;
+      return allProducts
+        .filter((p) => p.expiry_date && new Date(p.expiry_date.length === 7 ? `${p.expiry_date}-28` : p.expiry_date).getTime() <= cutoff)
+        .map((p) => ({
+          product: p.name,
+          expiry_date: p.expiry_date,
+          stock_qty: Number(p.stock_qty || 0),
+        }));
+    }
+  }
+
+  // 16. Dashboard Stats (Real Calculations + Dead Stock + Khata Receivables)
+  if (cleanPath === '/api/dashboard/stats') {
+    const [sales, products, customers, suppliers] = await Promise.all([
+      db.sales_cache.toArray(),
+      db.products.toArray(),
+      db.customers.toArray(),
+      db.suppliers.toArray(),
+    ]);
+    const validSales = sales.filter((s) => !s.voided);
+    const today = todayKey();
+    const todayRows = validSales.filter((s) => String(s.created_at || '').slice(0, 10) === today);
+
+    const todaySales = todayRows.reduce((sum, s) => sum + Number(s.net_total ?? s.total ?? 0), 0);
+    const allSalesTotal = validSales.reduce((sum, s) => sum + Number(s.net_total ?? s.total ?? 0), 0);
+    const transCount = todayRows.length;
+
+    let cashTotal = 0;
+    let cardTotal = 0;
+    let khataTotal = 0;
+    const activeSales = todayRows.length ? todayRows : validSales;
+    for (const s of activeSales) {
+      const pm = String(s.payment_method || 'cash').toLowerCase();
+      const amt = Number(s.total || 0);
+      if (pm === 'khata' || Number(s.due_amount || 0) > 0) khataTotal += Number(s.due_amount || amt);
+      if (pm === 'card' || pm === 'bank') cardTotal += Number(s.paid_amount ?? amt);
+      else cashTotal += Number(s.paid_amount ?? (pm === 'khata' ? 0 : amt));
+    }
+    const splitSum = cashTotal + cardTotal + khataTotal || 1;
+
+    // 7-day trend from real sales
+    const trend = [];
+    for (let i = 6; i >= 0; i--) {
+      const dt = new Date(Date.now() - i * 86400000);
+      const dk = dt.toISOString().slice(0, 10);
+      const label = dt.toLocaleDateString('en-US', { weekday: 'short' });
+      const daySales = validSales.filter((s) => String(s.created_at || '').slice(0, 10) === dk);
+      trend.push({
+        date: label,
+        total: daySales.reduce((sum, s) => sum + Number(s.total || 0), 0),
+        count: daySales.length,
+      });
+    }
+
+    // Top selling products from sales history
+    const prodAgg = new Map();
+    for (const s of validSales) {
+      for (const it of s.items || []) {
+        const key = it.name || it.product_name || 'Item';
+        const cur = prodAgg.get(key) || { name: key, qty: 0, revenue: 0 };
+        cur.qty += Number(it.qty || 0);
+        cur.revenue += Number(it.amount ?? it.total ?? (Number(it.qty || 0) * Number(it.rate || 0)));
+        prodAgg.set(key, cur);
+      }
+    }
+    const topProducts = Array.from(prodAgg.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
+
+    // Dead stock = positive stock products never sold in any sale
+    const soldIds = new Set();
+    for (const s of validSales) {
+      for (const it of s.items || []) if (it.product_id) soldIds.add(it.product_id);
+    }
+    const deadStockCount = products.filter((p) => Number(p.stock_qty || 0) > 0 && !soldIds.has(p.id)).length;
+    const totalReceivable = customers.reduce((s, c) => s + Number(c.balance || 0), 0);
+    const totalPayable = suppliers.reduce((s, p) => s + Number(p.balance ?? p.payable ?? 0), 0);
+
+    return {
+      todaySales,
+      allSalesTotal,
+      transactions: transCount,
+      avgBill: transCount ? Math.round(todaySales / transCount) : 0,
+      cashInHand: cashTotal,
+      bankTotal: cardTotal,
+      totalReceivable,
+      totalPayable,
+      deadStockCount,
+      lowStockCount: products.filter((p) => Number(p.stock_qty) <= Number(p.min_stock || 0)).length,
+      trend,
+      paymentSplit: [
+        { name: 'Cash', value: Math.round((cashTotal / splitSum) * 100) },
+        { name: 'Card / Bank', value: Math.round((cardTotal / splitSum) * 100) },
+        { name: 'Khata / Credit', value: Math.round((khataTotal / splitSum) * 100) },
+      ],
+      topProducts,
+    };
+  }
+
+  // 17. Chakki Stats & Operations
+  if (cleanPath === '/api/chakki/stats') {
+    const [products, runs] = await Promise.all([db.products.toArray(), db.chakki_runs.toArray()]);
+    const wheat = products.find((p) => p.sku === 'CHK-001');
+    const bags20 = products.find((p) => p.sku === 'CHK-002')?.stock_qty || 0;
+    const bags10 = products.find((p) => p.sku === 'CHK-003')?.stock_qty || 0;
+    const todayPeesai = runs.filter((r) => r.type === 'peesai' && String(r.created_at || '').slice(0, 10) === todayKey());
+    return {
+      raw_wheat_kg: Number(wheat?.stock_qty || 0) * 50,
+      loose_flour_kg: 920 + runs.filter((r) => r.type === 'milling').reduce((s, r) => s + Number(r.flour_kg || 0), 0),
+      total_bags: Number(bags20) + Number(bags10),
+      chokar_kg: 460 + runs.filter((r) => r.type === 'milling').reduce((s, r) => s + Number(r.chokar_kg || 0), 0),
+      today_peesai: {
+        income: todayPeesai.reduce((s, r) => s + Number(r.charges || 0), 0),
+        count: todayPeesai.length,
+        wheat_kg: todayPeesai.reduce((s, r) => s + Number(r.wheat_kg || 0), 0),
+      },
+    };
+  }
+  if (cleanPath.startsWith('/api/chakki/') && m === 'POST') {
+    const opType = cleanPath.replace('/api/chakki/', '');
+    const entry = { id: `chk_${Date.now()}`, type: opType, ...(body || {}), created_at: new Date().toISOString() };
+    await db.chakki_runs.put(entry);
+    scheduleCloudSync();
+    return { ok: true, entry };
+  }
+
+  // 18. Uniform / Garment Matrix
+  if (cleanPath.startsWith('/api/school/matrix')) {
+    if (m === 'POST' && body?.product_id) {
+      const p = await db.products.get(body.product_id);
+      if (p) {
+        const variants = (body.rows || body.variants || []).map((r, i) => ({
+          id: r.id || `var_${Date.now()}_${i}`,
+          variant_name: r.size ? `${r.size}${r.color ? ` (${r.color})` : ''}` : (r.variant_name || 'Variant'),
+          price: Number(r.price ?? p.sale_rate) || 0,
+          stock_qty: Number(r.stock_qty) || 0,
+        }));
+        await db.products.update(p.id, { variants, stock_qty: variants.reduce((s, v) => s + v.stock_qty, 0) });
+        scheduleCloudSync();
+      }
+      return { ok: true };
+    }
+    const pid = cleanPath.replace('/api/school/matrix/', '');
+    const prod = await db.products.get(pid);
+    return { product: prod, rows: prod?.variants || [] };
+  }
+
+  // 19. Distribution & Order Booker & Van Trips
+  if (cleanPath === '/api/distribution/bookers') return await db.distribution_bookers.toArray();
+  if (cleanPath === '/api/distribution/routes') return await db.distribution_routes.toArray();
+  if (cleanPath === '/api/distribution/distributors') {
+    return [
+      { id: 'dst_1', name: 'Tariq Mehmood (Van #1)', phone: '0301-9988112', vehicle_no: 'LHR-4510' },
+      { id: 'dst_2', name: 'Salman Khan (Van #2)', phone: '0302-4455991', vehicle_no: 'LHR-8821' },
+    ];
+  }
+  if (cleanPath === '/api/distribution/shops' && m === 'POST') {
+    const newCust = {
+      id: `cust_${Date.now()}`,
+      name: body?.shop_name || body?.name || 'New Shop',
+      shop_name: body?.shop_name || body?.name,
+      shopkeeper_name: body?.shopkeeper_name || body?.name,
+      phone: body?.phone || '',
+      address: body?.address || '',
+      route_area: body?.route_area || 'Main City Route',
+      balance: 0,
+      price_tier: 'wholesale',
+    };
+    await db.customers.put(newCust);
+    scheduleCloudSync();
+    return newCust;
+  }
+  if (cleanPath === '/api/distribution/stats') {
+    const [orders, trips] = await Promise.all([db.distribution_orders.toArray(), db.distribution_trips.toArray()]);
+    const today = todayKey();
+    const sumAmt = (arr) => arr.reduce((s, o) => s + Number(o.total || 0), 0);
+    const todayOrders = orders.filter((o) => String(o.created_at || '').slice(0, 10) === today);
+    const pending = orders.filter((o) => ['booked', 'packed'].includes(o.status));
+    const dispatched = orders.filter((o) => o.status === 'dispatched');
+    const delivered = orders.filter((o) => o.status === 'delivered');
+    const todayTrips = trips.filter((t) => String(t.started_at || t.trip_date || '').slice(0, 10) === today);
+    return {
+      today_orders_count: todayOrders.length,
+      today_orders_amount: sumAmt(todayOrders),
+      pending_packing_count: pending.length,
+      pending_packing_amount: sumAmt(pending),
+      dispatched_count: dispatched.length,
+      dispatched_amount: sumAmt(dispatched),
+      delivered_count: delivered.length,
+      delivered_amount: sumAmt(delivered),
+      today_trips_count: todayTrips.length,
+      today_km_travelled: todayTrips.reduce((s, t) => s + Number(t.total_km || 0), 0),
+      today_closed_shops_visited: 0,
+      today_photo_verified_visits: orders.filter((o) => Boolean(o.visit_photo)).length,
+    };
+  }
+  if (cleanPath === '/api/distribution/trips' || cleanPath.startsWith('/api/distribution/trips/')) {
+    if (cleanPath === '/api/distribution/trips/start' && m === 'POST') {
+      const trip = {
+        id: `trp_${Date.now()}`,
+        trip_no: `TRP-${Date.now().toString().slice(-5)}`,
+        trip_date: todayKey(),
+        status: 'in_progress',
+        started_at: new Date().toISOString(),
+        start_time: new Date().toISOString(),
+        total_orders: 0,
+        delivered_orders: 0,
+        total_cash_collected: 0,
+        ...(body || {}),
+      };
+      await db.distribution_trips.put(trip);
+      scheduleCloudSync();
+      return trip;
+    }
+    if (cleanPath.endsWith('/end') && m === 'POST') {
+      const id = cleanPath.replace('/api/distribution/trips/', '').replace('/end', '');
+      const cur = await db.distribution_trips.get(id);
+      const totalKm = Math.max(0, Number(body?.end_km || 0) - Number(cur?.start_km || 0));
+      await db.distribution_trips.update(id, { ...(body || {}), status: 'ended', end_time: new Date().toISOString(), total_km: totalKm });
+      scheduleCloudSync();
+      return await db.distribution_trips.get(id);
+    }
+    if (cleanPath.endsWith('/reconcile') && m === 'POST') {
+      const id = cleanPath.replace('/api/distribution/trips/', '').replace('/reconcile', '');
+      await db.distribution_trips.update(id, { status: 'reconciled', reconciled_at: new Date().toISOString() });
+      scheduleCloudSync();
+      return await db.distribution_trips.get(id);
+    }
+    return await db.distribution_trips.toArray();
   }
   if (cleanPath === '/api/distribution/orders' || cleanPath.startsWith('/api/distribution/orders/')) {
-    return { data: [], total: 0 };
+    if (cleanPath === '/api/distribution/orders' && m === 'POST') {
+      const cust = body?.customer_id ? await db.customers.get(body.customer_id) : null;
+      const ord = {
+        id: `ord_${Date.now()}`,
+        order_no: `ORD-${Date.now().toString().slice(-4)}`,
+        status: 'booked',
+        customer_name: cust?.name || body?.customer_name || 'Shop',
+        shop_name: cust?.shop_name || cust?.name || body?.shop_name || 'Shop',
+        route_area: body?.route_area || cust?.route_area || 'Main City Route',
+        created_at: new Date().toISOString(),
+        ...(body || {}),
+      };
+      await db.distribution_orders.put(ord);
+      scheduleCloudSync();
+      return ord;
+    }
+    if (cleanPath.endsWith('/status') && m === 'PUT') {
+      const id = cleanPath.replace('/api/distribution/orders/', '').replace('/status', '');
+      await db.distribution_orders.update(id, { status: body?.status || 'packed' });
+      scheduleCloudSync();
+      return await db.distribution_orders.get(id);
+    }
+    if (cleanPath.endsWith('/dispatch') && m === 'POST') {
+      const id = cleanPath.replace('/api/distribution/orders/', '').replace('/dispatch', '');
+      await db.distribution_orders.update(id, { status: 'dispatched', dispatch_info: body || {}, dispatched_at: new Date().toISOString() });
+      scheduleCloudSync();
+      return await db.distribution_orders.get(id);
+    }
+    if (cleanPath.endsWith('/deliver') && m === 'POST') {
+      const id = cleanPath.replace('/api/distribution/orders/', '').replace('/deliver', '');
+      const ord = await db.distribution_orders.get(id);
+      await db.distribution_orders.update(id, { status: 'delivered', delivered_at: new Date().toISOString(), ...(body || {}) });
+      if (ord?.customer_id) {
+        const due = Math.max(0, Number(ord.total || 0) - Number(body?.cash_collected || 0));
+        if (due > 0) {
+          const cust = await db.customers.get(ord.customer_id);
+          if (cust) {
+            const nextBal = Number(cust.balance || 0) + due;
+            await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal });
+            await db.customer_ledger.put({
+              id: `cl_${Date.now()}`,
+              customer_id: cust.id,
+              date: todayKey(),
+              ref: ord.order_no,
+              description: `Van Delivery (${ord.order_no})`,
+              debit: due,
+              credit: 0,
+              created_at: new Date().toISOString(),
+            });
+          }
+        }
+      }
+      scheduleCloudSync();
+      return await db.distribution_orders.get(id);
+    }
+    if (cleanPath.startsWith('/api/distribution/orders/') && m === 'GET') {
+      const id = cleanPath.replace('/api/distribution/orders/', '');
+      return await db.distribution_orders.get(id);
+    }
+    const list = await db.distribution_orders.toArray();
+    list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return { data: list, total: list.length };
   }
 
-  // 9. Sales API
+  // 20. Sales API (Checkout + Khata Update + Multi-Unit + IMEI Serial + Void Fix)
   if (cleanPath === '/api/sales' || cleanPath.startsWith('/api/sales/')) {
-    if (method === 'POST') {
+    if (cleanPath.endsWith('/void') && m === 'POST') {
+      const id = cleanPath.replace('/api/sales/', '').replace('/void', '');
+      const sale = await db.sales_cache.get(id);
+      if (!sale) {
+        const err = new Error('Sale not found');
+        err.status = 404;
+        throw err;
+      }
+      if (sale.voided) {
+        const err = new Error('Sale already voided');
+        err.status = 400;
+        throw err;
+      }
+      await db.sales_cache.update(id, { voided: true, void_reason: body?.reason || '' });
+      for (const it of sale.items || []) {
+        const prod = it.product_id ? await db.products.get(it.product_id) : null;
+        if (prod) {
+          const units = Number(it.base_qty ?? (Number(it.qty || 0) * Number(it.unit_multiplier || 1)));
+          const wh = sale.warehouse_id || 'wh_shop';
+          const ws = { wh_shop: Number(prod.stock_qty || 0), wh_godown: 0, wh_van: 0, ...(prod.warehouse_stocks || {}) };
+          ws[wh] = Number(ws[wh] || 0) + units;
+          await db.products.update(prod.id, { stock_qty: Number(prod.stock_qty || 0) + units, warehouse_stocks: ws });
+        }
+        if (it.serial_no) {
+          const sr = await db.imei_serials.where('serial_no').equals(it.serial_no).first();
+          if (sr) await db.imei_serials.update(sr.id, { status: 'in_stock', invoice_no: null, customer_name: null });
+        }
+      }
+      // Reverse ONLY the unpaid Khata portion (due_amount)
+      const creditToReverse = Math.max(0, Number(sale.due_amount ?? 0) || 0);
+      if (sale.customer_id && creditToReverse > 0) {
+        const cust = await db.customers.get(sale.customer_id);
+        if (cust) {
+          const nextBal = Math.max(0, Number(cust.balance || 0) - creditToReverse);
+          await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal });
+          await db.customer_ledger.put({
+            id: `cl_${Date.now()}`,
+            customer_id: cust.id,
+            date: todayKey(),
+            ref: `VOID-${sale.invoice_no}`,
+            description: 'Sale voided',
+            debit: 0,
+            credit: creditToReverse,
+            created_at: new Date().toISOString(),
+          });
+        }
+      }
+      scheduleCloudSync();
+      return { ok: true, id };
+    }
+
+    if (m === 'POST') {
+      const settings = await getSettingsMap();
+      const invNo = body?.invoice_no || `INV-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(Math.floor(Math.random() * 9000 + 1000))}`;
+      const subtotal = Number(body?.subtotal ?? (body?.items || []).reduce((s, x) => s + Number(x.qty || 0) * Number(x.rate || 0), 0)) || 0;
+      const total = Number(body?.total ?? Math.max(0, subtotal - Number(body?.discount || 0) - Number(body?.promo_discount || 0) + Number(body?.tax || 0))) || 0;
+      const paidAmt = Number(body?.paid_amount ?? (body?.payment_method === 'khata' ? 0 : total)) || 0;
+      const dueAmt = Math.max(0, Number(body?.due_amount ?? (total - paidAmt)) || 0);
+      const warehouseId = body?.warehouse_id || 'wh_shop';
+      const fbrEnabled = settings.fbr_enabled === '1' || settings.fbr_enabled === 'true' || Boolean(settings.fbr_pos_id);
+
       const sale = {
         ...body,
-        id: body.id || `sl_${Date.now()}`,
+        id: body?.id || `sl_${Date.now()}`,
+        invoice_no: invNo,
+        subtotal,
+        total,
+        paid_amount: paidAmt,
+        due_amount: dueAmt,
+        warehouse_id: warehouseId,
+        fbr_pos_id: fbrEnabled ? (settings.fbr_pos_id || '') : undefined,
+        fbr_invoice_no: fbrEnabled && settings.fbr_pos_id ? `${settings.fbr_pos_id}-${Date.now().toString().slice(-6)}` : undefined,
         created_at: new Date().toISOString(),
       };
       await db.sales_cache.put(sale);
 
-      // Decrement product stock locally
-      if (Array.isArray(body.items)) {
+      if (Array.isArray(body?.items)) {
         for (const item of body.items) {
           const pid = item.product_id || item.id;
+          const mult = Math.max(1, Number(item.unit_multiplier) || 1);
+          const deductUnits = Number(item.qty || 1) * mult;
           if (pid) {
             const p = await db.products.get(pid);
             if (p) {
-              const newQty = Math.max(0, Number(p.stock_qty || 0) - Number(item.qty || 1));
-              await db.products.update(pid, { stock_qty: newQty });
+              const ws = { wh_shop: Number(p.stock_qty || 0), wh_godown: 0, wh_van: 0, ...(p.warehouse_stocks || {}) };
+              ws[warehouseId] = Math.max(0, Number(ws[warehouseId] ?? p.stock_qty ?? 0) - deductUnits);
+              const newQty = Math.max(0, Number(p.stock_qty || 0) - deductUnits);
+              await db.products.update(pid, { stock_qty: newQty, warehouse_stocks: ws });
+            }
+          }
+          if (item.serial_no) {
+            const sr = await db.imei_serials.where('serial_no').equals(item.serial_no).first();
+            if (sr) {
+              await db.imei_serials.update(sr.id, {
+                status: 'sold',
+                invoice_no: invNo,
+                customer_name: body?.customer_name || 'Walk-in',
+                sold_at: sale.created_at,
+              });
+            } else if (pid) {
+              const prod = await db.products.get(pid);
+              await db.imei_serials.put({
+                id: `ser_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                product_id: pid,
+                product_name: prod?.name || item.name || 'Item',
+                serial_no: item.serial_no,
+                warehouse_id: warehouseId,
+                warranty_months: Number(prod?.warranty_months || 12),
+                status: 'sold',
+                invoice_no: invNo,
+                customer_name: body?.customer_name || 'Walk-in',
+                sold_at: sale.created_at,
+                created_at: sale.created_at,
+              });
             }
           }
         }
       }
+
+      if (body?.customer_id) {
+        const cust = await db.customers.get(body.customer_id);
+        if (cust) {
+          const loyaltyRate = Number(settings.loyalty_rate || 100) || 100;
+          const earnedPts = Math.floor(total / loyaltyRate);
+          const redeemedPts = Number(body?.loyalty_points_redeemed || 0);
+          const nextPts = Math.max(0, Number(cust.loyalty_points || 0) - redeemedPts + earnedPts);
+          const nextBal = Number(cust.balance || 0) + dueAmt;
+          await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal, loyalty_points: nextPts });
+
+          if (dueAmt > 0) {
+            await db.customer_ledger.put({
+              id: `cl_${Date.now()}`,
+              customer_id: cust.id,
+              date: todayKey(),
+              ref: invNo,
+              description: `POS Sale (${body.payment_method || 'khata'})`,
+              debit: dueAmt,
+              credit: 0,
+              created_at: sale.created_at,
+            });
+          }
+        }
+      }
+      scheduleCloudSync();
       return sale;
     }
-    const list = await db.sales_cache.toArray();
-    return { data: list, sales: list, total: list.length, page: 1, limit: 15 };
+
+    if (cleanPath.startsWith('/api/sales/') && m === 'GET') {
+      const id = cleanPath.replace('/api/sales/', '');
+      return await db.sales_cache.get(id);
+    }
+
+    const list = (await db.sales_cache.toArray()).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const page = Math.max(1, Number(params.get('page') || 1));
+    const limit = Math.max(1, Number(params.get('limit') || 15));
+    const start = (page - 1) * limit;
+    return { data: list.slice(start, start + limit), sales: list.slice(start, start + limit), total: list.length, page, limit };
   }
 
-  // 10. Sync pull / push
+  // 21. Promo Codes Validate
+  if (cleanPath === '/api/promo-codes/validate' && m === 'POST') {
+    const code = String(body?.code || '').trim().toUpperCase();
+    if (code === 'SAVE10' || code === 'WELCOME10') {
+      return { id: 'prm_10', code, discount_type: 'percent', discount_value: 10, max_discount: 5000 };
+    }
+    const err = new Error('Promo code not found');
+    err.status = 404;
+    throw err;
+  }
+
+  // 22. Alerts / WhatsApp Helpers
+  if (cleanPath === '/api/alerts/udhar-reminder' && m === 'POST') {
+    const ids = body?.customer_ids || [];
+    return { ok: true, queued: ids.length, skipped: [] };
+  }
+  if (cleanPath === '/api/alerts/receipt-share' && m === 'POST') {
+    return { ok: true };
+  }
+
+  // 23. Sync pull / push (Dexie + Remote Multi-Tenant Cloud Store)
   if (cleanPath === '/api/sync/pull') {
-    const prods = await db.products.toArray();
-    const cats = await db.categories.toArray();
-    const custs = await db.customers.toArray();
+    await pullRemoteShopigoSnapshot();
+    const [prods, cats, custs, sales] = await Promise.all([
+      db.products.toArray(),
+      db.categories.toArray(),
+      db.customers.toArray(),
+      db.sales_cache.toArray(),
+    ]);
     return {
       products: prods.length ? prods : SAMPLE_PRODUCTS,
       categories: cats.length ? cats : SAMPLE_CATEGORIES,
       customers: custs.length ? custs : SAMPLE_CUSTOMERS,
-      settings: {
-        store_name: localStorage.getItem('shopigo_store_name') || 'Shopigo Enterprise POS',
-        business_pack: localStorage.getItem('shopigo_active_pack') || 'grocery',
-        currency: 'PKR',
-      },
-      sales: await db.sales_cache.toArray(),
+      settings: await getSettingsMap(),
+      sales,
       server_time: new Date().toISOString(),
     };
   }
 
   if (cleanPath === '/api/sync/push') {
     const pushedSales = body?.sales || [];
+    for (const s of pushedSales) {
+      await db.sales_cache.put({ ...s, id: s.id || s.client_uuid || `sl_${Date.now()}` });
+    }
+    await pushSnapshotToCloud();
     return {
       results: pushedSales.map((s) => ({
         client_uuid: s.client_uuid,
@@ -362,6 +1531,5 @@ export async function handleCloudFallback(path, method, body) {
     };
   }
 
-  // 11. Billing / Owner / Generic Fallback
   return { ok: true };
 }

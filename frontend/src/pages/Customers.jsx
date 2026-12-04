@@ -389,6 +389,33 @@ export default function Customers() {
         </div>
       </div>
 
+      {/* Khata & Aging Summary Strip */}
+      {!loading && customers.length > 0 && (() => {
+        const totalRec = customers.reduce((s, c) => s + Number(c.balance ?? 0), 0);
+        const over30 = customers.reduce((s, c) => s + Number(c.aging?.bucket_31_60 || 0) + Number(c.aging?.bucket_60_plus || 0), 0);
+        const overLimCount = customers.filter((c) => Number(c.credit_limit || 0) > 0 && Number(c.balance || 0) > Number(c.credit_limit || 0)).length;
+        return (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="card p-3.5">
+              <div className="text-[11px] font-bold text-muted uppercase">{lang === 'ur' ? 'کل کھاتہ گاہک' : 'Active Accounts'}</div>
+              <div className="text-xl font-extrabold font-mono mt-1">{customers.length}</div>
+            </div>
+            <div className="card p-3.5 border-amber-500/30 bg-amber-500/5">
+              <div className="text-[11px] font-bold text-amber-700 dark:text-amber-400 uppercase">{lang === 'ur' ? 'کل قابلِ وصول ادھار' : 'Total Receivable'}</div>
+              <div className="text-xl font-extrabold font-mono text-amber-700 dark:text-amber-300 mt-1">{fmtRs(totalRec)}</div>
+            </div>
+            <div className="card p-3.5 border-rose-500/30 bg-rose-500/5">
+              <div className="text-[11px] font-bold text-rose-700 dark:text-rose-400 uppercase">{lang === 'ur' ? '30+ دن پرانا ادھار' : 'Overdue (30+ Days)'}</div>
+              <div className="text-xl font-extrabold font-mono text-rose-600 dark:text-rose-400 mt-1">{fmtRs(over30)}</div>
+            </div>
+            <div className="card p-3.5">
+              <div className="text-[11px] font-bold text-muted uppercase">{lang === 'ur' ? 'حد سے تجاوز' : 'Over Credit Limit'}</div>
+              <div className="text-xl font-extrabold font-mono text-danger mt-1">{overLimCount}</div>
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="card p-3">
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative w-full sm:max-w-md flex-1 min-w-0">
@@ -459,7 +486,19 @@ export default function Customers() {
                       </td>
                       <td className="td">
                         <div className="font-bold text-[#111418] dark:text-gray-100">{c.name}</div>
-                        {over && <Badge tone="red" className="mt-1">{t('cust.overLimit')}</Badge>}
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          {over && <Badge tone="red">{t('cust.overLimit')}</Badge>}
+                          {bal > 0 && Number(c.aging?.oldest_days || 0) > 0 && (
+                            <span className={cx(
+                              'text-[10px] font-mono font-bold px-1.5 py-0.5 rounded',
+                              c.aging.bucket_60_plus > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' :
+                              c.aging.bucket_31_60 > 0 ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' :
+                              'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            )}>
+                              {c.aging.oldest_days}d aging
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="td font-mono text-sm">{c.phone || '—'}</td>
                       <td className={cx('td text-end font-mono font-bold', over && 'text-danger')}>
@@ -467,6 +506,19 @@ export default function Customers() {
                       </td>
                       <td className="td text-end font-mono">{fmtNum(c.loyalty_points ?? c.points ?? 0)}</td>
                       <td className="td text-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {bal > 0 && toWaNumber(c.phone) && (
+                          <button
+                            onClick={() => {
+                              const msg = lang === 'ur'
+                                ? `السلام علیکم ${c.name}، آپ کے کھاتے میں ${fmtRs(bal)} واجب الادا ہیں۔ برائے مہربانی ادائیگی جلد کر دیں۔ شکریہ!`
+                                : `Assalam-o-Alaikum ${c.name}, a friendly reminder that your Khata receivable balance is ${fmtRs(bal)}. Thank you!`;
+                              window.open(`https://wa.me/${toWaNumber(c.phone)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+                            }}
+                            className="min-h-[40px] px-2.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400 hover:underline"
+                          >
+                            💬 WA
+                          </button>
+                        )}
                         <button onClick={() => openEdit(c)} className="min-h-[40px] px-3 text-sm font-bold text-accent hover:underline">
                           {t('common.edit')}
                         </button>
@@ -558,6 +610,22 @@ export default function Customers() {
                 )}
               </div>
             </div>
+
+            {detail?.aging && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-gray-50 dark:bg-white/5 border border-line dark:border-white/10">
+                {[
+                  ['0–15 Days', detail.aging.current_0_15, 'text-emerald-600 dark:text-emerald-400'],
+                  ['16–30 Days', detail.aging.bucket_16_30, 'text-sky-600 dark:text-sky-400'],
+                  ['31–60 Days', detail.aging.bucket_31_60, 'text-amber-600 dark:text-amber-400'],
+                  ['60+ Overdue', detail.aging.bucket_60_plus, 'text-rose-600 dark:text-rose-400'],
+                ].map(([lbl, val, cls]) => (
+                  <div key={lbl} className="text-center">
+                    <div className="text-[10px] font-bold text-muted uppercase">{lbl}</div>
+                    <div className={cx('font-mono font-extrabold text-sm mt-0.5', cls)}>{fmtRs(val || 0)}</div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2 justify-end print:hidden">
               <Button variant="secondary" onClick={() => setPayOpen(true)}>

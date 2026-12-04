@@ -446,9 +446,25 @@ export default function DayClose() {
                   )}
                 </div>
               </div>
-              <div className="flex gap-3 mt-4 print:hidden">
+              <div className="flex flex-wrap gap-3 mt-4 print:hidden">
                 <Button variant="secondary" onClick={() => window.print()}>
                   <IconPrint className="w-5 h-5" /> {t('dc.print')}
+                </Button>
+                <Button
+                  onClick={() => {
+                    const msg = [
+                      `📊 *Shopigo EOD Z-Report (${zreport.date || today})*`,
+                      `💰 Cash Sales: ${fmtRs(zreport.cash_sales ?? cashSales)}`,
+                      `📦 Total Sales: ${fmtRs(zreport.total_sales ?? cashSales)}`,
+                      `💸 Expenses: ${fmtRs(zreport.expenses_total ?? expenseTotal)}`,
+                      `🏦 Expected Drawer: ${fmtRs(zreport.expected_cash ?? expected)}`,
+                      `💵 Counted Cash: ${fmtRs(zreport.counted_cash ?? countedNum)}`,
+                      `⚖️ Difference: ${fmtRs(zreport.difference ?? diff)}`,
+                    ].join('\n');
+                    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+                  }}
+                >
+                  💬 {lang === 'ur' ? 'مالک کو واٹس ایپ رپورٹ بھیجیں' : 'WhatsApp Owner EOD Summary'}
                 </Button>
               </div>
             </div>

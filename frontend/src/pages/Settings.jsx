@@ -97,6 +97,12 @@
     "cfg.pack.chakkiD": "Wheat procurement, grinding (peesai/katai), milling runs & 5-50kg bagging",
     "cfg.pack.garments": "Garments & Cloth POS",
     "cfg.pack.garmentsD": "Candela-style size/color matrix, barcode stickers & cloth cutting",
+    "cfg.pack.distribution": "FMCG Distribution & Wholesale",
+    "cfg.pack.distributionD": "Order Booker DSR, route vans, delivery challans & market khata",
+    "cfg.pack.hardware": "Hardware & Sanitary Store",
+    "cfg.pack.hardwareD": "Multi-unit sales, contractor credit khata & quotations",
+    "cfg.pack.cosmetics": "Cosmetics & Beauty Store",
+    "cfg.pack.cosmeticsD": "Makeup shades, skincare, perfumes & expiry tracking",
     "cfg.pack.hotelD": "Adds rooms & folio billing",
     "cfg.pack.servicesD": "Adds appointments & commission"
   },
@@ -193,6 +199,14 @@
     "cfg.pack.chakkiD": "گندم اسٹاک، پسائی کٹوتی/نقد کاؤنٹر، ملنگ رن کھات نقصان و تھیلا پیکنگ",
     "cfg.pack.garments": "کپڑے و جوتے (کینڈیلا میٹرکس)",
     "cfg.pack.garmentsD": "سائز و کلر میٹرکس، تھرمل بارکوڈ اسٹیکرز اور میٹر/گز کٹنگ بلنگ",
+    "cfg.pack.distribution": "ایف ایم سی جی ڈسٹری بیوشن و ہول سیل",
+    "cfg.pack.distributionD": "فیلڈ آرڈر بوکر، روٹ وین ڈلیوری چالان اور دکاندار کھاتہ",
+    "cfg.pack.hardware": "ہارڈویئر و سینیٹری اسٹور",
+    "cfg.pack.hardwareD": "ملٹی یونٹ پیمائش، ٹھیکیدار ادھار کھاتہ اور کوٹیشن",
+    "cfg.pack.cosmetics": "کاسمیٹکس و بیوٹی اسٹور",
+    "cfg.pack.cosmeticsD": "میک اپ شیڈز، سکن کیئر، پرفیومز اور ایکسپائری ٹریکنگ",
+    "cfg.pack.all": "مکمل جنرل ریٹیل و سپر اسٹور",
+    "cfg.pack.allD": "گروسری، گارمنٹس، ہارڈویئر، چکی اور کاسمیٹکس سب شامل",
     "cfg.pack.hotelD": "کمرے اور فولیو بلنگ شامل",
     "cfg.pack.servicesD": "اپائنٹمنٹس اور کمیشن شامل"
   }
@@ -227,17 +241,13 @@ const TABS = [
 ];
 
 const PACKS = [
-  { id: 'all', titleKey: 'cfg.pack.all', descKey: 'cfg.pack.allD' },
-  { id: 'campus', titleKey: 'cfg.pack.campus', descKey: 'cfg.pack.campusD' },
-  { id: 'school', titleKey: 'cfg.pack.school', descKey: 'cfg.pack.schoolD' },
-  { id: 'madrasa', titleKey: 'cfg.pack.madrasa', descKey: 'cfg.pack.madrasaD' },
-  { id: 'pharmacy', titleKey: 'cfg.pack.pharmacy', descKey: 'cfg.pack.pharmacyD' },
-  { id: 'retail', titleKey: 'cfg.pack.retail', descKey: 'cfg.pack.retailD' },
   { id: 'grocery', titleKey: 'cfg.pack.grocery', descKey: 'cfg.pack.groceryD' },
-  { id: 'chakki', titleKey: 'cfg.pack.chakki', descKey: 'cfg.pack.chakkiD' },
+  { id: 'distribution', titleKey: 'cfg.pack.distribution', descKey: 'cfg.pack.distributionD' },
   { id: 'garments', titleKey: 'cfg.pack.garments', descKey: 'cfg.pack.garmentsD' },
+  { id: 'hardware', titleKey: 'cfg.pack.hardware', descKey: 'cfg.pack.hardwareD' },
+  { id: 'chakki', titleKey: 'cfg.pack.chakki', descKey: 'cfg.pack.chakkiD' },
   { id: 'cosmetics', titleKey: 'cfg.pack.cosmetics', descKey: 'cfg.pack.cosmeticsD' },
-  { id: 'services', titleKey: 'cfg.pack.services', descKey: 'cfg.pack.servicesD' },
+  { id: 'all', titleKey: 'cfg.pack.all', descKey: 'cfg.pack.allD' },
 ];
 
 export const BUSINESS_MODELS = [
@@ -249,6 +259,15 @@ export const BUSINESS_MODELS = [
     descEn: 'Fast barcode scanning, digital weighing scale, pack/bulk pricing, expiry dates & batch tracking.',
     descUr: 'تیز رفتار بارکوڈ، الیکٹرانک وزنی کانٹا، بلک و پرچون ریٹ، اور ایکسپائری و بیچ ٹریکنگ۔',
     pack: 'grocery',
+  },
+  {
+    id: 'distribution',
+    icon: '🚚',
+    titleEn: 'FMCG Distribution & Wholesale Agency',
+    titleUr: 'ایف ایم سی جی ڈسٹری بیوشن و ہول سیل ایجنسی',
+    descEn: 'Field Order Booker DSR, Route Van Dispatch, Market Khata Ledgers & Delivery Challans.',
+    descUr: 'فیلڈ آرڈر بوکر ایپ، روٹ وین ڈلیوری چالان، کمپنی برانڈز اور دکاندار کھاتہ۔',
+    pack: 'distribution',
   },
   {
     id: 'garments',
@@ -266,7 +285,7 @@ export const BUSINESS_MODELS = [
     titleUr: 'ہارڈویئر، سینیٹری و جنرل اسٹور',
     descEn: 'Multi-unit inventory (Piece, Feet, Bundle, Meter), contractor credit ledger, quotation builder.',
     descUr: 'ملٹی یونٹ پیمائش (عدد، فٹ، گز، بنڈل)، ٹھیکیدار ادھار کھاتہ، اور سیلز کوٹیشن۔',
-    pack: 'retail',
+    pack: 'hardware',
   },
   {
     id: 'chakki',
@@ -1204,8 +1223,12 @@ export default function Settings() {
   const confirmPackChange = async () => {
     setPackBusy(true);
     try {
-      await settingsApi.update({ business_pack: packPick });
+      await settingsApi.update({ business_pack: packPick, business_model: packPick });
+      localStorage.setItem('shopigo_active_pack', packPick);
+      localStorage.setItem('shopigo_business_model', packPick);
       setPack(packPick);
+      setBusinessModel(packPick);
+      window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: packPick, suiteId: packPick } }));
       toast.success(t('cfg.packChanged'));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
@@ -2801,7 +2824,7 @@ export default function Settings() {
             <div className="flex items-center justify-between px-4 py-3">
               <span className={cx('text-sm text-muted', fontCls)}>{t('cfg.plan')}</span>
               <span className={cx('font-bold text-[#111418] dark:text-gray-100', fontCls)}>
-                {subInfo.plan || '—'}
+                {subInfo.plan || '1-Month Free Trial / Cloud SaaS'}
               </span>
             </div>
             <div className="flex items-center justify-between px-4 py-3">
@@ -2815,6 +2838,23 @@ export default function Settings() {
               <span className={cx('font-bold text-[#111418] dark:text-gray-100', fontCls)}>
                 {subInfo.expiry ? fmtDate(subInfo.expiry) : '—'}
               </span>
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10">
+              <div className="text-[11px] font-black uppercase text-emerald-600 dark:text-emerald-400">Free Web Trial</div>
+              <div className="text-lg font-black text-gray-900 dark:text-white mt-0.5">30 Days Free</div>
+              <div className="text-xs text-muted">1-Month Web Trial · 1 per IP</div>
+            </div>
+            <div className="p-3.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10">
+              <div className="text-[11px] font-black uppercase text-cyan-600 dark:text-cyan-400">Monthly SaaS</div>
+              <div className="text-lg font-black text-gray-900 dark:text-white mt-0.5">$5 / month</div>
+              <div className="text-xs text-muted">Full Cloud Portal + Updates</div>
+            </div>
+            <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10">
+              <div className="text-[11px] font-black uppercase text-amber-600 dark:text-amber-400">One-Time Lifetime</div>
+              <div className="text-lg font-black text-gray-900 dark:text-white mt-0.5">$120 Lifetime</div>
+              <div className="text-xs text-muted">One-Time Payment · Zero Monthly Fee</div>
             </div>
           </div>
           <Button onClick={renewSub} disabled={subBusy}>

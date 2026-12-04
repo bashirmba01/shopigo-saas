@@ -1,4 +1,4 @@
-import { Component, useEffect, useState } from 'react';
+import { Component, Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth';
 import { ToastProvider, useToast } from './toast';
@@ -27,37 +27,39 @@ import Staff from './pages/Staff';
 import Reports from './pages/Reports';
 import DayClose from './pages/DayClose';
 import Expenses from './pages/Expenses';
-import Tables from './pages/Tables';
-import KDS from './pages/KDS';
 import Expiry from './pages/Expiry';
-import Rooms from './pages/Rooms';
-import Appointments from './pages/Appointments';
-import IdCards from './pages/IdCards';
 import Alerts from './pages/Alerts';
 import InvoicePrint from './pages/print/InvoicePrint';
 import VoucherPrint from './pages/print/VoucherPrint';
-import IdCardsPrint from './pages/print/IdCardsPrint';
-import Classrooms from './pages/Classrooms';
-import Timetable from './pages/Timetable';
-import Students from './pages/Students';
-import Attendance from './pages/Attendance';
-import Exams from './pages/Exams';
-import Fees from './pages/Fees';
-import HifzDiary from './pages/HifzDiary';
 import UniformMatrix from './pages/UniformMatrix';
 import Chakki from './pages/Chakki';
 import Editions from './pages/Editions';
-import TeacherPortal from './pages/TeacherPortal';
-import ParentPortal from './pages/ParentPortal';
 import FieldOrderBooker from './pages/FieldOrderBooker';
 import DistributionManager from './pages/DistributionManager';
 import DeliveryChallanPrint from './pages/print/DeliveryChallanPrint';
-import PublicFoodMenu from './pages/PublicFoodMenu';
-import LiveOrderTracker from './pages/LiveOrderTracker';
-import RiderConsole from './pages/RiderConsole';
 import { autoBackupService } from './services/autoBackupService';
 import SaasLockModal from './components/SaasLockModal';
 import { isShopigoCloudSaasMode, shopigoSaasService } from './services/saasSubscriptionService';
+
+// Lazy-load secondary/legacy routes to keep Shopigo Commercial bundle lightweight & fast
+const Tables = lazy(() => import('./pages/Tables'));
+const KDS = lazy(() => import('./pages/KDS'));
+const Rooms = lazy(() => import('./pages/Rooms'));
+const Appointments = lazy(() => import('./pages/Appointments'));
+const IdCards = lazy(() => import('./pages/IdCards'));
+const IdCardsPrint = lazy(() => import('./pages/print/IdCardsPrint'));
+const Classrooms = lazy(() => import('./pages/Classrooms'));
+const Timetable = lazy(() => import('./pages/Timetable'));
+const Students = lazy(() => import('./pages/Students'));
+const Attendance = lazy(() => import('./pages/Attendance'));
+const Exams = lazy(() => import('./pages/Exams'));
+const Fees = lazy(() => import('./pages/Fees'));
+const HifzDiary = lazy(() => import('./pages/HifzDiary'));
+const TeacherPortal = lazy(() => import('./pages/TeacherPortal'));
+const ParentPortal = lazy(() => import('./pages/ParentPortal'));
+const PublicFoodMenu = lazy(() => import('./pages/PublicFoodMenu'));
+const LiveOrderTracker = lazy(() => import('./pages/LiveOrderTracker'));
+const RiderConsole = lazy(() => import('./pages/RiderConsole'));
 
 class AppErrorBoundary extends Component {
   constructor(props) {
@@ -272,6 +274,7 @@ export default function App() {
           <LangProvider>
             <ThemeProvider>
               <BrowserRouter>
+                <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm text-muted">Loading...</div>}>
                 <Routes>
                   <Route path="/login" element={<Login />} />
                   <Route path="/editions" element={<Editions />} />
@@ -333,6 +336,7 @@ export default function App() {
                   </Route>
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
+                </Suspense>
               </BrowserRouter>
             </ThemeProvider>
           </LangProvider>

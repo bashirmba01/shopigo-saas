@@ -195,7 +195,7 @@ class ShopigoSaasService {
         return { success: false, message: data.message || 'Trial cannot be started.' };
       }
       await this.syncSaasDomainStatus();
-      return { success: true, message: data.message || '7-Day Free Trial activated!' };
+      return { success: true, message: data.message || '1-Month (30-Day) Free Trial activated!' };
     } catch {
       return { success: false, message: 'Server unreachable. Please try again.' };
     }
