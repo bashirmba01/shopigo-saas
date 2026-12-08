@@ -34,16 +34,14 @@ export function LangProvider({ children }) {
     try {
       const saved = localStorage.getItem('shopigo_display_mode');
       if (saved) return saved;
-      // Smart detection: if currency is not PKR, default to international
-      const curr = localStorage.getItem('shopigo_currency') || 'PKR';
-      return (curr === 'PKR' || curr === 'Rs' || curr === 'Rs.') ? 'bilingual' : 'international';
+      return 'international';
     } catch {
       return 'international';
     }
   });
 
   const currency = typeof window !== 'undefined' ? (localStorage.getItem('shopigo_currency') || 'PKR') : 'PKR';
-  const isPureEnglish = lang === 'en' && (displayMode === 'international' || (!['PKR', 'Rs', 'Rs.'].includes(currency) && displayMode !== 'bilingual'));
+  const isPureEnglish = lang === 'en' && displayMode !== 'bilingual';
 
   useEffect(() => {
     const root = document.documentElement;
@@ -71,8 +69,7 @@ export function LangProvider({ children }) {
     if (target === 'ur') {
       setDisplayModeState('urdu');
     } else if (displayMode === 'urdu') {
-      const curr = localStorage.getItem('shopigo_currency') || 'PKR';
-      setDisplayModeState((curr === 'PKR' || curr === 'Rs' || curr === 'Rs.') ? 'bilingual' : 'international');
+      setDisplayModeState('international');
     }
   }, [displayMode]);
 

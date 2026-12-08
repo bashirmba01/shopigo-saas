@@ -8,7 +8,7 @@ import {
 } from '../components/ui';
 import { ImportModal } from '../components/ImportModal';
 import { IconPlus, IconSearch, IconBox, IconTrash, IconImage } from '../components/icons';
-import { getProductPack } from './POS';
+import { getProductPack, getCategoryPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 
 const EMPTY_FORM = {
   name: '', name_ur: '', sku: '', barcode: '', category: '',
@@ -137,7 +137,7 @@ export default function Products() {
   const [debounced, setDebounced] = useState('');
   const [category, setCategory] = useState('');
   const [stockFilter, setStockFilter] = useState('all');
-  const [pack, setPack] = useState(() => localStorage.getItem('shopigo_active_pack') || 'retail');
+  const [pack, setPack] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
   const [storeScope, setStoreScope] = useState('current');
 
   // Category Manager State
@@ -204,7 +204,7 @@ export default function Products() {
       .then((s) => {
         if (alive && s?.business_pack) {
           const stored = localStorage.getItem('shopigo_active_pack');
-          if (!stored) setPack(s.business_pack);
+          if (!stored) setPack(normalizeShopigoPack(s.business_pack));
         }
       })
       .catch(() => {});
@@ -214,7 +214,10 @@ export default function Products() {
       const np = typeof e?.detail === 'string'
         ? e.detail
         : (e?.detail?.pack || localStorage.getItem('shopigo_active_pack'));
-      if (np) setPack(np);
+      if (np) {
+        setPack(normalizeShopigoPack(np));
+        setCategory('');
+      }
     };
     window.addEventListener('shopigo_pack_changed', handlePackChange);
     return () => {
@@ -244,24 +247,39 @@ export default function Products() {
   useEffect(() => {
     const handleProductsUpdated = () => {
       load();
+      loadCategories();
     };
     window.addEventListener('shopigo_products_updated', handleProductsUpdated);
     return () => window.removeEventListener('shopigo_products_updated', handleProductsUpdated);
   }, [debounced, category]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const suiteCategories = useMemo(() => {
+    const out = [];
+    const seen = new Set();
+    catList.forEach((c) => {
+      if (!c?.name) return;
+      const cp = getCategoryPack(c);
+      if (storeScope === 'current' && !packMatches(cp, pack)) return;
+      const key = String(c.name).trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(c);
+      }
+    });
+    return out.sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0));
+  }, [catList, storeScope, pack]);
+
   const categories = useMemo(() => {
     const set = new Set();
-    catList.forEach((c) => c.name && set.add(c.name));
-    products.forEach((p) => p.category && set.add(p.category));
+    suiteCategories.forEach((c) => c.name && set.add(c.name));
+    products.forEach((p) => {
+      if (!p?.category || p.is_active === false) return;
+      const rp = getProductPack(p);
+      if (storeScope === 'current' && !packMatches(rp, pack)) return;
+      set.add(p.category);
+    });
     return [...set].sort();
-  }, [catList, products]);
-
-  const packMatches = (rp, targetPack) => {
-    if (!targetPack || targetPack === 'all') return true;
-    if (targetPack === 'hardware' || targetPack === 'retail') return rp === 'hardware' || rp === 'retail' || rp === 'all';
-    if (targetPack === 'distribution') return ['distribution', 'grocery', 'cosmetics', 'retail', 'all'].includes(rp);
-    return rp === targetPack || rp === 'all';
-  };
+  }, [suiteCategories, products, storeScope, pack]);
 
   const visible = useMemo(() => {
     return products.filter((p) => {
@@ -274,6 +292,15 @@ export default function Products() {
       return true;
     });
   }, [products, storeScope, pack, stockFilter]);
+
+  const scopeProducts = useMemo(() => {
+    return products.filter((p) => {
+      if (p.is_active === false) return false;
+      const rp = getProductPack(p);
+      if (['hotel', 'pharmacy', 'campus', 'restaurant'].includes(rp)) return false;
+      return storeScope === 'all' || packMatches(rp, pack);
+    });
+  }, [products, storeScope, pack]);
 
   const openAdd = () => {
     setEditing(null);
@@ -349,7 +376,8 @@ export default function Products() {
     setCatSaving(true);
     try {
       if (catEditing) {
-        await api(`/api/categories/${catEditing.id}`, {
+        const key = encodeURIComponent(catEditing.id || catEditing.name);
+        await api(`/api/categories/${key}`, {
           method: 'PUT',
           body: {
             name: catName.trim(),
@@ -386,7 +414,8 @@ export default function Products() {
   const deleteCategory = async () => {
     if (!catToDelete) return;
     try {
-      await api(`/api/categories/${catToDelete.id}`, { method: 'DELETE' });
+      const key = encodeURIComponent(catToDelete.id || catToDelete.name);
+      await api(`/api/categories/${key}`, { method: 'DELETE' });
       toast.success(lang === 'ur' ? 'زمرہ حذف کر دیا گیا' : 'Category deleted');
       setCatToDelete(null);
       await loadCategories();
@@ -498,7 +527,7 @@ export default function Products() {
       <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20">
         <div className="flex items-center gap-3">
           <span className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xl shadow-sm">
-            {pack === 'chakki' ? '🌾' : pack === 'cosmetics' ? '💄' : pack === 'grocery' ? '🛒' : pack === 'garments' ? '👗' : pack === 'hardware' ? '🔧' : '🏬'}
+            {pack === 'chakki' ? '🌾' : pack === 'cosmetics' ? '💄' : pack === 'grocery' ? '🛒' : pack === 'distribution' ? '🚚' : pack === 'garments' ? '👗' : pack === 'hardware' ? '🔧' : '⚡'}
           </span>
           <div>
             <div className="flex items-center gap-2">
@@ -509,11 +538,13 @@ export default function Products() {
                   ? (lang === 'ur' ? 'کاسمیٹکس و بیوٹی اسٹور انوینٹری' : 'Cosmetics & Beauty Store Inventory')
                   : pack === 'grocery'
                   ? (lang === 'ur' ? 'سپر کریانہ و گروسری انوینٹری' : 'Grocery & Mart Inventory')
+                  : pack === 'distribution'
+                  ? (lang === 'ur' ? 'ایف ایم سی جی ڈسٹری بیوشن و ہول سیل انوینٹری' : 'FMCG Distribution & Wholesale Inventory')
                   : pack === 'garments'
                   ? (lang === 'ur' ? 'گارمنٹس و کلوتھنگ انوینٹری' : 'Garments & Apparel Inventory')
                   : pack === 'hardware'
                   ? (lang === 'ur' ? 'ہارڈویئر و سینیٹری انوینٹری' : 'Hardware & Sanitary Inventory')
-                  : (lang === 'ur' ? 'ریٹیل اسٹور انوینٹری' : 'Retail Store Inventory')}
+                  : (lang === 'ur' ? 'جنرل ریٹیل و سپر اسٹور انوینٹری' : 'General Retail & Superstore Inventory')}
               </span>
               <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
                 {visible.length} {lang === 'ur' ? 'آئٹمز' : 'items'}
@@ -568,10 +599,10 @@ export default function Products() {
             type="button"
             onClick={() => setProdTab(id)}
             className={cx(
-              'px-4 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer',
+              'px-4 py-2 rounded-2xl text-xs border transition cursor-pointer',
               prodTab === id
-                ? 'bg-emerald-600 text-white border-emerald-500 shadow-md'
-                : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 hover:border-emerald-500'
+                ? 'bg-gradient-to-r from-lime-400 to-emerald-400 text-slate-950 border-transparent font-black shadow-md shadow-emerald-500/20'
+                : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 font-bold hover:border-emerald-500'
             )}
           >
             {label}
@@ -583,7 +614,7 @@ export default function Products() {
         <div className="space-y-4">
           <div className="grid sm:grid-cols-3 gap-3">
             {warehouses.map((w) => {
-              const totalQty = products.reduce((s, p) => s + Number(p.warehouse_stocks?.[w.id] ?? (w.id === 'wh_shop' ? p.stock_qty : 0)), 0);
+              const totalQty = scopeProducts.reduce((s, p) => s + Number(p.warehouse_stocks?.[w.id] ?? (w.id === 'wh_shop' ? p.stock_qty : 0)), 0);
               return (
                 <div key={w.id} className="card p-4">
                   <div className="text-xs font-bold text-muted uppercase">{w.type}</div>
@@ -615,7 +646,7 @@ export default function Products() {
             <Field label={lang === 'ur' ? 'پروڈکٹ' : 'Product'} className="sm:col-span-2">
               <Select value={trfForm.product_id} onChange={(e) => setTrfForm((f) => ({ ...f, product_id: e.target.value }))} required>
                 <option value="">{lang === 'ur' ? 'پروڈکٹ منتخب کریں' : 'Select Product...'}</option>
-                {products.map((p) => (
+                {scopeProducts.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} (Shop:{p.warehouse_stocks?.wh_shop ?? p.stock_qty ?? 0} | Godown:{p.warehouse_stocks?.wh_godown ?? 0})
                   </option>
@@ -689,7 +720,7 @@ export default function Products() {
             <Field label={lang === 'ur' ? 'پروڈکٹ' : 'Serial/Warranty Product'}>
               <Select value={serialForm.product_id} onChange={(e) => setSerialForm((f) => ({ ...f, product_id: e.target.value }))} required>
                 <option value="">Select Product...</option>
-                {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {scopeProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </Select>
             </Field>
             <Field label="IMEI / Serial No.">
@@ -833,6 +864,11 @@ export default function Products() {
                                   📱 IMEI/Serial
                                 </span>
                               )}
+                              {p.attributes?.brand && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-pink-500/10 text-pink-700 dark:text-pink-300 font-bold">
+                                  💄 {p.attributes.brand}{p.attributes.shade ? ` · ${p.attributes.shade}` : ''}
+                                </span>
+                              )}
                               {storeScope === 'all' && (
                                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 uppercase tracking-wider">
                                   {getProductPack(p)}
@@ -907,11 +943,13 @@ export default function Products() {
               onChange={set('pack')}
               className="text-xs font-bold px-3 py-1.5 rounded-lg border border-line dark:border-white/10 bg-white dark:bg-card text-foreground"
             >
-              <option value="chakki">🌾 آٹا چکی و فلور ملز (Atta Chakki)</option>
-              <option value="cosmetics">💄 کاسمیٹکس و بیوٹی (Cosmetics)</option>
               <option value="grocery">🛒 گروسری و کریانہ (Grocery)</option>
+              <option value="distribution">🚚 ڈسٹری بیوشن و ہول سیل (Distribution)</option>
               <option value="garments">👗 گارمنٹس و کپڑے (Garments)</option>
               <option value="hardware">🔧 ہارڈویئر و سینیٹری (Hardware)</option>
+              <option value="chakki">🌾 آٹا چکی و فلور ملز (Atta Chakki)</option>
+              <option value="cosmetics">💄 کاسمیٹکس و بیوٹی (Cosmetics)</option>
+              <option value="electronics">📱 الیکٹرانکس و سولر (Electronics)</option>
               <option value="all">🌐 تمام شعبہ جات (All Suites)</option>
             </select>
           </div>
@@ -931,7 +969,7 @@ export default function Products() {
           <Field label={t('prod.category')}>
             <Input value={form.category} onChange={set('category')} list="cat-list" placeholder="Select or type category" />
             <datalist id="cat-list">
-              {catList.map((c) => (
+              {suiteCategories.map((c) => (
                 <option key={c.id || c.name} value={c.name}>
                   {c.icon} {c.name} {c.name_ur ? `(${c.name_ur})` : ''}
                 </option>
@@ -951,8 +989,17 @@ export default function Products() {
               {activeFormPack === 'garments' && ['pcs', 'suit', 'meter', 'pair'].map((u) => (
                 <button key={u} type="button" onClick={() => setForm((f) => ({ ...f, unit: u }))} className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold hover:bg-blue-100">{u}</button>
               ))}
-              {activeFormPack === 'grocery' && ['pcs', 'kg', 'pack', 'bottle', 'box', 'gram'].map((u) => (
+              {activeFormPack === 'grocery' && ['pcs', 'kg', 'ltr', 'pack', 'bottle', 'box', 'gram'].map((u) => (
                 <button key={u} type="button" onClick={() => setForm((f) => ({ ...f, unit: u }))} className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold hover:bg-emerald-100">{u}</button>
+              ))}
+              {activeFormPack === 'distribution' && ['carton', 'bale', 'box', 'pcs', 'dozen', 'pack'].map((u) => (
+                <button key={u} type="button" onClick={() => setForm((f) => ({ ...f, unit: u }))} className="text-[10px] px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-bold hover:bg-sky-100">{u}</button>
+              ))}
+              {(activeFormPack === 'hardware' || activeFormPack === 'retail' || activeFormPack === 'electronics') && ['pcs', 'length', 'bucket', 'meter', 'feet', 'unit', 'box'].map((u) => (
+                <button key={u} type="button" onClick={() => setForm((f) => ({ ...f, unit: u }))} className="text-[10px] px-1.5 py-0.5 rounded bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 font-bold hover:bg-orange-100">{u}</button>
+              ))}
+              {activeFormPack === 'all' && ['pcs', 'kg', 'carton', 'suit', 'pack', 'box'].map((u) => (
+                <button key={u} type="button" onClick={() => setForm((f) => ({ ...f, unit: u }))} className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold hover:bg-slate-200">{u}</button>
               ))}
             </div>
           </Field>
@@ -1022,15 +1069,23 @@ export default function Products() {
             </div>
           </div>
 
-          {/* Grocery & Pharmacy: Batch & Expiry */}
-          {['grocery', 'pharmacy', 'campus', 'all'].includes(activeFormPack) && (
+          {/* Grocery, Cosmetics & Distribution: Batch & Expiry */}
+          {['grocery', 'cosmetics', 'distribution', 'pharmacy', 'all'].includes(activeFormPack) && (
             <div className="sm:col-span-2 border-t border-line dark:border-white/10 pt-3">
               <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wide mb-2 flex items-center justify-between">
-                <span>{activeFormPack === 'pharmacy' ? (lang === 'ur' ? 'فارمیسی و بیچ معلومات' : 'Pharmacy & Batch Expiry') : (lang === 'ur' ? 'گروسری بیچ و ایکسپائری معلومات' : 'Grocery Batch & Expiry Tracking')}</span>
+                <span>
+                  {activeFormPack === 'pharmacy'
+                    ? (lang === 'ur' ? 'فارمیسی و بیچ معلومات' : 'Pharmacy & Batch Expiry')
+                    : activeFormPack === 'cosmetics'
+                    ? (lang === 'ur' ? 'کاسمیٹکس بیچ و ایکسپائری ٹریکنگ' : 'Cosmetics Batch & Expiry Tracking')
+                    : activeFormPack === 'distribution'
+                    ? (lang === 'ur' ? 'ڈسٹری بیوشن بیچ و ایکسپائری ٹریکنگ' : 'Distribution Lot & Expiry Tracking')
+                    : (lang === 'ur' ? 'گروسری بیچ و ایکسپائری معلومات' : 'Grocery Batch & Expiry Tracking')}
+                </span>
                 <span className="text-[10px] font-normal text-muted">{lang === 'ur' ? 'ایکسپائری الرٹس کے لیے' : 'For expiry alerts'}</span>
               </div>
               <div className="grid sm:grid-cols-2 gap-3">
-                {['pharmacy', 'campus', 'all'].includes(activeFormPack) && (
+                {activeFormPack === 'pharmacy' && (
                   <Field label={lang === 'ur' ? 'فارمولہ / Generic Name' : 'Generic Formula / Salt'}>
                     <Input value={form.generic_name || ''} onChange={set('generic_name')} placeholder="e.g. Paracetamol / Cefixime" />
                   </Field>
@@ -1173,12 +1228,13 @@ export default function Products() {
               <Field label={lang === 'ur' ? 'کاروباری ماڈل' : 'Business Suite'}>
                 <Select value={catPack} onChange={(e) => setCatPack(e.target.value)}>
                   <option value="all">{lang === 'ur' ? 'تمام (All Suites)' : 'All Suites'}</option>
-                  <option value="chakki">🌾 Atta Chakki (آٹا چکی)</option>
-                  <option value="cosmetics">💄 Cosmetics & Beauty (کاسمیٹکس)</option>
-                  <option value="garments">👗 Garments & Footwear (گارمنٹس)</option>
-                  <option value="hardware">🔧 Hardware & Sanitary (ہارڈویئر)</option>
                   <option value="grocery">🛒 Supermarket & Grocery (گروسری)</option>
                   <option value="distribution">🚚 FMCG Distribution (ڈسٹری بیوشن)</option>
+                  <option value="garments">👗 Garments & Footwear (گارمنٹس)</option>
+                  <option value="hardware">🔧 Hardware & Sanitary (ہارڈویئر)</option>
+                  <option value="chakki">🌾 Atta Chakki (آٹا چکی)</option>
+                  <option value="cosmetics">💄 Cosmetics & Beauty (کاسمیٹکس)</option>
+                  <option value="electronics">📱 Electronics & Solar (الیکٹرانکس)</option>
                 </Select>
               </Field>
               <Field label={lang === 'ur' ? 'ترتیب نمبر' : 'Sort Order'}>
@@ -1201,16 +1257,16 @@ export default function Products() {
           {/* Categories List */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-muted px-1">
-              <span>{lang === 'ur' ? `کل زمرہ جات (${catList.length})` : `Existing Categories (${catList.length})`}</span>
+              <span>{lang === 'ur' ? `متعلقہ زمرہ جات (${suiteCategories.length})` : `Active Suite Categories (${suiteCategories.length})`}</span>
               <span>{lang === 'ur' ? 'ایکشنز' : 'Actions'}</span>
             </div>
             <div className="max-h-[300px] overflow-y-auto space-y-1.5 custom-scrollbar pr-1">
-              {catList.length === 0 ? (
+              {suiteCategories.length === 0 ? (
                 <div className="p-4 text-center text-xs text-muted">
-                  {lang === 'ur' ? 'کوئی زمرہ نہیں ملا' : 'No categories found. Add one above.'}
+                  {lang === 'ur' ? 'کوئی زمرہ نہیں ملا' : 'No categories found for this suite. Add one above.'}
                 </div>
               ) : (
-                catList.map((c) => (
+                suiteCategories.map((c) => (
                   <div
                     key={c.id || c.name}
                     className="flex items-center justify-between p-2.5 rounded-lg border border-line dark:border-white/10 bg-white dark:bg-white/[0.01] hover:bg-gray-50 dark:hover:bg-white/[0.03] transition"

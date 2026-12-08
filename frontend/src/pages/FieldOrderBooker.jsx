@@ -11,6 +11,7 @@ import {
 } from '../components/icons';
 import GeoCameraModal from '../components/GeoCameraModal';
 import { toWaNumber } from '../utils/waUtils';
+import { getProductPack, isForeignPack } from '../utils/packFilter';
 
 
 export default function FieldOrderBooker() {
@@ -74,7 +75,15 @@ export default function FieldOrderBooker() {
         api('/api/distribution/orders?limit=100'),
       ]);
 
-      setProducts(Array.isArray(prodRes) ? prodRes : []);
+      const rawProds = Array.isArray(prodRes) ? prodRes : [];
+      setProducts(
+        rawProds.filter((p) => {
+          if (p.is_active === false) return false;
+          const rp = getProductPack(p);
+          if (isForeignPack(rp) || rp === 'chakki') return false;
+          return true;
+        })
+      );
       setCustomers(Array.isArray(custRes) ? custRes : []);
       const bookerList = Array.isArray(bookersRes) ? bookersRes : [];
       setBookers(bookerList);

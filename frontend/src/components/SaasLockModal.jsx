@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { getShopigoTenantDomain, shopigoSaasService } from '../services/saasSubscriptionService';
+import { useLang } from '../lang';
 
 export default function SaasLockModal({ cache, onUnlocked }) {
+  const { lang } = useLang();
+  const isUr = lang === 'ur';
+  const tr = (enText, urText) => isUr ? urText : enText;
   const domain = getShopigoTenantDomain();
   const [keyInput, setKeyInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -25,9 +29,9 @@ export default function SaasLockModal({ cache, onUnlocked }) {
     if (!shopigoSaasService.isPortalLocked()) {
       onUnlocked();
     } else if (!res.online) {
-      setMsg({ ok: false, text: 'Cloud server unreachable. Check internet.' });
+      setMsg({ ok: false, text: tr('Cloud server unreachable. Check internet.', 'کلاؤڈ سرور سے رابطہ نہیں ہو سکا، انٹرنیٹ چیک کریں۔') });
     } else {
-      setMsg({ ok: false, text: 'Portal still waiting for activation from MBA SoftHub Admin.' });
+      setMsg({ ok: false, text: tr('Portal still waiting for activation from MBA SoftHub Admin.', 'پورٹل ایم بی اے سافٹ ہب ایڈمن سے منظوری کا منتظر ہے۔') });
     }
   };
 
@@ -62,15 +66,15 @@ export default function SaasLockModal({ cache, onUnlocked }) {
       <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-emerald-500/35 p-6 shadow-2xl space-y-4">
         <div>
           <span className="inline-block text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 mb-1.5">
-            {isRevoked ? 'PORTAL REVOKED' : 'SUBSCRIPTION REQUIRED'}
+            {isRevoked ? tr('PORTAL REVOKED', 'پورٹل منسوخ') : tr('SUBSCRIPTION REQUIRED', 'سبسکرپشن درکار ہے')}
           </span>
-          <h2 className="text-lg font-black text-white truncate">{cache?.clientName || 'Shopigo Cloud POS'}</h2>
+          <h2 className="text-lg font-black text-white truncate">{cache?.clientName || tr('Shopigo Cloud POS', 'شوپیگو کلاؤڈ پی او ایس')}</h2>
           <p className="text-xs text-slate-400 truncate">{domain} • MBA SoftHub SaaS</p>
         </div>
 
         <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[11px] text-slate-400">Portal Domain</div>
+            <div className="text-[11px] text-slate-400">{tr('Portal Domain', 'پورٹل ڈومین')}</div>
             <div className="text-xs font-mono font-bold text-emerald-300 truncate">{domain}</div>
           </div>
           <button
@@ -78,15 +82,15 @@ export default function SaasLockModal({ cache, onUnlocked }) {
             onClick={handleCopyDomain}
             className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 cursor-pointer shrink-0"
           >
-            {copied ? 'Copied!' : 'Copy'}
+            {copied ? tr('Copied!', 'کاپی ہو گیا!') : tr('Copy', 'کاپی')}
           </button>
         </div>
 
         {canStartTrial && (
           <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-500/30 flex items-center justify-between gap-3">
             <div>
-              <div className="text-xs font-black text-emerald-300">1-Month (30-Day) Free Web Trial · 1/IP</div>
-              <div className="text-[11px] text-slate-300">Full POS, Inventory &amp; Khata free for 30 days.</div>
+              <div className="text-xs font-black text-emerald-300">{tr('1-Month (30-Day) Free Web Trial · 1/IP', '1 ماہ (30 دن) کا مفت ویب ٹرائل · 1 فی آئی پی')}</div>
+              <div className="text-[11px] text-slate-300">{tr('Full POS, Inventory & Khata free for 30 days.', 'مکمل پی او ایس، اسٹاک اور کھاتہ 30 دن کے لیے مفت آزمائیں۔')}</div>
             </div>
             <button
               type="button"
@@ -94,24 +98,24 @@ export default function SaasLockModal({ cache, onUnlocked }) {
               disabled={loading}
               className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer shrink-0"
             >
-              Start 1-Month Trial
+              {tr('Start 1-Month Trial', '1 ماہ ٹرائل شروع کریں')}
             </button>
           </div>
         )}
 
         <div className="grid grid-cols-2 gap-2">
           <div className="p-2.5 rounded-2xl bg-slate-950/80 border border-cyan-500/30 text-center">
-            <div className="text-[10px] font-black uppercase text-cyan-300">Monthly Plan</div>
-            <div className="text-base font-black text-white">$5 <span className="text-[11px] font-normal text-slate-400">/ month</span></div>
+            <div className="text-[10px] font-black uppercase text-cyan-300">{tr('Monthly Plan', 'ماہانہ پلان')}</div>
+            <div className="text-base font-black text-white">$5 <span className="text-[11px] font-normal text-slate-400">/ {tr('month', 'ماہ')}</span></div>
           </div>
           <div className="p-2.5 rounded-2xl bg-slate-950/80 border border-amber-500/40 text-center">
-            <div className="text-[10px] font-black uppercase text-amber-300">One-Time Lifetime</div>
-            <div className="text-base font-black text-white">$120 <span className="text-[11px] font-normal text-slate-400">one-time</span></div>
+            <div className="text-[10px] font-black uppercase text-amber-300">{tr('One-Time Lifetime', 'لائف ٹائم لائسنس')}</div>
+            <div className="text-base font-black text-white">$120 <span className="text-[11px] font-normal text-slate-400">{tr('one-time', 'ایک بار')}</span></div>
           </div>
         </div>
 
         <form onSubmit={handleActivate} className="space-y-2">
-          <label className="block text-xs font-bold text-slate-300">Enter Cloud SaaS Key</label>
+          <label className="block text-xs font-bold text-slate-300">{tr('Enter Cloud SaaS Key', 'کلاؤڈ لائسنس کی درج کریں')}</label>
           <div className="flex gap-2">
             <input
               type="text"
@@ -125,7 +129,7 @@ export default function SaasLockModal({ cache, onUnlocked }) {
               disabled={loading || !keyInput.trim()}
               className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-black text-xs cursor-pointer shrink-0"
             >
-              Activate
+              {tr('Activate', 'فعال کریں')}
             </button>
           </div>
         </form>
@@ -143,7 +147,7 @@ export default function SaasLockModal({ cache, onUnlocked }) {
             rel="noreferrer"
             className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs text-center"
           >
-            WhatsApp Activation
+            {tr('WhatsApp Activation', 'واٹس ایپ ایکٹیویشن')}
           </a>
           <button
             type="button"
@@ -151,7 +155,7 @@ export default function SaasLockModal({ cache, onUnlocked }) {
             disabled={loading}
             className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 cursor-pointer"
           >
-            {loading ? 'Checking...' : 'Check Status'}
+            {loading ? tr('Checking...', 'چیک جاری...') : tr('Check Status', 'اسٹیٹس چیک')}
           </button>
         </div>
       </div>

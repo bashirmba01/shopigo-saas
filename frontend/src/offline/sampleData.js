@@ -186,10 +186,26 @@ export const SAMPLE_PRODUCTS = [
     is_active: true, created_at: daysAgoISO(7),
   },
 
+  // FMCG Distribution & Wholesale Cartons
+  {
+    id: 'prd_dst_1', name: 'Tapal Danedar Master Carton (24x)', name_ur: 'ٹپال دانہ دار ماسٹر کارٹن (24 پیک)', sku: 'DST-001', barcode: '890000000071',
+    category: 'Wholesale Cartons', pack: 'distribution', unit: 'carton', secondary_unit: 'Pallet (20 Ctn)', unit_conversion: 20,
+    purchase_rate: 16200, sale_rate: 17400, wholesale_rate: 16900, distributor_rate: 16500, wholesale_min_qty: 3, mrp: 18000,
+    stock_qty: 42, min_stock: 6, warehouse_stocks: { wh_shop: 10, wh_godown: 26, wh_van: 6 },
+    batch_no: 'DST-TAP-901', expiry_date: futureMonth(7), is_active: true, created_at: daysAgoISO(6),
+  },
+  {
+    id: 'prd_dst_2', name: 'Surf Excel 1kg Wholesale Bale (12x)', name_ur: 'سرف ایکسل 1 کلو ہول سیل بیل (12 پیک)', sku: 'DST-002', barcode: '890000000072',
+    category: 'Wholesale Cartons', pack: 'distribution', unit: 'bale', secondary_unit: 'Pallet (15 Bales)', unit_conversion: 15,
+    purchase_rate: 6200, sale_rate: 6850, wholesale_rate: 6600, distributor_rate: 6420, wholesale_min_qty: 3, mrp: 7100,
+    stock_qty: 30, min_stock: 5, warehouse_stocks: { wh_shop: 8, wh_godown: 16, wh_van: 6 },
+    batch_no: 'DST-SRF-402', expiry_date: futureMonth(11), is_active: true, created_at: daysAgoISO(5),
+  },
+
   // Electronics / Mobile / Solar (IMEI & Warranty Serial Tracking)
   {
     id: 'prd_elc_1', name: 'Samsung Galaxy A15 128GB', name_ur: 'سام سنگ گلیکسی A15 موبائل', sku: 'ELC-001', barcode: '890000000081',
-    category: 'Electronics & Mobiles', pack: 'all', unit: 'pcs', secondary_unit: 'Master Box (10x)', unit_conversion: 10,
+    category: 'Electronics & Mobiles', pack: 'electronics', unit: 'pcs', secondary_unit: 'Master Box (10x)', unit_conversion: 10,
     purchase_rate: 43500, sale_rate: 48500, wholesale_rate: 46500, distributor_rate: 45200, wholesale_min_qty: 3, mrp: 49999,
     stock_qty: 3, min_stock: 2, warehouse_stocks: { wh_shop: 2, wh_godown: 1, wh_van: 0 },
     track_serial: true, warranty_months: 12,
@@ -197,7 +213,7 @@ export const SAMPLE_PRODUCTS = [
   },
   {
     id: 'prd_elc_2', name: 'Inverex Nitrox 3.2kW Solar Inverter', name_ur: 'انوریکس سولر انورٹر 3.2 کلو واٹ', sku: 'ELC-002', barcode: '890000000082',
-    category: 'Electronics & Mobiles', pack: 'all', unit: 'unit', secondary_unit: 'Carton (2x)', unit_conversion: 2,
+    category: 'Electronics & Mobiles', pack: 'electronics', unit: 'unit', secondary_unit: 'Carton (2x)', unit_conversion: 2,
     purchase_rate: 98000, sale_rate: 112000, wholesale_rate: 106000, distributor_rate: 102000, wholesale_min_qty: 2, mrp: 118000,
     stock_qty: 2, min_stock: 1, warehouse_stocks: { wh_shop: 1, wh_godown: 1, wh_van: 0 },
     track_serial: true, warranty_months: 24,
@@ -292,15 +308,18 @@ export const SAMPLE_CATEGORIES = [
   { name: 'Household & Soaps', name_ur: 'صابن و سرف', icon: '🧼', pack: 'grocery', sort_order: 4 },
   { name: 'Raw Wheat', name_ur: 'گندم خام', icon: '🌾', pack: 'chakki', sort_order: 1 },
   { name: 'Flour Bags', name_ur: 'چکی آٹا و تھیلے', icon: '🍚', pack: 'chakki', sort_order: 2 },
-  { name: 'Milling Services', name_ur: 'چکی پسائی و کٹوتی', icon: '⚙️', pack: 'chakki', sort_order: 3 },
+  { name: 'By-Products', name_ur: 'چوکر، سوجی و میدہ', icon: '🌾', pack: 'chakki', sort_order: 3 },
+  { name: 'Milling Services', name_ur: 'چکی پسائی و کٹوتی', icon: '⚙️', pack: 'chakki', sort_order: 4 },
   { name: 'Makeup', name_ur: 'میک اپ و شیڈز', icon: '💄', pack: 'cosmetics', sort_order: 1 },
   { name: 'Skincare', name_ur: 'سکن کیئر و لوشن', icon: '🧴', pack: 'cosmetics', sort_order: 2 },
   { name: 'Fragrances', name_ur: 'پرفیومز و باڈی مسٹ', icon: '🌸', pack: 'cosmetics', sort_order: 3 },
+  { name: 'Haircare', name_ur: 'ہیئر کیئر و شیمپو', icon: '💇‍♀️', pack: 'cosmetics', sort_order: 4 },
   { name: 'Suits & Shirts', name_ur: 'سوٹس و شرٹس', icon: '👔', pack: 'garments', sort_order: 1 },
   { name: 'Pants & Trousers', name_ur: 'پینٹس و جینز', icon: '👖', pack: 'garments', sort_order: 2 },
   { name: 'Footwear', name_ur: 'جوتے و سینڈلز', icon: '👞', pack: 'garments', sort_order: 3 },
   { name: 'Tools & Machinery', name_ur: 'ٹولز و مشینری', icon: '🔧', pack: 'hardware', sort_order: 1 },
   { name: 'Sanitary & Pipes', name_ur: 'سینیٹری و پائپس', icon: '🚿', pack: 'hardware', sort_order: 2 },
   { name: 'Paints & Chemicals', name_ur: 'پینٹ و کیمیکلز', icon: '🎨', pack: 'hardware', sort_order: 3 },
-  { name: 'Electronics & Mobiles', name_ur: 'الیکٹرانکس و موبائل', icon: '📱', pack: 'all', sort_order: 10 },
+  { name: 'Wholesale Cartons', name_ur: 'ہول سیل کارٹن', icon: '📦', pack: 'distribution', sort_order: 1 },
+  { name: 'Electronics & Mobiles', name_ur: 'الیکٹرانکس و موبائل', icon: '📱', pack: 'electronics', sort_order: 10 },
 ];

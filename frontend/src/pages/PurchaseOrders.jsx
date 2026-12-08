@@ -113,6 +113,7 @@ import {
   EmptyState, Badge, cx,
 } from '../components/ui';
 import { IconPlus, IconSearch, IconBox, IconCheck, IconTrash, IconChevronLeft } from '../components/icons';
+import { getActiveShopigoPack, getProductPack, packMatches } from '../utils/packFilter';
 
 const STATUSES = ['draft', 'sent', 'partial', 'received'];
 const STATUS_TONE = { draft: 'gray', sent: 'accent', partial: 'amber', received: 'green' };
@@ -144,8 +145,10 @@ function NewPOForm({ onClose, onSaved, t, toast }) {
       setSearching(true);
       try {
         const res = await productsApi.list({ q: query });
-        const arr = Array.isArray(res) ? res : res?.data || [];
-        setResults(arr.slice(0, 8));
+        const raw = Array.isArray(res) ? res : res?.data || [];
+        const ap = getActiveShopigoPack();
+        const filtered = raw.filter((p) => p.is_active !== false && packMatches(getProductPack(p), ap));
+        setResults((filtered.length > 0 ? filtered : raw).slice(0, 8));
       } catch {
         setResults([]);
       } finally {

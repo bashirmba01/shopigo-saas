@@ -43,6 +43,33 @@ db.version(2).stores({
   meta: 'key',
 });
 
+db.version(3).stores({
+  products: 'id',
+  categories: 'name',
+  customers: 'id',
+  customer_ledger: 'id, customer_id, date, created_at',
+  suppliers: 'id',
+  supplier_payments: 'id, supplier_id, created_at',
+  purchase_orders: 'id, supplier_id, status, created_at',
+  expenses: 'id, category, created_at',
+  day_closes: 'date',
+  distribution_bookers: 'id',
+  distribution_routes: 'id',
+  distribution_orders: 'id, status, route_area, booker_id, created_at',
+  distribution_trips: 'id, status, started_at',
+  chakki_runs: 'id, type, created_at',
+  warehouses: 'id',
+  stock_transfers: 'id, from_warehouse, to_warehouse, created_at',
+  imei_serials: 'id, product_id, serial_no, status',
+  promo_codes: 'id, code',
+  settings: 'key',
+  users: 'id',
+  sales_cache: 'id, invoice_no, customer_id, created_at',
+  sales_returns: 'id, sale_id, invoice_no, return_no, created_at',
+  outbox: '++id, &client_uuid',
+  meta: 'key',
+});
+
 export async function metaGet(key, fallback = null) {
   try {
     const row = await db.meta.get(key);

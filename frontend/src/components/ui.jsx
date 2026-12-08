@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { assetUrl, uploadsApi } from '../api';
 import { IconAlert, IconImage } from './icons';
 
@@ -62,10 +63,10 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 modal-pop">
+  const content = (
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-4 overflow-y-auto modal-pop">
       <div
-        className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
+        className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
         onClick={onClose}
         aria-hidden
       />
@@ -73,12 +74,12 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
         role="dialog"
         aria-modal="true"
         className={cx(
-          'relative w-full bg-white dark:bg-[#151b22] rounded-[12px] border border-[#E5E7EB] dark:border-white/10 shadow-2xl max-h-[92vh] flex flex-col',
+          'relative my-auto w-full bg-white dark:bg-[#151b22] rounded-[12px] border border-[#E5E7EB] dark:border-white/10 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden',
           wide ? 'max-w-3xl' : 'max-w-lg'
         )}
       >
         {title && (
-          <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] dark:border-white/10">
+          <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] dark:border-white/10">
             <h2 className="text-lg font-bold text-[#111418] dark:text-gray-100">{title}</h2>
             <button
               onClick={onClose}
@@ -92,15 +93,16 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
             </button>
           </div>
         )}
-        <div className="px-6 py-5 overflow-y-auto">{children}</div>
+        <div className="px-6 py-5 overflow-y-auto flex-1 min-h-0">{children}</div>
         {footer && (
-          <div className="px-6 py-4 border-t border-[#E5E7EB] dark:border-white/10 flex justify-end gap-3">
+          <div className="shrink-0 px-6 py-4 border-t border-[#E5E7EB] dark:border-white/10 flex flex-wrap justify-end gap-3 bg-white dark:bg-[#151b22]">
             {footer}
           </div>
         )}
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }
 
 export function ConfirmModal({ open, title, message, confirmLabel, danger, onConfirm, onClose, busy }) {

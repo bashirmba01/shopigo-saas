@@ -5,7 +5,7 @@ import { useLang } from '../lang';
 import { useTheme } from '../theme';
 import { api, assetUrl } from '../api';
 import { EDITIONS } from './Editions';
-import { shopigoSaasService } from '../services/saasSubscriptionService';
+import { getShopigoTenantDomain, shopigoSaasService } from '../services/saasSubscriptionService';
 
 export default function Login() {
   const { isAuthed, user, login } = useAuth();
@@ -20,7 +20,9 @@ export default function Login() {
   const [shakeKey, setShakeKey] = useState(0);
   const [caps, setCaps] = useState(false);
   const [editionData, setEditionData] = useState(null);
-  const [storeName, setStoreName] = useState(() => localStorage.getItem('shopigo_store_name') || '');
+  const [storeName, setStoreName] = useState(() => {
+    try { getShopigoTenantDomain(); return sessionStorage.getItem('mba_shopigo_shop') || localStorage.getItem('shopigo_store_name') || ''; } catch { return ''; }
+  });
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState('');
@@ -74,6 +76,7 @@ export default function Login() {
 
   useEffect(() => {
     let alive = true;
+    getShopigoTenantDomain();
     api('/api/license/edition-info').then((res) => { if (alive && res && res.ok) setEditionData(res); }).catch(() => {});
     api('/api/settings').then((s) => {
       if (!alive) return;
@@ -153,7 +156,7 @@ export default function Login() {
           <div className="space-y-2 sm:space-y-3 text-center">
             {/* Brand pill */}
             <div className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1 rounded-full bg-white/10 border border-blue-200/30 text-[10px] sm:text-[11px] font-extrabold tracking-widest text-blue-100">
-              <span>✦</span><span>MBA SOFTHUB — SMART ERP</span><span>✦</span>
+              <span>✦</span><span>{isUr ? 'ایم بی اے سافٹ ہب — اسمارٹ ای آر پی' : 'MBA SOFTHUB — SMART ERP'}</span><span>✦</span>
             </div>
             {/* Custom Logo or Business Suite Icon */}
             {storeLogo ? (
@@ -168,10 +171,14 @@ export default function Login() {
             {/* Title */}
             <div>
               <h1 className="text-xl sm:text-3xl font-black tracking-wide text-white break-words">
-                {storeName || 'Shopigo ERP'}
+                {storeName || (isUr ? 'شوپیگو کمرشل ای آر پی' : 'Shopigo ERP')}
               </h1>
-              <p className="text-[11px] font-bold tracking-wider text-emerald-300 mt-0.5">{packMeta.code} Edition</p>
-              <p className="text-[11px] text-blue-200/90 mt-1 font-medium">Powered by MBA SoftHub · mbasofthub.com</p>
+              <p className="text-[11px] font-bold tracking-wider text-emerald-300 mt-0.5">
+                {isUr ? `${packMeta.code} ایڈیشن` : `${packMeta.code} Edition`}
+              </p>
+              <p className="text-[11px] text-blue-200/90 mt-1 font-medium">
+                {isUr ? 'تیار کردہ ایم بی اے سافٹ ہب · mbasofthub.com' : 'Powered by MBA SoftHub · mbasofthub.com'}
+              </p>
             </div>
           </div>
 
@@ -181,15 +188,15 @@ export default function Login() {
               <h2 className={`text-base sm:text-lg font-black text-white leading-relaxed ${fontCls}`}>{brandTitle}</h2>
             </div>
             <ul className="hidden sm:block space-y-2">
-              {packMeta.features.slice(0, 3).map((feat, idx) => (
+              {(isUr ? packMeta.features : (packMeta.featuresEn || packMeta.features)).slice(0, 3).map((feat, idx) => (
                 <li key={idx} className={`flex items-center gap-2.5 text-xs font-semibold bg-white/5 border border-white/10 p-2.5 rounded-xl text-slate-100 leading-relaxed ${fontCls}`}>
                   <span className="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-300 shrink-0 text-[10px]">✓</span>
                   <span className="min-w-0 break-words">{feat}</span>
                 </li>
               ))}
             </ul>
-            <div className="hidden sm:block text-center text-[10px] text-blue-200/80 font-medium tracking-wide border-t border-white/10 pt-4">
-              Multi-Branch Enterprise · Nationwide Support · v2026 PRO
+            <div className={`hidden sm:block text-center text-[10px] text-blue-200/80 font-medium tracking-wide border-t border-white/10 pt-4 ${fontCls}`}>
+              {isUr ? 'ملٹی برانچ انٹرپرائز • آل ان ون سپورٹ • v2026 پرو' : 'Multi-Branch Enterprise · Nationwide Support · v2026 PRO'}
             </div>
           </div>
         </div>
@@ -204,7 +211,7 @@ export default function Login() {
               className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
             >
               <span>{dark ? '☀️' : '🌙'}</span>
-              <span>{dark ? 'Light' : 'Dark'}</span>
+              <span>{dark ? (isUr ? 'روشن' : 'Light') : (isUr ? 'تاریک' : 'Dark')}</span>
             </button>
             <button
               type="button"
@@ -221,10 +228,12 @@ export default function Login() {
               <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-xl text-emerald-400 mb-2 shadow-md shadow-emerald-500/15">
                 🔑
               </div>
-              <div className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
-                Authorized Personnel Only
+              <div className={`inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-bold text-emerald-400 uppercase tracking-wider ${fontCls}`}>
+                {isUr ? 'صرف مجاز عملے کے لیے' : 'Authorized Personnel Only'}
               </div>
-              <h2 className="text-xl font-black text-white">Portal Sign-In / باقاعدہ لاگ ان</h2>
+              <h2 className={`text-xl font-black text-white ${fontCls}`}>
+                {isUr ? 'پورٹل سائن اِن' : 'Portal Sign-In'}
+              </h2>
             </div>
 
             {/* Error */}
@@ -249,7 +258,7 @@ export default function Login() {
                   onChange={(e) => setUsername(e.target.value)}
                   autoComplete="username"
                   autoFocus
-                  placeholder="admin or cashier"
+                  placeholder={isUr ? 'صارف نام (مثلاً admin یا cashier)' : 'admin or cashier'}
                   className="w-full py-2.5 px-3.5 rounded-xl bg-slate-800/90 border border-slate-700 text-white placeholder-slate-500 font-medium focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-mono"
                 />
               </div>
@@ -258,7 +267,7 @@ export default function Login() {
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-slate-300 font-bold flex items-center gap-1.5">
                     <span className="text-emerald-400">🔒</span>
-                    <span>{isUr ? 'پاس ورڈ' : 'Password / پاس ورڈ'}</span>
+                    <span className={fontCls}>{isUr ? 'پاس ورڈ' : 'Password'}</span>
                   </label>
                   <button
                     type="button"
@@ -304,7 +313,7 @@ export default function Login() {
                     )}
                   </button>
                 </div>
-                {caps && <p className="text-amber-400 text-[11px] mt-1 font-semibold">⚠️ Caps Lock is ON</p>}
+                {caps && <p className={`text-amber-400 text-[11px] mt-1 font-semibold ${fontCls}`}>⚠️ {isUr ? 'کیپس لاک آن ہے' : 'Caps Lock is ON'}</p>}
               </div>
 
               <button
@@ -321,7 +330,7 @@ export default function Login() {
                     {isUr ? 'تصدیق ہو رہی ہے...' : 'Verifying...'}
                   </>
                 ) : (
-                  <>{isUr ? 'لاگ ان کریں' : 'Sign In to Portal / لاگ ان کریں'}</>
+                  <span className={fontCls}>{isUr ? 'پورٹل میں لاگ ان کریں' : 'Sign In to Portal'}</span>
                 )}
               </button>
 
@@ -337,7 +346,7 @@ export default function Login() {
                     className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-bold flex items-center justify-center gap-1.5 transition cursor-pointer leading-relaxed"
                   >
                     <span>👑</span>
-                    <span className="truncate">{isUr ? 'ایڈمن (Admin)' : 'Admin / Owner'}</span>
+                    <span className={`truncate ${fontCls}`}>{isUr ? 'ایڈمن' : 'Admin / Owner'}</span>
                   </button>
                   <button
                     type="button"
@@ -345,7 +354,7 @@ export default function Login() {
                     className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-blue-300 font-bold flex items-center justify-center gap-1.5 transition cursor-pointer leading-relaxed"
                   >
                     <span>🛒</span>
-                    <span className="truncate">{isUr ? 'کیشئر (Cashier)' : 'Cashier Desk'}</span>
+                    <span className={`truncate ${fontCls}`}>{isUr ? 'کیشئر' : 'Cashier Desk'}</span>
                   </button>
                   <button
                     type="button"
@@ -353,7 +362,7 @@ export default function Login() {
                     className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-amber-300 font-bold flex items-center justify-center gap-1.5 transition cursor-pointer leading-relaxed"
                   >
                     <span>📋</span>
-                    <span className="truncate">{isUr ? 'آرڈر بوکر' : 'Order Booker'}</span>
+                    <span className={`truncate ${fontCls}`}>{isUr ? 'آرڈر بوکر' : 'Order Booker'}</span>
                   </button>
                   <button
                     type="button"
@@ -361,7 +370,7 @@ export default function Login() {
                     className="p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-teal-300 font-bold flex items-center justify-center gap-1.5 transition cursor-pointer leading-relaxed"
                   >
                     <span>🛵</span>
-                    <span className="truncate">{isUr ? 'ڈسٹری بیوشن' : 'Rider / Dispatch'}</span>
+                    <span className={`truncate ${fontCls}`}>{isUr ? 'ڈسٹری بیوشن' : 'Rider / Dispatch'}</span>
                   </button>
                 </div>
               </div>
@@ -374,11 +383,11 @@ export default function Login() {
                   <a href="https://mbasofthub.com" target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:text-emerald-300 font-black font-mono underline underline-offset-4 decoration-emerald-500/50 cursor-pointer">mbasofthub.com</a>
                 </div>
                 <div className="flex items-center justify-center flex-wrap gap-2 text-[9.5px] text-slate-400 font-medium" dir="ltr">
-                  <span>🛡️ 100% Data Guarantee</span>
+                  <span className={fontCls}>🛡️ {isUr ? '100% محفوظ ڈیٹا گارنٹی' : '100% Data Guarantee'}</span>
                   <span>•</span>
-                  <span>📱 WhatsApp: <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-400 font-mono font-bold hover:underline" dir="ltr">+92 303 7700067</a></span>
+                  <span>WhatsApp: <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-400 font-mono font-bold hover:underline" dir="ltr">+92 303 7700067</a></span>
                   <span>•</span>
-                  <span>✉️ <a href="mailto:support@mbasofthub.com" className="text-cyan-400 hover:underline" dir="ltr">support@mbasofthub.com</a></span>
+                  <span><a href="mailto:support@mbasofthub.com" className="text-cyan-400 hover:underline" dir="ltr">support@mbasofthub.com</a></span>
                 </div>
               </div>
             </form>
@@ -416,14 +425,14 @@ export default function Login() {
                   placeholder="MBA-SAAS-SHP-..."
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono"
                 />
-                <button type="submit" disabled={recoveryBusy || !recoveryInput.trim()} className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black cursor-pointer disabled:opacity-50">
-                  {recoveryBusy ? 'Verifying...' : 'Verify & Continue'}
+                <button type="submit" disabled={recoveryBusy || !recoveryInput.trim()} className={`w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black cursor-pointer disabled:opacity-50 ${fontCls}`}>
+                  {recoveryBusy ? (isUr ? 'تصدیق ہو رہی ہے...' : 'Verifying...') : (isUr ? 'تصدیق کریں اور آگے بڑھیں' : 'Verify & Continue')}
                 </button>
               </form>
             ) : (
               <form onSubmit={handleSaveRecoveredPwd} className="space-y-2.5">
                 <div className="p-2.5 rounded-xl bg-emerald-950/50 border border-emerald-500/30 flex items-center justify-between">
-                  <span className="text-slate-300">Admin User ID:</span>
+                  <span className={`text-slate-300 ${fontCls}`}>{isUr ? 'ایڈمن یوزر آئی ڈی:' : 'Admin User ID:'}</span>
                   <strong className="font-mono text-emerald-300 text-sm">admin</strong>
                 </div>
                 <input
@@ -432,11 +441,11 @@ export default function Login() {
                   minLength={4}
                   value={recoveryNewPwd}
                   onChange={(e) => setRecoveryNewPwd(e.target.value)}
-                  placeholder="New Admin Password (min 4 chars)"
+                  placeholder={isUr ? 'نیا ایڈمن پاس ورڈ (کم از کم 4 حروف)' : 'New Admin Password (min 4 chars)'}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono"
                 />
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black cursor-pointer">
-                  Save New Password &amp; Fill Login
+                <button type="submit" className={`w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black cursor-pointer ${fontCls}`}>
+                  {isUr ? 'نیا پاس ورڈ محفوظ کریں' : 'Save New Password & Fill Login'}
                 </button>
               </form>
             )}
@@ -446,7 +455,7 @@ export default function Login() {
               </div>
             )}
             <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
-              <span>MBA SoftHub Support:</span>
+              <span className={fontCls}>{isUr ? 'ایم بی اے سافٹ ہب سپورٹ:' : 'MBA SoftHub Support:'}</span>
               <div className="flex items-center gap-2 font-bold">
                 <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:underline">+92 303 7700067</a>
                 <a href="mailto:support@mbasofthub.com" className="text-cyan-400 hover:underline">support@mbasofthub.com</a>

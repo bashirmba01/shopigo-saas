@@ -287,9 +287,53 @@ export const settingsApi = {
   update: (payload) => api('/api/settings', { method: 'PUT', body: payload }),
 };
 
+function isStaticSaasHost() {
+  if (typeof window === 'undefined') return false;
+  const hasLocalProxy =
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+    window.location.port === '5173';
+  const isElectron = Boolean(window.electronAPI);
+  return !API_BASE && !hasLocalProxy && !isElectron;
+}
+
+function fileToCompressedDataUrl(file, maxDim = 640) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+          const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const isPng = file.type === 'image/png' || file.type === 'image/webp';
+          const outUrl = canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.86);
+          resolve(outUrl);
+        } catch {
+          resolve(src);
+        }
+      };
+      img.onerror = () => resolve(src);
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export const uploadsApi = {
-  // POST /api/uploads — multipart image upload, returns { url }.
+  // POST /api/uploads — multipart image upload on local server, compressed DataURL on SaaS cloud web.
   upload: async (file) => {
+    if (isStaticSaasHost()) {
+      const url = await fileToCompressedDataUrl(file);
+      return { url };
+    }
     const token = getToken();
     const form = new FormData();
     form.append('image', file);
@@ -300,36 +344,31 @@ export const uploadsApi = {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: form,
       });
-    } catch (err) {
-      const e = new Error('NETWORK_ERROR');
-      e.cause = err;
-      throw e;
+    } catch {
+      const url = await fileToCompressedDataUrl(file);
+      return { url };
     }
     if (res.status === 401) {
       const e = new Error('UNAUTHORIZED');
       e.status = 401;
       throw e;
     }
-    let data = null;
-    try {
-      data = await res.json();
-    } catch {
-      data = {};
+    const ct = res.headers.get('content-type') || '';
+    if (!res.ok || ct.includes('text/html')) {
+      const url = await fileToCompressedDataUrl(file);
+      return { url };
     }
-    if (!res.ok) {
-      const e = new Error((data && (data.error || data.message)) || `Upload failed (${res.status})`);
-      e.status = res.status;
-      throw e;
-    }
-    return data;
+    const data = await res.json().catch(() => ({}));
+    return data?.url ? data : { url: await fileToCompressedDataUrl(file) };
   },
 };
 
-// ---- Bulk Excel/CSV import ---------------------------------------------
-// Pattern matches uploadsApi.upload: fetch + FormData (api() is JSON-only),
-// Bearer header included manually. Template is fetched as a blob and saved
-// client-side so the Authorization header can ride along.
+// ---- Bulk Excel/CSV import & export ------------------------------------
 async function importPost(type, file, { dryRun = false, mode = 'skip' } = {}) {
+  if (isStaticSaasHost()) {
+    const { importShopigoFile } = await import('./utils/excelClient');
+    return await importShopigoFile(type, file, { dryRun, mode });
+  }
   const token = getToken();
   const form = new FormData();
   form.append('file', file);
@@ -343,17 +382,16 @@ async function importPost(type, file, { dryRun = false, mode = 'skip' } = {}) {
         body: form,
       }
     );
-  } catch (err) {
-    const e = new Error('NETWORK_ERROR');
-    e.cause = err;
-    throw e;
-  }
-  let data = null;
-  try {
-    data = await res.json();
   } catch {
-    data = {};
+    const { importShopigoFile } = await import('./utils/excelClient');
+    return await importShopigoFile(type, file, { dryRun, mode });
   }
+  const ct = res.headers.get('content-type') || '';
+  if (res.status === 404 || res.status === 405 || res.status >= 500 || ct.includes('text/html')) {
+    const { importShopigoFile } = await import('./utils/excelClient');
+    return await importShopigoFile(type, file, { dryRun, mode });
+  }
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const e = new Error((data && (data.error || data.message)) || `Import failed (${res.status})`);
     e.status = res.status;
@@ -363,38 +401,48 @@ async function importPost(type, file, { dryRun = false, mode = 'skip' } = {}) {
 }
 
 export const importApi = {
-  // POST /api/import/:type — preview (dryRun) or confirm.
   upload: (type, file, opts) => importPost(type, file, opts),
 
-  // GET /api/import/:type/template — download the .xlsx template.
   template: async (type, opts = {}) => {
+    if (isStaticSaasHost()) {
+      const { downloadShopigoTemplate } = await import('./utils/excelClient');
+      return downloadShopigoTemplate(type, opts);
+    }
     const token = getToken();
     const q = new URLSearchParams(opts).toString();
     const res = await fetch(`${API_BASE}/api/import/${type}/template${q ? `?${q}` : ''}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) throw new Error(`Template download failed (${res.status})`);
+    }).catch(() => null);
+    if (!res || !res.ok || (res.headers.get('content-type') || '').includes('text/html')) {
+      const { downloadShopigoTemplate } = await import('./utils/excelClient');
+      return downloadShopigoTemplate(type, opts);
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const isPharma = opts.pack === 'pharmacy' || opts.template === 'medicine';
-    a.download = `shopigo-${type}-${isPharma ? 'pharmacy-medicines-' : ''}template.xlsx`;
+    a.download = `shopigo-${type}-${opts.template || 'standard'}-template.xlsx`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   },
 
-  // GET /api/import/:type/export — download full Excel/CSV export.
   export: async (type, opts = {}) => {
+    if (isStaticSaasHost()) {
+      const { exportShopigoData } = await import('./utils/excelClient');
+      return await exportShopigoData(type, opts);
+    }
     const token = getToken();
     const format = opts.format || 'xlsx';
     const q = new URLSearchParams(opts).toString();
     const res = await fetch(`${API_BASE}/api/import/${type}/export${q ? `?${q}` : ''}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) throw new Error(`Export failed (${res.status})`);
+    }).catch(() => null);
+    if (!res || !res.ok || (res.headers.get('content-type') || '').includes('text/html')) {
+      const { exportShopigoData } = await import('./utils/excelClient');
+      return await exportShopigoData(type, opts);
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

@@ -5,10 +5,23 @@ export function getShopigoTenantDomain() {
   if (typeof window === 'undefined') return 'shopigo.mbasofthub.com';
   try {
     const params = new URLSearchParams(window.location.search);
+    const ps = params.get('shop');
+    if (ps && ps.trim()) {
+      try {
+        sessionStorage.setItem('mba_shopigo_shop', ps.trim());
+        localStorage.setItem('shopigo_store_name', ps.trim());
+      } catch {}
+    }
     const pt = params.get('tenant');
     if (pt && pt.trim()) {
-      return pt.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+      const clean = pt.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
+      try { sessionStorage.setItem('mba_shopigo_tenant', clean); } catch {}
+      return clean;
     }
+    try {
+      const st = sessionStorage.getItem('mba_shopigo_tenant');
+      if (st && st.trim()) return st.trim();
+    } catch {}
     const host = (window.location.hostname || '').toLowerCase().trim();
     if (!host || host === 'localhost' || host === '127.0.0.1') {
       return 'shopigo.mbasofthub.com';
@@ -19,12 +32,19 @@ export function getShopigoTenantDomain() {
   }
 }
 
+try {
+  if (typeof window !== 'undefined') getShopigoTenantDomain();
+} catch {}
+
 export function isShopigoCloudSaasMode() {
   if (typeof window === 'undefined') return false;
   if (window.electronAPI || window.navigator?.userAgent?.toLowerCase().includes('electron')) {
     return false;
   }
   const params = new URLSearchParams(window.location.search);
+  try {
+    if (params.get('tenant') || sessionStorage.getItem('mba_shopigo_tenant')) return true;
+  } catch {}
   if (params.get('tenant')) return true;
   const host = (window.location.hostname || '').toLowerCase().trim();
   const port = window.location.port;

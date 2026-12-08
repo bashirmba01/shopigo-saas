@@ -10,8 +10,8 @@ import {
   Button, Input, Field, Modal, ConfirmModal, Skeleton, EmptyState, Badge, StatCard, AlertInline, cx,
 } from '../components/ui';
 import { IconAlert, IconCheck, IconTag, IconClock } from '../components/icons';
+import { EXPIRY_ENABLED_PACKS, normalizeShopigoPack } from '../utils/packFilter';
 
-const PACK = 'grocery';
 const DAY = 86400000;
 
 function daysUntil(expiry) {
@@ -64,7 +64,8 @@ export default function Expiry() {
     (async () => {
       try {
         const s = await settingsApi.get().catch(() => null);
-        if (alive) setPack(s?.business_pack ?? null);
+        const storedPack = typeof window !== 'undefined' ? localStorage.getItem('shopigo_active_pack') : null;
+        if (alive) setPack(normalizeShopigoPack(storedPack || s?.business_pack || 'grocery'));
         if (alive) await load();
       } finally {
         if (alive) setLoading(false);
@@ -138,12 +139,14 @@ export default function Expiry() {
     );
   }
 
-  if (pack !== PACK && pack !== 'campus' && pack !== 'all' && pack !== 'pharmacy') {
+  if (!EXPIRY_ENABLED_PACKS.includes(pack) && pack !== 'all') {
     return (
       <EmptyState
         icon={<IconAlert className="w-7 h-7" />}
         title={t('expiry.title')}
-        message={t('expiry.enablePack')}
+        message={lang === 'ur'
+          ? 'ایکسپائری ٹریکنگ گروسری، کاسمیٹکس اور ڈسٹری بیوشن موڈز کے لیے دستیاب ہے۔'
+          : 'Expiry tracking is available in Grocery, Cosmetics, FMCG Distribution, and All-in-One modes.'}
       />
     );
   }

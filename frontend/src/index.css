@@ -237,13 +237,13 @@
   100% { transform: translateX(100%); }
 }
 
-/* Page enter: fade + slight slide, replays on route change (keyed wrapper) */
+/* Page enter: smooth fade without holding a transform containing block (preserves viewport-fixed modals) */
 @keyframes page-enter {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .page-enter {
-  animation: page-enter 200ms ease-out both;
+  animation: page-enter 180ms ease-out;
 }
 
 @keyframes shake {
@@ -597,4 +597,42 @@ html:not(.dark) .hover\:text-white:not(.preserve-dark):not(.preserve-dark *):not
   border-color: #e7dfd5 !important;
   color: #292524 !important;
 }
+
+/* MBA Bento Luxury Studio Enhancements (Tokari + Horalo Suite) */
+.bento-capsule-bar {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: mbaCapsuleRise 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes mbaCapsuleRise {
+  from {
+    transform: scaleY(0.08);
+    opacity: 0.35;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.tokari-wallet-card {
+  background: linear-gradient(142deg, #0e3a2b 0%, #166047 52%, #a3e635 135%);
+  color: #f8fafc;
+  box-shadow: 0 18px 36px -12px rgba(16, 185, 129, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+html:not(.dark) .tokari-wallet-card {
+  background: linear-gradient(142deg, #fef08a 0%, #bef264 52%, #34d399 125%);
+  color: #09140c;
+  box-shadow: 0 14px 32px -10px rgba(22, 163, 74, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.sidebar-tab-active {
+  background: linear-gradient(135deg, #134e3a 0%, #0d3b2b 100%) !important;
+  color: #ecfdf5 !important;
+  border-color: rgba(189, 242, 70, 0.55) !important;
+  box-shadow: 0 8px 20px -6px rgba(16, 185, 129, 0.45) !important;
+}
+
 

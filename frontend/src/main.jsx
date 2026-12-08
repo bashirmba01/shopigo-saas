@@ -9,12 +9,25 @@ if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', () => {
     window.location.reload();
   });
+  if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+  }
 }
 
 const updateSW = registerSW({
   immediate: true,
   onNeedRefresh() {
     updateSW(true);
+  },
+  onRegisteredSW(_swUrl, reg) {
+    if (reg) {
+      reg.update().catch(() => {});
+    }
   },
 });
 

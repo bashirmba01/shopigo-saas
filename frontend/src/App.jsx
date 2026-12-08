@@ -39,7 +39,7 @@ import DistributionManager from './pages/DistributionManager';
 import DeliveryChallanPrint from './pages/print/DeliveryChallanPrint';
 import { autoBackupService } from './services/autoBackupService';
 import SaasLockModal from './components/SaasLockModal';
-import { isShopigoCloudSaasMode, shopigoSaasService } from './services/saasSubscriptionService';
+import { getShopigoTenantDomain, isShopigoCloudSaasMode, shopigoSaasService } from './services/saasSubscriptionService';
 
 // Lazy-load secondary/legacy routes to keep Shopigo Commercial bundle lightweight & fast
 const Tables = lazy(() => import('./pages/Tables'));
@@ -234,6 +234,7 @@ function Gate() {
 
 function RequireAuth() {
   const { isAuthed } = useAuth();
+  getShopigoTenantDomain();
   if (!isAuthed) return <Navigate to="/login" replace />;
   return <Gate />;
 }
@@ -266,6 +267,7 @@ function OwnerRoot() {
 }
 
 export default function App() {
+  getShopigoTenantDomain();
   return (
     <AppErrorBoundary>
       <AuthProvider>

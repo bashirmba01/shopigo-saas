@@ -75,40 +75,6 @@ export default function AIAssistantWidget() {
         ]
       };
     }
-    if (currentPack === 'pharmacy') {
-      return {
-        titleEn: 'Pharmigo AI Copilot',
-        titleUr: 'فارمیگو میڈیکل AI کوپائلٹ',
-        badge: 'Pharmigo Cloud',
-        badgeColor: 'from-teal-500 to-emerald-600',
-        icon: '💊',
-        accentBg: 'bg-teal-500/10 border-teal-500/30 text-teal-400',
-        chips: [
-          ...baseActionChips,
-          { labelEn: '💊 Low Stock Medicines', labelUr: '💊 کم اسٹاک ادویات', q: 'konsi medicines aur formula salts kam stock par hain?' },
-          { labelEn: '⏰ FEFO Expiry Batches', labelUr: '⏰ ایکسپائری FEFO بیچز', q: 'agle 30 se 90 dinon mein konsi medicines expire ho rahi hain?' },
-          { labelEn: '📊 Today Pharmacy Sales', labelUr: '📊 آج کی میڈیکل سیلز', q: 'aaj pharmacy counter ki total sale aur cash collection kitni hai?' },
-          { labelEn: '🧾 Narcotics Register', labelUr: '🧾 نارکوٹک ادویات رجسٹر', q: 'controlled drugs aur narcotic register ka summary do' },
-        ]
-      };
-    }
-    if (currentPack === 'restaurant' || currentPack === 'hotel') {
-      return {
-        titleEn: 'Restaurant AI Copilot',
-        titleUr: 'ریسٹورنٹ و ہوٹل AI کوپائلٹ',
-        badge: 'KDS & Tables',
-        badgeColor: 'from-amber-500 to-orange-600',
-        icon: '🍽️',
-        accentBg: 'bg-amber-500/10 border-amber-500/30 text-amber-400',
-        chips: [
-          ...baseActionChips,
-          { labelEn: '🍳 Active KDS Orders', labelUr: '🍳 کچن KDS پینڈنگ آرڈرز', q: 'kitchen KDS mein kitnay orders pending ya cooking hain?' },
-          { labelEn: '🛵 Live Delivery Riders', labelUr: '🛵 لائیو رائیڈرز و ڈلیوری', q: 'online food delivery aur riders ki live status batao' },
-          { labelEn: '🍽️ Table Occupancy', labelUr: '🍽️ خالی اور بک شدہ ٹیبلز', q: 'restaurant tables ki occupancy rate aur khali tables kitnay hain?' },
-          { labelEn: '⭐ Top Selling Dishes', labelUr: '⭐ سب سے زیادہ بکنے والے کھانے', q: 'aaj sab se zyada konsay khanay sale huay hain?' },
-        ]
-      };
-    }
     if (['school', 'madrasa', 'campus', 'academic'].includes(currentPack)) {
       return {
         titleEn: 'Academic & Madrasa AI',

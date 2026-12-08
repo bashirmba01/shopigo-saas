@@ -20,6 +20,13 @@ import {
   IconCash, IconCard, IconSplit, IconCheck, IconBox, IconX, IconReceipt, IconPOS,
 } from '../components/icons';
 import ManagerPinModal from '../components/ManagerPinModal';
+import {
+  getProductPack,
+  getCategoryPack,
+  packMatches,
+  normalizeShopigoPack,
+} from '../utils/packFilter';
+export { getProductPack };
 
 export const SUITE_POS_META = {
   grocery: {
@@ -111,6 +118,15 @@ export const SUITE_POS_META = {
     cartTitleUr: 'آل اِن ون کارٹ',
     emptyHintEn: 'All products and multi-store items available',
     emptyHintUr: 'تمام اسٹورز اور ماڈیولز کے آئٹمز دستیاب ہیں',
+  },
+  electronics: {
+    icon: '📱',
+    nameEn: 'Electronics & Solar POS',
+    nameUr: 'الیکٹرانکس و سولر پی او ایس',
+    cartTitleEn: 'Electronics Cart',
+    cartTitleUr: 'الیکٹرانکس کارٹ',
+    emptyHintEn: 'Scan IMEI, serial number or product SKU',
+    emptyHintUr: 'آئی ایم ای آئی، سیریل یا آئٹم منتخب کریں',
   },
 };
 
@@ -258,74 +274,6 @@ function availStock(p, variant) {
   return Number(variant ? variant.stock_qty : (p?.stock_qty ?? 0)) || 0;
 }
 
-/**
- * Accurately resolve which business pack a product belongs to.
- * Supports explicit p.pack as well as intelligent heuristic matching
- * for legacy or cached offline products.
- */
-export function getProductPack(p) {
-  if (!p) return 'all';
-  if (p.pack && p.pack !== 'all') return p.pack;
-  const cat = (p.category || '').toLowerCase();
-  const name = (p.name || '').toLowerCase();
-
-  // Hotel / Lodging - isolated from Shopigo commercial RMS
-  if (cat.includes('hotel') || cat.includes('room') || name.includes('room charge')) {
-    return 'hotel';
-  }
-  // Atta Chakki & Flour Mill
-  if (
-    ['raw wheat', 'flour bags', 'by-products', 'byproduct', 'milling services', 'flour', 'grain', 'chakki'].some((k) => cat.includes(k)) ||
-    ['wheat', 'atta', 'chokar', 'maida', 'suji', 'grinding', 'peesai'].some((k) => name.includes(k) || cat.includes(k))
-  ) {
-    return 'chakki';
-  }
-  // Cosmetics & Beauty Store
-  if (
-    ['makeup', 'skincare', 'fragrances', 'haircare', 'nail & beauty', 'cosmetics', 'beauty'].some((k) => cat.includes(k)) ||
-    ['lipstick', 'face wash', 'shampoo', 'foundation', 'perfume', 'attar', 'nail polish', 'lotion', 'serum', 'eyeliner'].some((k) => name.includes(k))
-  ) {
-    return 'cosmetics';
-  }
-  // Grocery & Supermarket
-  if (
-    ['pulses & oil', 'rice & flour', 'beverages & snacks', 'household & soaps', 'grocery'].some((k) => cat.includes(k)) ||
-    ['sugar', 'cooking oil', 'rice', 'tea', 'detergent', 'dishwash', 'tissue'].some((k) => name.includes(k))
-  ) {
-    return 'grocery';
-  }
-  // Garments & Apparel
-  if (
-    ['suits & shirts', 'pants & trousers', 'ladies collection', 'footwear', 'garments'].some((k) => cat.includes(k)) ||
-    ['shirt', 'pant', 'trouser', 'shoe', 'kurta', 'dress'].some((k) => name.includes(k))
-  ) {
-    return 'garments';
-  }
-  // Hardware & Sanitary
-  if (
-    ['tools & machinery', 'sanitary & pipes', 'paints & chemicals', 'fittings & screws', 'hardware'].some((k) => cat.includes(k)) ||
-    ['wrench', 'drill', 'pipe', 'valve', 'screw', 'paint'].some((k) => name.includes(k))
-  ) {
-    return 'hardware';
-  }
-  // Pharmacy & Medical
-  if (
-    ['tablets & capsules', 'syrups & suspensions', 'injections', 'surgical & first aid', 'pharmacy', 'medicines'].some((k) => cat.includes(k)) ||
-    ['panadol', 'paracetamol', 'amoxil', 'disprin', 'syrup', 'tablet', 'capsule'].some((k) => name.includes(k))
-  ) {
-    return 'pharmacy';
-  }
-  // School & Campus
-  if (
-    ['books & syllabi', 'school uniforms', 'bags & stationery', 'campus'].some((k) => cat.includes(k)) ||
-    ['syllabus', 'notebook', 'uniform'].some((k) => name.includes(k))
-  ) {
-    return 'campus';
-  }
-
-  return p.pack || 'all';
-}
-
 export function getProductEmoji(p) {
   if (!p) return '📦';
   const name = `${p.name || ''} ${p.name_ur || ''}`.toLowerCase();
@@ -464,7 +412,7 @@ export default function POS() {
   const [discount, setDiscount] = useState(0);
   const [taxRate, setTaxRate] = useState(0);
   const [store, setStore] = useState({});
-  const [activePack, setActivePack] = useState(() => localStorage.getItem('shopigo_active_pack') || 'retail');
+  const [activePack, setActivePack] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
   const [suiteModalOpen, setSuiteModalOpen] = useState(false);
   const [cardAuthCode, setCardAuthCode] = useState('');
   const [cardNetwork, setCardNetwork] = useState('Visa');
@@ -482,7 +430,7 @@ export default function POS() {
   // Listen to business pack changes dispatched by Topbar switcher or Settings
   useEffect(() => {
     const onPackChange = (e) => {
-      const p = e.detail?.pack || localStorage.getItem('shopigo_active_pack') || 'retail';
+      const p = normalizeShopigoPack(e.detail?.pack || localStorage.getItem('shopigo_active_pack') || 'grocery');
       setActivePack(p);
       setStore((prev) => ({ ...prev, business_pack: p }));
       setCategory(''); // reset category filter to All on pack switch
@@ -491,8 +439,8 @@ export default function POS() {
     return () => window.removeEventListener('shopigo_pack_changed', onPackChange);
   }, []);
 
-  const currentPackKey = activePack || store.business_pack || 'retail';
-  const suiteMeta = SUITE_POS_META[currentPackKey] || SUITE_POS_META.retail;
+  const currentPackKey = normalizeShopigoPack(activePack || store.business_pack || 'grocery');
+  const suiteMeta = SUITE_POS_META[currentPackKey] || SUITE_POS_META.grocery;
 
   const [variantFor, setVariantFor] = useState(null);
   const [payOpen, setPayOpen] = useState(false);
@@ -646,7 +594,7 @@ export default function POS() {
         }
         if (smap.tax_rate !== undefined) setTaxRate(Number(smap.tax_rate) || 0);
         setStore(smap);
-        const storedActivePack = localStorage.getItem('shopigo_active_pack') || smap.business_pack || 'retail';
+        const storedActivePack = normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || smap.business_pack || 'grocery');
         setActivePack(storedActivePack);
         return cached.length > 0;
       } catch {
@@ -725,9 +673,10 @@ export default function POS() {
         sort_order: Number(catSort) || 0,
       };
       if (catEditing) {
-        const res = await api(`/api/categories/${catEditing.id}`, { method: 'PUT', body });
+        const key = encodeURIComponent(catEditing.id || catEditing.name);
+        const res = await api(`/api/categories/${key}`, { method: 'PUT', body });
         const updated = { ...catEditing, ...res };
-        setDbCategories((prev) => prev.map((x) => (x.id === catEditing.id ? updated : x)));
+        setDbCategories((prev) => prev.map((x) => ((x.id || x.name) === (catEditing.id || catEditing.name) ? updated : x)));
         await db.categories.put(updated).catch(() => {});
         toast.success(lang === 'ur' ? 'زمرہ کامیابی سے تبدیل ہو گیا' : 'Category updated');
       } else {
@@ -750,8 +699,9 @@ export default function POS() {
 
   const deleteCategory = async (c) => {
     try {
-      await api(`/api/categories/${c.id}`, { method: 'DELETE' });
-      setDbCategories((prev) => prev.filter((x) => x.id !== c.id));
+      const key = encodeURIComponent(c.id || c.name);
+      await api(`/api/categories/${key}`, { method: 'DELETE' });
+      setDbCategories((prev) => prev.filter((x) => (x.id || x.name) !== (c.id || c.name)));
       await db.categories.delete(c.name).catch(() => {});
       if (category.toLowerCase() === (c.name || '').toLowerCase()) setCategory('');
       setCatToDelete(null);
@@ -799,13 +749,6 @@ export default function POS() {
     searchRef.current?.focus();
   }, []);
 
-  const packMatches = (resolvedPack, targetPack) => {
-    if (!targetPack || targetPack === 'all') return true;
-    if (targetPack === 'hardware' || targetPack === 'retail') return resolvedPack === 'hardware' || resolvedPack === 'retail' || resolvedPack === 'all';
-    if (targetPack === 'distribution') return ['distribution', 'grocery', 'cosmetics', 'retail', 'all'].includes(resolvedPack);
-    return resolvedPack === targetPack || resolvedPack === 'all';
-  };
-
   const suiteCategories = useMemo(() => {
     const list = [];
     const seen = new Set();
@@ -813,7 +756,7 @@ export default function POS() {
     // 1. Categories from DB matching this pack (or all commercial packs if in 'all' mode)
     (dbCategories || []).forEach((c) => {
       if (!c || !c.name) return;
-      const cPack = c.pack || 'all';
+      const cPack = getCategoryPack(c);
       if (['hotel', 'pharmacy', 'campus', 'restaurant'].includes(cPack)) return;
       const packMatch = currentPackKey === 'all' || packMatches(cPack, currentPackKey);
       const nameKey = String(c.name).trim().toLowerCase();
@@ -825,7 +768,9 @@ export default function POS() {
 
     // 2. Built-in default categories for this pack
     const defaults = currentPackKey === 'all'
-      ? Object.values(SUITE_DEFAULT_CATS).flat()
+      ? Object.entries(SUITE_DEFAULT_CATS)
+          .filter(([k]) => !['pharmacy', 'campus', 'hotel', 'restaurant'].includes(k))
+          .flatMap(([, cats]) => cats)
       : (SUITE_DEFAULT_CATS[currentPackKey] || []);
     (defaults || []).forEach((c) => {
       if (!c || !c.name) return;
@@ -3633,7 +3578,7 @@ export default function POS() {
                     >
                       ✏️
                     </button>
-                    {c.id && (
+                    {(c.id || c.name) && (
                       <button
                         type="button"
                         onClick={() => setCatToDelete(c)}

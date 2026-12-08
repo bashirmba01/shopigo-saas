@@ -335,20 +335,21 @@ export default function Reports() {
 
       <div className="grid lg:grid-cols-[220px_1fr] gap-6 items-start">
         {/* Left: report list */}
-        <div className="card p-2 print:hidden">
+        <div className="card p-2.5 rounded-2xl space-y-1 print:hidden border border-line dark:border-white/10">
           {REPORTS.map((r) => (
             <button
               key={r.id}
               type="button"
               onClick={() => setActiveId(r.id)}
               className={cx(
-                'w-full text-start px-4 py-3 rounded-[8px] text-[15px] font-semibold transition min-h-[44px]',
+                'w-full text-start px-3.5 py-2.5 rounded-xl text-[14px] transition-all min-h-[42px] flex items-center justify-between cursor-pointer',
                 activeId === r.id
-                  ? 'bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent border-s-4 border-accent'
-                  : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5'
+                  ? 'bg-gradient-to-r from-lime-400 to-emerald-400 text-slate-950 font-black shadow-md shadow-emerald-500/20'
+                  : 'text-gray-700 dark:text-gray-300 font-semibold hover:bg-gray-100 dark:hover:bg-white/[0.06]'
               )}
             >
               <span className={fontCls}>{t(r.labelKey)}</span>
+              {activeId === r.id && <span className="w-1.5 h-1.5 rounded-full bg-slate-950 shrink-0" />}
             </button>
           ))}
         </div>
@@ -417,11 +418,17 @@ export default function Reports() {
                     <div className="h-[260px] mb-5" dir="ltr">
                       <ResponsiveContainer width="100%" height="100%">
                         <BarChart data={chartData} margin={{ top: 8, right: 8, left: 8, bottom: 8 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.15} />
+                          <defs>
+                            <linearGradient id="shopRepCapGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#bdf246" />
+                              <stop offset="100%" stopColor="#10b981" />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.12} />
                           <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-20} height={50} />
                           <YAxis tick={{ fontSize: 11 }} width={70} />
                           <Tooltip content={<ChartTooltip format={(v) => fmtRs(v)} />} />
-                          <Bar dataKey="value" fill="#0E9F6E" radius={[6, 6, 0, 0]} animationDuration={800} animationEasing="ease-out" />
+                          <Bar dataKey="value" fill="url(#shopRepCapGrad)" radius={[10, 10, 4, 4]} animationDuration={800} animationEasing="ease-out" />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>

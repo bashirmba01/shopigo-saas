@@ -4,6 +4,7 @@ import { useToast } from '../toast';
 import { Button, Select, Input, Modal, cx } from '../components/ui';
 import { IconBox, IconSearch, IconReceipt, IconPrint, IconPlus } from '../components/icons';
 import { QRCodeSVG } from 'qrcode.react';
+import { getProductPack, isForeignPack } from '../utils/packFilter';
 
 const PRESETS = {
   apparel: {
@@ -22,7 +23,7 @@ const PRESETS = {
     colors: ['Black', 'Brown', 'Tan', 'White', 'Navy Blue'],
   },
   uniform: {
-    label: '🎓 School & Madrasa Uniform',
+    label: '🎓 School & University Uniform',
     sizes: ['24', '26', '28', '30', '32', '34', '36', '38', 'S', 'M', 'L'],
     colors: ['White', 'Navy Blue', 'Khaki', 'Sky Blue', 'Black', 'Grey'],
   },
@@ -55,10 +56,18 @@ export default function UniformMatrix() {
         api('/api/products'),
         settingsApi.get().catch(() => ({})),
       ]);
-      const list = Array.isArray(pRes) ? pRes : pRes.products || [];
+      const rawList = Array.isArray(pRes) ? pRes : pRes.products || [];
+      const activePack = String(localStorage.getItem('shopigo_active_pack') || cfg?.business_pack || 'garments').toLowerCase();
+      const garmentItems = rawList.filter((p) => {
+        const rp = getProductPack(p);
+        if (isForeignPack(rp)) return false;
+        if (rp === 'garments') return true;
+        return activePack === 'all' && Array.isArray(p.variants) && p.variants.length > 0 && !['grocery', 'chakki'].includes(rp);
+      });
+      const list = garmentItems.length > 0 ? garmentItems : rawList.filter((p) => !isForeignPack(getProductPack(p)));
       setProducts(list);
       setStoreCfg(cfg || {});
-      if (list.length > 0 && !selectedProduct) {
+      if (list.length > 0 && (!selectedProduct || !list.some((x) => String(x.id) === String(selectedProduct)))) {
         setSelectedProduct(String(list[0].id));
       }
     } catch (err) {

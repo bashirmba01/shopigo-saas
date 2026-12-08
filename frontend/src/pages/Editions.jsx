@@ -17,8 +17,15 @@ export const EDITIONS = [
     descUr: '1,00,000 ادویات کیٹالاگ، جنرک فارمولا، FEFO بیچ ایکسپائری الرٹ، نارکوٹک رجسٹر، ملٹی کاؤنٹر ٹوکن بلنگ۔',
     priceLifetime: '$120 Lifetime', priceSaas: '$5 / mo',
     platform: 'Desktop App + Cloud Web + SaaS',
+    featuresEn: [
+      '💊 100,000+ Medicine catalog with generic salts & prices',
+      '📋 Narcotics register (Schedule & controlled drugs)',
+      '⏰ FEFO batch expiry alerts 30 / 60 / 90 days ahead',
+      '⚡ Multi-counter token billing & cash collection',
+      '🏥 Multi-branch centralized control & cloud sync',
+      '🖨️ A4 / 80mm thermal receipts & prescriptions'
+    ],
     features: [
-      '💊 100,000+ ادویات کیٹالاگ مع جنرک نام و قیمتیں',
       '📋 نارکوٹک ریجسٹر (مرفین / شیڈول ادویات)',
       '⏰ FEFO بیچ ایکسپائری الرٹ 30 / 60 / 90 دن پہلے',
       '⚡ کاؤنٹر ٹوکن بلنگ مع مین ایڈمن کیشئر کلیکشن',
@@ -28,19 +35,27 @@ export const EDITIONS = [
   },
   {
     id: 'academic', code: 'SCH', icon: '🏫', accent: 'blue',
-    titleEn: 'School & Madrasa Hybrid ERP',
-    titleUr: 'اسکول و جامعہ اسلامیہ ہائبرڈ ای آر پی',
-    descEn: 'Unified academic suite: Admissions, 3-part bank fee challans, DMC marksheets, Quran Hifz diary, hostel, timetable & payroll.',
-    descUr: 'مکمل تعلیمی نظام: داخلے، 3 کاپی بینک فیس چالان، امتحانی ڈی ایم سی رزلٹ کارڈ، حفظ قرآن ڈائری، دارالاقامہ اور پے رول۔',
+    titleEn: 'School & University Hybrid ERP',
+    titleUr: 'اسکول، کالج و یونیورسٹی ہائبرڈ ای آر پی',
+    descEn: 'Unified academic suite: Admissions, 3-part bank fee challans, DMC & transcripts, student portal, hostel, timetable & payroll.',
+    descUr: 'مکمل تعلیمی نظام: داخلے، 3 کاپی بینک فیس چالان، امتحانی ڈی ایم سی و ٹرانسکرپٹ، اسٹوڈنٹ پورٹل، ہاسٹل اور پے رول۔',
     priceLifetime: '$120 Lifetime', priceSaas: '$5 / mo',
     platform: 'Desktop App + Cloud Web + SaaS',
     features: [
-      '🎓 اسکول و جامعہ داخلے، طالب علم و اساتذہ کارڈز مع کیو آر',
+      '🎓 اسکول و یونیورسٹی داخلے، طالب علم و اساتذہ کارڈز مع کیو آر',
       '🧾 3 کاپی بینک فیس چالان واؤچر و خودکار ماہانہ وصولی',
       '📊 امتحانات ڈی ایم سی (DMC) مارک شیٹ مع پوزیشن و گریڈز',
-      '📗 روزانہ حفظ قرآن ڈائری (سبق، سبقی، منزل) و دارالاقامہ ہاسٹل',
+      '📗 تعلیمی ڈائری، کیمپس پورٹل اور ہاسٹل مینجمنٹ',
       '⏰ ٹائم ٹیبل کلیش ڈیٹیکشن انجن اور بائیو میٹرک حاضری',
       '💻 ڈیسک ٹاپ ونڈو، کلاؤڈ پورٹل اور والدین ایس ایم ایس الرٹس'
+    ],
+    featuresEn: [
+      '🎓 School & University admissions, QR student & faculty IDs',
+      '🧾 3-part bank fee chalans & automated monthly billing',
+      '📊 Exams DMC transcripts, merit rankings & grade reports',
+      '📗 Daily academic progress diary, parent portal & hostel',
+      '⏰ Timetable clash detection & QR/biometric attendance',
+      '💻 Desktop app, cloud portal & automated parent SMS alerts'
     ],
   },
   {
@@ -51,6 +66,14 @@ export const EDITIONS = [
     descUr: 'ٹیبل پی او ایس، کچن ڈسپلے اسکرین (KDS)، ٹیک اوے و ڈیلیوری، روم بکنگ گرڈ، شناختی کارڈ اسکینر اور ماسٹر فولیو بلنگ۔',
     priceLifetime: '$120 Lifetime', priceSaas: '$5 / mo',
     platform: 'Desktop App + Cloud Web + SaaS',
+    featuresEn: [
+      '🍽️ Table POS, Kitchen Display System (KDS) & Chef Screen',
+      '🛵 Takeaway, delivery riders & Under Taken order management',
+      '🏨 Room booking grid, guest check-in/out & ID tracking',
+      '🛎️ Individual room service orders & master folio billing',
+      '🧹 Housekeeping tracker, tasks & kitchen inventory control',
+      '💻 Desktop master app, waiter mobile POS & cloud reports'
+    ],
     features: [
       '🍽️ ٹیبل پی او ایس، کچن ڈسپلے اسکرین (KDS) اور شیف اسکرین',
       '🛵 ٹیک اوے، ڈیلیوری اور انڈر ٹیکن (UT) آرڈرز مینجمنٹ',
@@ -68,6 +91,14 @@ export const EDITIONS = [
     descUr: 'کینڈیلا سے ایڈوانسڈ ریٹیل سسٹم: گروسری، گارمنٹس و جوتے (سائز کلر میٹرکس)، ہارڈویئر، آٹا چکی اور ہول سیل۔',
     priceLifetime: '$120 Lifetime', priceSaas: '$5 / mo',
     platform: 'Desktop App + Cloud Web + SaaS',
+    featuresEn: [
+      '👗 Size (S/M/L/XL) & color matrix with barcode sticker printing',
+      '🛒 Fast barcode grocery POS with digital weighing scale support',
+      '🌾 Atta Chakki grain milling, peesai ledger & 5-50kg bag packing',
+      '🔧 Hardware multi-unit POS, contractor khata & sales quotes',
+      '⚡ Advanced counter token slip & cashier collection tracking',
+      '💻 Desktop master app, tablet/mobile POS & instant cloud sync'
+    ],
     features: [
       '👗 کینڈیلا سٹائل سائز (S/M/L/XL) × رنگ میٹرکس اور بارکوڈ پرنٹنگ',
       '🛒 فاسٹ بارکوڈ گروسری پی او ایس مع ڈیجیٹل ویٹنگ اسکیل',
@@ -430,8 +461,8 @@ export default function Editions() {
           </h1>
           <p className={'text-sm text-blue-200/80 ' + (isUr ? 'font-urdu leading-loose' : '')}>
             {isUr
-              ? 'فارمیگو کلاؤڈ، اسکول و مدرسہ، ہوٹل و ریسٹورنٹ، اور شوپیگو ریٹیل۔ ہر سافٹ ویئر کے لیے ڈیسک ٹاپ ایپ، ویب پورٹل اور SaaS کلاؤڈ دستیاب ہے۔'
-              : 'Pharmigo Cloud, School & Madrasa, Hospitality Suite, and Shopigo Commercial RMS. Complete with Desktop App, Cloud Web and SaaS for every edition.'}
+              ? 'فارمیگو کلاؤڈ، اسکول و یونیورسٹی، ہوٹل و ریسٹورنٹ، اور شوپیگو ریٹیل۔ ہر سافٹ ویئر کے لیے ڈیسک ٹاپ ایپ، ویب پورٹل اور SaaS کلاؤڈ دستیاب ہے۔'
+              : 'Pharmigo Cloud, School & University, Hospitality Suite, and Shopigo Commercial RMS. Complete with Desktop App, Cloud Web and SaaS for every edition.'}
           </p>
           <div className="flex items-center justify-center gap-3 pt-2">
             <Link
@@ -537,7 +568,7 @@ export default function Editions() {
               {isUr ? 'نمایاں اور خصوصی خصوصیات (Key Highlights):' : 'Specialized Features Included:'}
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {currentEdition.features.map((feat, idx) => (
+              {(isUr ? currentEdition.features : (currentEdition.featuresEn || currentEdition.features)).map((feat, idx) => (
                 <div key={idx} className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs font-semibold text-slate-200 flex items-center gap-2.5">
                   <span className={'w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[10px] font-black text-slate-950 ' + acc.dot}>✓</span>
                   <span className={fc}>{feat}</span>

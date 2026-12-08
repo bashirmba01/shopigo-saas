@@ -2,7 +2,6 @@
 /* I18N: {
   "en": {
     "cfg.tab.business": "Business",
-    "cfg.tab.institute": "Institute & Prints",
     "cfg.tab.receipt": "Receipt",
     "cfg.tab.taxfbr": "Tax & FBR",
     "cfg.tab.users": "Users",
@@ -75,24 +74,13 @@
     "cfg.packWarnTitle": "Change business pack?",
     "cfg.packWarnMsg": "Modules will appear or disappear in the sidebar. Your sales, stock and user data are NOT affected.",
     "cfg.packChanged": "Business pack updated",
-    "cfg.pack.all": "Mega All-in-One ERP",
-    "cfg.pack.campus": "Campus All-in-One",
-    "cfg.pack.school": "School Suite",
-    "cfg.pack.madrasa": "Madrasa Suite",
-    "cfg.pack.pharmacy": "Pharmacy",
+    "cfg.pack.all": "All Shopigo Commercial Modules",
     "cfg.pack.retail": "Retail",
     "cfg.pack.grocery": "Grocery",
-    "cfg.pack.restaurant": "Restaurant",
-    "cfg.pack.hotel": "Hotel-lite",
     "cfg.pack.services": "Services",
-    "cfg.pack.allD": "Campus + Madrasa + Pharmacy + Restaurant + Hotel + Retail (All Modules Unlocked)",
-    "cfg.pack.campusD": "Complete School & Madrasa ERP + POS & Uniform Store",
-    "cfg.pack.schoolD": "Classes, Timetable clash engine, Admissions, Attendance, Exams DMC & Challans",
-    "cfg.pack.madrasaD": "Classes, Students, Attendance, Fees & Quran Hifz Progress Diary",
-    "cfg.pack.pharmacyD": "Medicine Catalog, Generic Salts, Batch & Expiry Tracking, Racks",
+    "cfg.pack.allD": "Retail + Grocery + Atta Chakki + Garments + Cosmetics + Hardware + Distribution (All Commercial Modules)",
     "cfg.pack.retailD": "Billing + stock",
     "cfg.pack.groceryD": "Adds expiry & batch tracking",
-    "cfg.pack.restaurantD": "Adds tables & kitchen display",
     "cfg.pack.chakki": "Atta Chakki & Flour Mill",
     "cfg.pack.chakkiD": "Wheat procurement, grinding (peesai/katai), milling runs & 5-50kg bagging",
     "cfg.pack.garments": "Garments & Cloth POS",
@@ -103,12 +91,10 @@
     "cfg.pack.hardwareD": "Multi-unit sales, contractor credit khata & quotations",
     "cfg.pack.cosmetics": "Cosmetics & Beauty Store",
     "cfg.pack.cosmeticsD": "Makeup shades, skincare, perfumes & expiry tracking",
-    "cfg.pack.hotelD": "Adds rooms & folio billing",
     "cfg.pack.servicesD": "Adds appointments & commission"
   },
   "ur": {
     "cfg.tab.business": "کاروبار",
-    "cfg.tab.institute": "ادارہ و پرنٹس",
     "cfg.tab.receipt": "رسید",
     "cfg.tab.taxfbr": "ٹیکس اور ایف بی آر",
     "cfg.tab.users": "صارفین",
@@ -181,20 +167,11 @@
     "cfg.packWarnTitle": "کیا بزنس پیک تبدیل کریں؟",
     "cfg.packWarnMsg": "سائیڈبار میں ماڈیولز ظاہر ہوں گے یا چھپیں گے۔ آپ کی فروخت، اسٹاک اور صارفین کا ڈیٹا متاثر نہیں ہوگا۔",
     "cfg.packChanged": "بزنس پیک اپ ڈیٹ ہو گیا",
-    "cfg.pack.campus": "کیمپس آل ان ون",
-    "cfg.pack.school": "اسکول سوٹ",
-    "cfg.pack.madrasa": "مدرسہ سوٹ",
     "cfg.pack.retail": "ریٹیل",
     "cfg.pack.grocery": "گروسری",
-    "cfg.pack.restaurant": "ریسٹورنٹ",
-    "cfg.pack.hotel": "ہوٹل",
     "cfg.pack.services": "سروسز",
-    "cfg.pack.campusD": "مکمل اسکول اور مدرسہ ای آر پی + پی او ایس اور یونیفارم اسٹور",
-    "cfg.pack.schoolD": "کلاسز، ٹائم ٹیبل کلیش انجن، داخلے، حاضری، امتحانات ڈی ایم سی اور فیس چالان",
-    "cfg.pack.madrasaD": "کلاسز، طلباء، حاضری، فیس اور روزانہ حفظ قران ڈائری",
     "cfg.pack.retailD": "بلنگ + اسٹاک",
     "cfg.pack.groceryD": "ایکسپائری اور بیچ ٹریکنگ شامل",
-    "cfg.pack.restaurantD": "ٹیبلز اور کچن ڈسپلے شامل",
     "cfg.pack.chakki": "آٹا چکی و غلہ منڈی",
     "cfg.pack.chakkiD": "گندم اسٹاک، پسائی کٹوتی/نقد کاؤنٹر، ملنگ رن کھات نقصان و تھیلا پیکنگ",
     "cfg.pack.garments": "کپڑے و جوتے (کینڈیلا میٹرکس)",
@@ -207,7 +184,6 @@
     "cfg.pack.cosmeticsD": "میک اپ شیڈز، سکن کیئر، پرفیومز اور ایکسپائری ٹریکنگ",
     "cfg.pack.all": "مکمل جنرل ریٹیل و سپر اسٹور",
     "cfg.pack.allD": "گروسری، گارمنٹس، ہارڈویئر، چکی اور کاسمیٹکس سب شامل",
-    "cfg.pack.hotelD": "کمرے اور فولیو بلنگ شامل",
     "cfg.pack.servicesD": "اپائنٹمنٹس اور کمیشن شامل"
   }
 } */
@@ -225,12 +201,12 @@ import { LicenseCard } from './License';
 import { IconPlus, IconGear, IconUser } from '../components/icons';
 import { autoBackupService } from '../services/autoBackupService';
 import CashMemoInvoice, { CASHMEMO_PRESETS } from '../components/CashMemoInvoice';
+import { normalizeShopigoPack } from '../utils/packFilter';
 
 const TABS = [
   { id: 'business', labelKey: 'cfg.tab.business', icon: '🏢', desc: 'Business Model, Store Name & Address' },
   { id: 'ai', labelKey: 'cfg.tab.ai', icon: '🤖', desc: 'Google Gemini AI Copilot & Business Intelligence' },
   { id: 'receipt', labelKey: 'cfg.tab.receipt', icon: '🧾', desc: '80mm Thermal, Wholesale Cash Memo & A4 Layout' },
-  { id: 'institute', labelKey: 'cfg.tab.institute', icon: '📑', desc: 'Fee Vouchers, Bank Accounts & Signatures' },
   { id: 'taxfbr', labelKey: 'cfg.tab.taxfbr', icon: '⚖️', desc: 'FBR Digital POS Integration & GST' },
   { id: 'users', labelKey: 'cfg.tab.users', icon: '👥', desc: 'Cashier Staff, Roles & Counter PINs' },
   { id: 'subscription', labelKey: 'cfg.tab.subscription', icon: '💎', desc: 'SaaS License, Plan Status & Renewal' },
@@ -356,7 +332,6 @@ const ALERT_TPL_ORDER = [
   'expiry_alert',
   'receipt_share',
   'dayclose_summary',
-  'kot_ready_customer',
 ];
 const ALERT_TPL_VARS = {
   udhar_reminder: '{{shop}} {{name}} {{amount}} {{date}}',
@@ -364,7 +339,6 @@ const ALERT_TPL_VARS = {
   expiry_alert: '{{shop}} {{count}} {{items}}',
   receipt_share: '{{shop}} {{invoice}} {{date}} {{amount}} {{name}}',
   dayclose_summary: '{{shop}} {{date}} {{expected}} {{counted}} {{difference}}',
-  kot_ready_customer: '{{shop}} {{name}} {{invoice}}',
 };
 
 function AlertsTab({ t, toast, fontCls, isAdmin }) {
@@ -635,7 +609,7 @@ export default function Settings() {
   const [showGroqKey, setShowGroqKey] = useState(false);
 
   // Business
-  const [businessModel, setBusinessModel] = useState(() => localStorage.getItem('shopigo_business_model') || 'grocery');
+  const [businessModel, setBusinessModel] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_business_model') || localStorage.getItem('shopigo_active_pack') || 'grocery'));
   const [storeName, setStoreName] = useState('');
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
   const [storeAddress, setStoreAddress] = useState('');
@@ -644,24 +618,6 @@ export default function Settings() {
   const [cardTerminalId, setCardTerminalId] = useState(() => localStorage.getItem('shopigo_card_terminal_id') || 'POS-01');
   const [cardSurcharge, setCardSurcharge] = useState(() => localStorage.getItem('shopigo_card_surcharge') || '0');
 
-  // Institute & Prints Customizer
-  const [schoolName, setSchoolName] = useState('');
-  const [schoolNameUr, setSchoolNameUr] = useState('');
-  const [schoolLogo, setSchoolLogo] = useState('');
-  const [schoolMotto, setSchoolMotto] = useState('');
-  const [schoolAddress, setSchoolAddress] = useState('');
-  const [schoolPhone, setSchoolPhone] = useState('');
-  const [schoolEmail, setSchoolEmail] = useState('');
-  const [schoolWebsite, setSchoolWebsite] = useState('');
-  const [bankName, setBankName] = useState('');
-  const [bankAccountTitle, setBankAccountTitle] = useState('');
-  const [bankAccountNo, setBankAccountNo] = useState('');
-  const [bankIban, setBankIban] = useState('');
-  const [challanTerms, setChallanTerms] = useState('');
-  const [signatoryIncharge, setSignatoryIncharge] = useState('');
-  const [signatoryController, setSignatoryController] = useState('');
-  const [signatoryPrincipal, setSignatoryPrincipal] = useState('');
-  const [signatoryAccountant, setSignatoryAccountant] = useState('');
   // Receipt
   const [receiptHeader, setReceiptHeader] = useState('');
   const [receiptFooter, setReceiptFooter] = useState('');
@@ -707,11 +663,10 @@ export default function Settings() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const fileRef = useRef(null);
   // Pack
-  const [pack, setPack] = useState('retail');
-  const [packPick, setPackPick] = useState('retail');
+  const [pack, setPack] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
+  const [packPick, setPackPick] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
   const [packWarnOpen, setPackWarnOpen] = useState(false);
   const [packBusy, setPackBusy] = useState(false);
-  const [kotThreshold, setKotThreshold] = useState('15');
 
   // Users
   const [users, setUsers] = useState([]);
@@ -752,7 +707,7 @@ export default function Settings() {
         setCurrency(curr);
         localStorage.setItem('shopigo_currency', curr);
 
-        const logo = s?.logo_url || s?.school_logo || localStorage.getItem('shopigo_store_logo') || '';
+        const logo = s?.logo_url || localStorage.getItem('shopigo_store_logo') || '';
         setStoreLogo(logo);
         if (logo) localStorage.setItem('shopigo_store_logo', logo);
 
@@ -768,24 +723,6 @@ export default function Settings() {
         setGeminiApiKey(s?.gemini_api_key || '');
         setGroqApiKey(s?.groq_api_key || '');
         setAiPersona(s?.ai_persona || 'business_copilot');
-
-        setSchoolName(s?.school_name || s?.store_name || '');
-        setSchoolNameUr(s?.school_name_ur || '');
-        setSchoolLogo(s?.school_logo || s?.logo_url || '');
-        setSchoolMotto(s?.school_motto || '');
-        setSchoolAddress(s?.school_address || s?.store_address || '');
-        setSchoolPhone(s?.school_phone || s?.store_phone || '');
-        setSchoolEmail(s?.school_email || '');
-        setSchoolWebsite(s?.school_website || '');
-        setBankName(s?.bank_name || 'Meezan Bank Ltd / Allied Bank / HBL');
-        setBankAccountTitle(s?.bank_account_title || '');
-        setBankAccountNo(s?.bank_account_no || '');
-        setBankIban(s?.bank_iban || '');
-        setChallanTerms(s?.challan_terms || '1. Fee must be deposited before 10th of every month.\n2. Late fee Rs. 50 per day after due date.\n3. Bank will not accept payments without this official voucher.');
-        setSignatoryIncharge(s?.signatory_incharge || 'Class Incharge / ناظم تعلیمات');
-        setSignatoryController(s?.signatory_controller || 'Controller of Examination / ناظم امتحانات');
-        setSignatoryPrincipal(s?.signatory_principal || 'Principal / مہتمم / صدر');
-        setSignatoryAccountant(s?.signatory_accountant || 'Accounts Officer / خزانچی');
 
         setReceiptHeader(s?.receipt_header || '');
         setReceiptFooter(s?.receipt_footer || '');
@@ -810,14 +747,12 @@ export default function Settings() {
           localStorage.setItem('shopigo_country_phone_code', String(s.country_phone_code));
         }
         setAutoBackup(s?.auto_backup !== false);
-        const p = s?.business_pack || 'retail';
+        const p = normalizeShopigoPack(s?.business_pack || 'grocery');
         setPack(p);
         setPackPick(p);
-        if (s?.business_model) {
-          setBusinessModel(s.business_model);
-          localStorage.setItem('shopigo_business_model', s.business_model);
-        }
-        setKotThreshold(String(s?.kot_ready_threshold_min ?? '15'));
+        const bmNorm = normalizeShopigoPack(s?.business_model || p);
+        setBusinessModel(bmNorm);
+        localStorage.setItem('shopigo_business_model', bmNorm);
       } catch (err) {
         if (alive && err?.message !== 'UNAUTHORIZED') toast.error(err.message);
       } finally {
@@ -926,8 +861,8 @@ export default function Settings() {
       store_address: storeAddress.trim(),
       store_phone: storePhone.trim(),
       currency: currency.trim() || 'PKR',
-      logo_url: storeLogo || undefined,
-      school_logo: storeLogo || undefined,
+      logo_url: storeLogo || '',
+      store_logo: storeLogo || '',
       business_model: businessModel,
       business_pack: targetPack,
       card_terminal_id: cardTerminalId.trim(),
@@ -936,30 +871,6 @@ export default function Settings() {
     });
     window.dispatchEvent(new CustomEvent('shopigo_settings_updated'));
     window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: targetPack, suiteId: businessModel } }));
-  };
-
-  const saveInstitute = (e) => {
-    e.preventDefault();
-    saveSettings({
-      school_name: schoolName.trim(),
-      school_name_ur: schoolNameUr.trim(),
-      school_logo: schoolLogo,
-      logo_url: schoolLogo || undefined,
-      school_motto: schoolMotto.trim(),
-      school_address: schoolAddress.trim(),
-      school_phone: schoolPhone.trim(),
-      school_email: schoolEmail.trim(),
-      school_website: schoolWebsite.trim(),
-      bank_name: bankName.trim(),
-      bank_account_title: bankAccountTitle.trim(),
-      bank_account_no: bankAccountNo.trim(),
-      bank_iban: bankIban.trim(),
-      challan_terms: challanTerms.trim(),
-      signatory_incharge: signatoryIncharge.trim(),
-      signatory_controller: signatoryController.trim(),
-      signatory_principal: signatoryPrincipal.trim(),
-      signatory_accountant: signatoryAccountant.trim(),
-    });
   };
 
   const applyCashMemoPreset = (presetKey) => {
@@ -988,8 +899,8 @@ export default function Settings() {
       logo_enabled: logoEnabled,
       paper_size: paperSize,
       fbr_qr: fbrQr,
-      logo_url: schoolLogo || undefined,
-      school_logo: schoolLogo || undefined,
+      logo_url: storeLogo || '',
+      store_logo: storeLogo || '',
       cashmemo_title: cashmemoTitle.trim(),
       cashmemo_columns: cashmemoCols,
       cashmemo_sections: cashmemoSections,
@@ -1882,9 +1793,14 @@ export default function Settings() {
               <Field label={lang === 'ur' ? 'دکان / کاروبار کا مونوگرام / لوگو' : 'Store / Business Logo'}>
                 <ImageUpload
                   value={storeLogo}
-                  onChange={(val) => {
-                    setStoreLogo(val);
-                    localStorage.setItem('shopigo_store_logo', val || '');
+                  onChange={async (val) => {
+                    const cleanVal = val || '';
+                    setStoreLogo(cleanVal);
+                    localStorage.setItem('shopigo_store_logo', cleanVal);
+                    try {
+                      await api('/api/settings', { method: 'PUT', body: { logo_url: cleanVal, store_logo: cleanVal } });
+                      window.dispatchEvent(new CustomEvent('shopigo_settings_updated'));
+                    } catch {}
                   }}
                   label={lang === 'ur' ? 'لوگو تصویر اپلوڈ کریں' : 'Upload Store Logo'}
                   hint={lang === 'ur' ? 'PNG, JPG یا WEBP (یہ لوگو ٹاپ بار، لاگ ان سکرین اور رسیدوں پر ظاہر ہوگا)' : 'PNG, JPG or WEBP (Displays on Topbar, Login screen, Invoices & Receipts)'}
@@ -2096,188 +2012,6 @@ export default function Settings() {
 
           <Button type="submit" disabled={saving} className="!min-h-[48px] !text-base font-bold">
             {saving ? '…' : (lang === 'ur' ? 'تمام کاروباری ترتیبات محفوظ کریں' : t('set.save'))}
-          </Button>
-        </form>
-      )}
-
-      {/* INSTITUTE & PRINTS CUSTOMIZER */}
-      {tab === 'institute' && (
-        <form onSubmit={saveInstitute} className="card p-6 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-line dark:border-white/10 gap-2">
-            <div>
-              <SectionTitle fontCls={fontCls}>
-                {lang === 'ur' ? 'تعلیمی ادارہ، اسناد و پرنٹنگ ترتیبات' : 'Institute & Print Customizer'}
-              </SectionTitle>
-              <p className="text-xs text-muted">
-                {lang === 'ur'
-                  ? 'یہ ترتیبات رزلٹ کارڈ (DMC)، فیس چالان، طلباء کارڈ اور رسیدوں پر خودکار لاگو ہوتی ہیں۔'
-                  : 'Customise official headers, logos, fee challan bank accounts, and signature stamps across DMC, Vouchers, and ID cards.'}
-              </p>
-            </div>
-            <Button type="submit" disabled={saving}>
-              {saving ? '…' : (lang === 'ur' ? 'محفوظ کریں' : 'Save Institute Settings')}
-            </Button>
-          </div>
-
-          {/* Logo & Institute Header */}
-          <div className="space-y-4">
-            <h3 className="text-sm font-bold text-gray-800 dark:text-gray-200 uppercase tracking-wide">
-              {lang === 'ur' ? '۱۔ ادارہ کا نام و مونوگرام (لوگو)' : '1. Official Branding & Logo'}
-            </h3>
-            <div className="p-4 bg-gray-50 dark:bg-white/5 rounded-xl border border-line dark:border-white/10">
-              <Field label={lang === 'ur' ? 'ادارے کا مونوگرام / لوگو' : 'Institute / School Logo'}>
-                <ImageUpload
-                  value={schoolLogo}
-                  onChange={setSchoolLogo}
-                  label={lang === 'ur' ? 'لوگو تصویر اپلوڈ کریں' : 'Upload Institute Logo'}
-                  hint={lang === 'ur' ? 'PNG یا JPG (شفاف پس منظر تجویز ہے)' : 'PNG, JPG or WEBP (Transparent recommended, Max 2MB)'}
-                />
-              </Field>
-            </div>
-
-            <div className="grid sm:grid-cols-2 gap-4">
-              <Field label={lang === 'ur' ? 'ادارے کا نام (انگریزی)' : 'Institute Name (English)'}>
-                <Input
-                  value={schoolName}
-                  onChange={(e) => setSchoolName(e.target.value)}
-                  placeholder="e.g. Al-Jamia / Oxford Grammar High School"
-                  required
-                />
-              </Field>
-              <Field label={lang === 'ur' ? 'ادارے کا نام (اردو / عربی)' : 'Institute Name (Urdu / Arabic)'}>
-                <Input
-                  value={schoolNameUr}
-                  onChange={(e) => setSchoolNameUr(e.target.value)}
-                  placeholder="مثلاً جامعہ دارالعلوم / العصر پبلک ہائی اسکول"
-                  className="font-urdu"
-                />
-              </Field>
-            </div>
-
-            <Field label={lang === 'ur' ? 'نعرہ / شعار (Motto / Slogan)' : 'Institute Motto / Slogan'}>
-              <Input
-                value={schoolMotto}
-                onChange={(e) => setSchoolMotto(e.target.value)}
-                placeholder="مثلاً علم بڑی دولت ہے / Strive for Excellence"
-              />
-            </Field>
-
-            <div className="grid sm:grid-cols-3 gap-4">
-              <Field label={lang === 'ur' ? 'مکمل پتہ' : 'Campus Address'}>
-                <Input
-                  value={schoolAddress}
-                  onChange={(e) => setSchoolAddress(e.target.value)}
-                  placeholder="Main GT Road, Lahore"
-                />
-              </Field>
-              <Field label={lang === 'ur' ? 'ہیلپ لائن / فون' : 'Helpline / Phone'}>
-                <Input
-                  value={schoolPhone}
-                  onChange={(e) => setSchoolPhone(e.target.value)}
-                  inputMode="tel"
-                  className="font-mono"
-                  placeholder="042-3589000 / 0300-1234567"
-                />
-              </Field>
-              <Field label={lang === 'ur' ? 'ای میل' : 'Email Address'}>
-                <Input
-                  type="email"
-                  value={schoolEmail}
-                  onChange={(e) => setSchoolEmail(e.target.value)}
-                  placeholder="info@school.edu.pk"
-                />
-              </Field>
-            </div>
-          </div>
-
-          {/* Fee Challan & Bank Information */}
-          <div className="space-y-4 pt-4 border-t border-line dark:border-white/10">
-            <h3 className="text-sm font-bold text-gray-800 dark:text-gray-200 uppercase tracking-wide">
-              {lang === 'ur' ? '۲۔ فیس چالان اور بینک اکاؤنٹ کی تفصیلات' : '2. Fee Challan & Bank Account'}
-            </h3>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <Field label={lang === 'ur' ? 'بینک کا نام' : 'Bank Name'}>
-                <Input
-                  value={bankName}
-                  onChange={(e) => setBankName(e.target.value)}
-                  placeholder="Meezan Bank Ltd / Allied Bank / HBL"
-                />
-              </Field>
-              <Field label={lang === 'ur' ? 'اکاؤنٹ ٹائٹل' : 'Account Title'}>
-                <Input
-                  value={bankAccountTitle}
-                  onChange={(e) => setBankAccountTitle(e.target.value)}
-                  placeholder="Jamia Islamia / Oxford Grammar School"
-                />
-              </Field>
-              <Field label={lang === 'ur' ? 'اکاؤنٹ نمبر' : 'Account Number'}>
-                <Input
-                  value={bankAccountNo}
-                  onChange={(e) => setBankAccountNo(e.target.value)}
-                  placeholder="0102-0105829102"
-                  className="font-mono"
-                />
-              </Field>
-              <Field label={lang === 'ur' ? 'IBAN / برانچ کوڈ' : 'IBAN / Branch Code'}>
-                <Input
-                  value={bankIban}
-                  onChange={(e) => setBankIban(e.target.value)}
-                  placeholder="PK36MEZN0001020105829102"
-                  className="font-mono"
-                />
-              </Field>
-            </div>
-
-            <Field label={lang === 'ur' ? 'چالان پر پرنٹ ہونے والی شرائط و ضوابط' : 'Challan Terms & Conditions'}>
-              <textarea
-                value={challanTerms}
-                onChange={(e) => setChallanTerms(e.target.value)}
-                rows={3}
-                className="input w-full min-h-[75px]"
-                placeholder="1. Fee must be deposited before due date..."
-              />
-            </Field>
-          </div>
-
-          {/* Signatory Stamps & Authority Titles */}
-          <div className="space-y-4 pt-4 border-t border-line dark:border-white/10">
-            <h3 className="text-sm font-bold text-gray-800 dark:text-gray-200 uppercase tracking-wide">
-              {lang === 'ur' ? '۳۔ دستخط و مہر کے عہدے (Signatures & Stamps)' : '3. Official Signatories & Stamps'}
-            </h3>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <Field label={lang === 'ur' ? 'کلاس انچارج کا عہدہ' : 'Class Incharge Title'}>
-                <Input
-                  value={signatoryIncharge}
-                  onChange={(e) => setSignatoryIncharge(e.target.value)}
-                  placeholder="Class Incharge / ناظم تعلیمات"
-                />
-              </Field>
-              <Field label={lang === 'ur' ? 'ناظم امتحانات کا عہدہ' : 'Exam Controller Title'}>
-                <Input
-                  value={signatoryController}
-                  onChange={(e) => setSignatoryController(e.target.value)}
-                  placeholder="Controller of Examination / ناظم امتحانات"
-                />
-              </Field>
-              <Field label={lang === 'ur' ? 'پرنسپل / مہتمم کا عہدہ' : 'Principal / Head Title'}>
-                <Input
-                  value={signatoryPrincipal}
-                  onChange={(e) => setSignatoryPrincipal(e.target.value)}
-                  placeholder="Principal / مہتمم / صدر"
-                />
-              </Field>
-              <Field label={lang === 'ur' ? 'اکاؤنٹنٹ / کیشیئر کا عہدہ' : 'Accountant / Cashier Title'}>
-                <Input
-                  value={signatoryAccountant}
-                  onChange={(e) => setSignatoryAccountant(e.target.value)}
-                  placeholder="Accounts Officer / خزانچی"
-                />
-              </Field>
-            </div>
-          </div>
-
-          <Button type="submit" disabled={saving}>
-            {saving ? '…' : (lang === 'ur' ? 'ترتیبات محفوظ کریں' : 'Save Institute Settings')}
           </Button>
         </form>
       )}
@@ -2634,7 +2368,7 @@ export default function Settings() {
                     store_name: storeName,
                     store_address: storeAddress,
                     store_phone: storePhone,
-                    store_logo: schoolLogo || storeLogo,
+                    store_logo: storeLogo,
                     logo_enabled: logoEnabled,
                   }}
                   configOverride={{
@@ -2877,7 +2611,7 @@ export default function Settings() {
                   Automatic Academic & ERP Backup (خودکار بیک اپ)
                 </p>
                 <p className={cx('text-xs text-muted mt-0.5', fontCls)}>
-                  Scheduled automatic snapshots of all school, madrasa, and financial records.
+                  Scheduled automatic snapshots of all store catalog, POS sales, inventory, and financial records.
                 </p>
               </div>
               <Toggle
@@ -3076,26 +2810,6 @@ export default function Settings() {
             {t('cfg.changePack')}
           </Button>
 
-          {/* Restaurant: KDS red-after threshold (minutes) */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveSettings({ kot_ready_threshold_min: String(Math.max(1, Number(kotThreshold) || 15)) });
-              setKotThreshold(String(Math.max(1, Number(kotThreshold) || 15)));
-            }}
-            className="pt-4 border-t border-line dark:border-white/10"
-          >
-            <Field label={t('cfg.kotThreshold')}>
-              <div className="flex gap-3 items-center">
-                <Input
-                  type="number" min="1" max="180"
-                  value={kotThreshold} onChange={(e) => setKotThreshold(e.target.value)}
-                  className="font-mono max-w-[140px]" dir="ltr"
-                />
-                <Button type="submit" variant="secondary">{t('common.save')}</Button>
-              </div>
-            </Field>
-          </form>
         </div>
       )}
 

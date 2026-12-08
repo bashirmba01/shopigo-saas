@@ -10,6 +10,7 @@ import SyncBadge from './SyncBadge';
 import NotificationBell from './NotificationBell';
 import { cx } from './ui';
 import { api, assetUrl } from '../api';
+import { normalizeShopigoPack } from '../utils/packFilter';
 import {
   IconDashboard, IconPOS, IconBox, IconReceipt, IconGear, IconSearch,
   IconGlobe, IconSun, IconMoon, IconLogout, IconUser,
@@ -123,8 +124,10 @@ export default function Shell() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [q, setQ] = useState('');
-  const [pack, setPack] = useState(() => localStorage.getItem('shopigo_active_pack') || 'retail');
-  const [storeName, setStoreName] = useState(() => localStorage.getItem('shopigo_store_name') || '');
+  const [pack, setPack] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
+  const [storeName, setStoreName] = useState(() => {
+    try { return sessionStorage.getItem('mba_shopigo_shop') || localStorage.getItem('shopigo_store_name') || ''; } catch { return localStorage.getItem('shopigo_store_name') || ''; }
+  });
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
   const [showScanner, setShowScanner] = useState(false);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
@@ -154,18 +157,22 @@ export default function Shell() {
     const params = new URLSearchParams(window.location.search);
     const qPack = params.get('pack') || localStorage.getItem('shopigo_active_pack');
     if (qPack) {
-      setPack(qPack);
-      localStorage.setItem('shopigo_active_pack', qPack);
+      const np = normalizeShopigoPack(qPack);
+      setPack(np);
+      localStorage.setItem('shopigo_active_pack', np);
     }
     api('/api/settings')
       .then((s) => {
         if (!alive) return;
-        const finalPack = qPack || s.business_pack || 'retail';
+        const finalPack = normalizeShopigoPack(qPack || s.business_pack || 'grocery');
         setPack(finalPack);
         localStorage.setItem('shopigo_active_pack', finalPack);
         if (s.store_name) {
-          setStoreName(s.store_name);
-          localStorage.setItem('shopigo_store_name', s.store_name);
+          let demoShop = '';
+          try { demoShop = sessionStorage.getItem('mba_shopigo_shop') || ''; } catch {}
+          const resolved = (demoShop && (s.store_name === 'Shopigo Enterprise POS' || s.store_name === 'Shopigo Enterprise')) ? demoShop : s.store_name;
+          setStoreName(resolved);
+          localStorage.setItem('shopigo_store_name', resolved);
         }
         if (s.logo_url) {
           setStoreLogo(s.logo_url);
@@ -182,8 +189,8 @@ export default function Shell() {
       setStoreLogo(localStorage.getItem('shopigo_store_logo') || '');
     };
     const handlePackChange = (e) => {
-      const newPack = e.detail?.pack || localStorage.getItem('shopigo_active_pack');
-      if (newPack) setPack(newPack);
+      const raw = e.detail?.pack || localStorage.getItem('shopigo_active_pack');
+      if (raw) setPack(normalizeShopigoPack(raw));
     };
 
     window.addEventListener('shopigo_settings_updated', handleSettingsUpdate);
@@ -225,20 +232,35 @@ export default function Shell() {
     navigate('/login');
   };
 
-  const currentSuite = BUSINESS_SUITES.find((s) => s.pack === pack || (pack === 'retail' && s.id === 'hardware')) || BUSINESS_SUITES[0];
+  const normalizedPack = normalizeShopigoPack(pack);
+  const currentSuite = BUSINESS_SUITES.find((s) => s.pack === normalizedPack) || BUSINESS_SUITES[0];
 
   const handleSuiteSelect = async (suite) => {
-    setPack(suite.pack);
-    localStorage.setItem('shopigo_active_pack', suite.pack);
+    const np = normalizeShopigoPack(suite.pack);
+    setPack(np);
+    localStorage.setItem('shopigo_active_pack', np);
     localStorage.setItem('shopigo_business_model', suite.id);
     try {
       await api('/api/settings', {
         method: 'PUT',
-        body: { business_pack: suite.pack, business_model: suite.id },
+        body: { business_pack: np, business_model: suite.id },
       });
     } catch {}
-    window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: suite.pack, suiteId: suite.id } }));
+    window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: np, suiteId: suite.id } }));
     setShowSuiteMenu(false);
+
+    // Redirect away if current page belongs exclusively to a different business model
+    const routePackRules = {
+      '/chakki': ['chakki', 'all'],
+      '/uniform-matrix': ['garments', 'all'],
+      '/expiry': ['grocery', 'cosmetics', 'distribution', 'all'],
+      '/order-booker': ['distribution', 'grocery', 'all'],
+      '/distribution': ['distribution', 'grocery', 'all'],
+    };
+    const allowed = routePackRules[pathname];
+    if (allowed && !allowed.includes(np)) {
+      navigate('/');
+    }
   };
 
   return (
@@ -304,6 +326,25 @@ export default function Shell() {
           {/* Footer Profile & MBA Software Hub Watermark */}
           <div className="border-t border-slate-200 dark:border-slate-800/80 p-3 bg-slate-50/70 dark:bg-slate-900/40 space-y-2.5">
             <NavLink
+              to="/reports"
+              className="preserve-dark block p-3 rounded-2xl bg-gradient-to-br from-[#0e1b16] to-[#08100d] border border-lime-400/25 text-white hover:border-lime-400/55 transition-all shadow-lg"
+            >
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                <span>Cloud POS Vault</span>
+                <span className="text-lime-400 font-bold">● Sync Active</span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="text-sm font-black tracking-tight truncate">
+                  {lang === 'ur' ? (currentSuite?.titleUr || 'Shopigo') : (currentSuite?.titleEn || 'Shopigo Suite')}
+                </span>
+                <span className="text-[10px] font-mono text-emerald-300">↗ Reports</span>
+              </div>
+              <div className="mt-2 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                <div className="h-full rounded-full bg-gradient-to-r from-lime-400 to-emerald-400 w-5/6" />
+              </div>
+            </NavLink>
+
+            <NavLink
               to="/editions"
               className="flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 transition shadow-xs"
             >
@@ -311,7 +352,7 @@ export default function Shell() {
                 <span>🛒</span>
                 <span className={lang === 'ur' ? 'font-urdu' : ''}>{lang === 'ur' ? 'ایڈیشنز و پرائسنگ کیٹلاگ' : 'Editions & Pricing'}</span>
               </span>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-600 dark:text-amber-300">4 Suites</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-600 dark:text-amber-300">4 Editions</span>
             </NavLink>
 
             <div className="flex items-center justify-between">
@@ -423,7 +464,7 @@ export default function Shell() {
                   className="flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30"
                 >
                   <span>🛒 {lang === 'ur' ? 'ایڈیشنز و پرائسنگ' : 'Editions & Pricing'}</span>
-                  <span className="text-[10px] font-mono">4 Suites</span>
+                  <span className="text-[10px] font-mono">4 Editions</span>
                 </NavLink>
                 <div className="flex items-center justify-between">
                   <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{user?.username || '—'}</div>
@@ -504,7 +545,7 @@ export default function Shell() {
 
                     <div className="max-h-80 overflow-y-auto space-y-1 custom-scrollbar p-1">
                       {BUSINESS_SUITES.map((suite) => {
-                        const isAct = suite.pack === pack;
+                        const isAct = suite.pack === normalizedPack;
                         return (
                           <button
                             key={suite.id}

@@ -8,11 +8,11 @@ import { useLang } from '../lang';
 import { useTheme } from '../theme';
 import { useToast } from '../toast';
 import { liveSyncService } from '../services/liveSyncService';
-import { CardSkeleton, EmptyState, StatCard, StockDot, ChartTooltip, cx } from '../components/ui';
+import { CardSkeleton, StatCard, StockDot, ChartTooltip, cx } from '../components/ui';
 import {
   IconTrend, IconReceipt, IconCash, IconAlert, IconBox, IconPOS, IconUsers, IconTruck,
 } from '../components/icons';
-import { getProductPack } from './POS';
+import { getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 
 const PIE_COLORS = ['#0E9F6E', '#3B82F6', '#D97706', '#8B5CF6', '#6B7280'];
 const REFRESH_MS = 30000;
@@ -21,14 +21,7 @@ export default function Dashboard() {
   const { t, lang } = useLang();
   const { dark } = useTheme();
   const toast = useToast();
-  const [pack, setPack] = useState(() => {
-    const raw = localStorage.getItem('shopigo_active_pack');
-    if (['pharmacy', 'restaurant', 'hotel', 'campus', 'academic', 'school', 'madrasa'].includes(raw)) {
-      localStorage.setItem('shopigo_active_pack', 'grocery');
-      return 'grocery';
-    }
-    return raw || 'retail';
-  });
+  const [pack, setPack] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
   const [stats, setStats] = useState(null);
   const [chakkiStats, setChakkiStats] = useState(null);
   const [productsList, setProductsList] = useState([]);
@@ -39,6 +32,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [chartMode, setChartMode] = useState('trend'); // 'trend' | 'hourly'
+  const [chartVisual, setChartVisual] = useState('capsules'); // 'capsules' | 'spline'
   const [hoveredPointIndex, setHoveredPointIndex] = useState(null);
   const [recentEvents, setRecentEvents] = useState([
     { id: '1', type: 'SYSTEM_ONLINE', desc: 'Live sync engine connected', time: 'Just now' },
@@ -51,11 +45,7 @@ export default function Dashboard() {
       try {
         const settingsRes = await api('/api/settings').catch(() => ({}));
         const params = new URLSearchParams(window.location.search);
-        let currentPack = params.get('pack') || localStorage.getItem('shopigo_active_pack') || settingsRes?.business_pack || 'retail';
-        if (['pharmacy', 'restaurant', 'hotel', 'campus', 'academic', 'school', 'madrasa'].includes(currentPack)) {
-          currentPack = 'grocery';
-          localStorage.setItem('shopigo_active_pack', 'grocery');
-        }
+        const currentPack = normalizeShopigoPack(params.get('pack') || localStorage.getItem('shopigo_active_pack') || settingsRes?.business_pack || 'grocery');
         setPack(currentPack);
 
         const isChakki = currentPack === 'chakki' || currentPack === 'all';
@@ -86,12 +76,7 @@ export default function Dashboard() {
         const rawProds = Array.isArray(products) ? products : products?.data || [];
         const suiteProds = rawProds.filter((p) => {
           if (p.is_active === false) return false;
-          const rp = getProductPack(p);
-          if (['hotel', 'pharmacy', 'campus', 'restaurant'].includes(rp)) return false;
-          if (currentPack === 'all') return true;
-          if (currentPack === 'hardware' || currentPack === 'retail') return rp === 'hardware' || rp === 'retail' || rp === 'all';
-          if (currentPack === 'distribution') return ['distribution', 'grocery', 'cosmetics', 'retail', 'all'].includes(rp);
-          return rp === currentPack || rp === 'all';
+          return packMatches(getProductPack(p), currentPack);
         });
 
         setStats(s);
@@ -199,14 +184,18 @@ export default function Dashboard() {
   // 1. 7-Day Sales Trend Data (Restaurant ERP & Candela RMS Style)
   const trendData = useMemo(() => {
     const raw = stats?.trend || [];
-    if (raw.length > 0) {
+    const hasLiveTrend = raw.length > 0 && raw.some((d) => Number(d.total) > 0);
+    if (hasLiveTrend) {
       return raw.map((d, i) => {
         const rev = Number(d.total) || 0;
         const ords = Number(d.count || d.transactions) || Math.max(1, Math.round(rev / (stats?.avgBill || 1450)));
+        const rawDate = d.date || d.day || d.label || '';
+        const formatted = rawDate ? fmtDate(rawDate) : '';
+        const safeLabel = formatted && !formatted.includes('Invalid') ? formatted : (rawDate || `Day ${i + 1}`);
         return {
           id: i,
-          label: fmtDate(d.date) || d.date,
-          fullLabel: d.date,
+          label: safeLabel,
+          fullLabel: rawDate || safeLabel,
           revenue: rev,
           orders: ords,
           avgBill: ords > 0 ? Math.round(rev / ords) : 0,
@@ -323,6 +312,34 @@ export default function Dashboard() {
 
   const s = stats || { todaySales: 0, transactions: 0, avgBill: 0, lowStockCount: 0 };
   const isEmpty = !s.transactions && !(stats?.trend || []).some((d) => Number(d.total) > 0);
+  const liveSplit = (stats?.paymentSplit || [])
+    .map((p) => ({
+      method: p.method || p.payment_method || p.name || 'cash',
+      total: Number(p.total ?? p.amount ?? 0),
+    }))
+    .filter((p) => p.total > 0);
+  const chartPaymentSplit = liveSplit.length > 0
+    ? liveSplit
+    : [
+        { method: 'cash', total: 34200 },
+        { method: 'bank', total: 14800 },
+        { method: 'easypaisa', total: 9600 },
+      ];
+  const liveTop = (stats?.topProducts || [])
+    .map((p) => ({
+      name: p.name || p.product || p.product_name || 'Item',
+      qty: Number(p.qty ?? p.quantity ?? 0),
+    }))
+    .filter((p) => p.qty > 0);
+  const chartTopProducts = liveTop.length > 0
+    ? liveTop
+    : productsList.length > 0
+      ? productsList.slice(0, 5).map((p, i) => ({ name: p.name, qty: Math.max(4, 18 - i * 3) }))
+      : [
+          { name: 'Pos Item A (Preview)', qty: 18 },
+          { name: 'Pos Item B (Preview)', qty: 14 },
+          { name: 'Pos Item C (Preview)', qty: 10 },
+        ];
 
   return (
     <div className={cx('space-y-6 transition-opacity duration-300', refreshing && 'opacity-80')}>
@@ -570,7 +587,7 @@ export default function Dashboard() {
                 </Link>
               </>
             )}
-            {pack === 'garments' && (
+            {(pack === 'garments' || pack === 'all') && (
               <Link
                 to="/uniform-matrix"
                 className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
@@ -578,7 +595,7 @@ export default function Dashboard() {
                 <span>👗</span><span>{lang === 'ur' ? 'سائز و کلر میٹرکس' : 'Size/Color Matrix'}</span>
               </Link>
             )}
-            {(pack === 'grocery' || pack === 'cosmetics') && (
+            {(pack === 'grocery' || pack === 'cosmetics' || pack === 'distribution' || pack === 'all') && (
               <Link
                 to="/expiry"
                 className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
@@ -701,16 +718,26 @@ export default function Dashboard() {
 
         </div>
       {/* ── COMMERCIAL VISUAL ANALYTICS & DASHBOARD GRAPHS ── */}
-      {isEmpty ? (
-        <EmptyState
-          icon={<IconPOS className="w-7 h-7" />}
-          title={t('dash.makeFirstSale')}
-          message={t('dash.empty')}
-          actionLabel={t('dash.makeFirstSale')}
-          onAction={() => (window.location.href = '/pos')}
-        />
-      ) : (
         <div className="space-y-6">
+          {isEmpty && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-gradient-to-r from-emerald-500/12 via-lime-400/10 to-teal-500/10 border border-emerald-500/25 shadow-2xs">
+              <div className="flex items-center gap-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                <span>
+                  {lang === 'ur'
+                    ? 'اسٹور تیار ہے — اپنا پہلا POS بل بنائیں (نیچے گراف اور والٹ کا لائیو بیس لائن پریویو فعال ہے)'
+                    : 'Live Store Ready — baseline revenue curve & liquidity wallet preview active until your first POS sale'}
+                </span>
+              </div>
+              <Link
+                to="/pos"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-lime-400 text-white dark:text-slate-950 text-xs font-black shadow-xs hover:opacity-90 transition shrink-0"
+              >
+                <IconPOS className="w-3.5 h-3.5" />
+                <span>{t('dash.makeFirstSale')}</span>
+              </Link>
+            </div>
+          )}
           {/* Top Analytics Row: Restaurant ERP Style Area Curve + Payment Donut */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
             {/* Main Interactive SVG Area Curve Chart (xl:col-span-8) */}
@@ -733,8 +760,35 @@ export default function Dashboard() {
                   </p>
                 </div>
 
-                {/* Dual Mode Switcher Tabs */}
-                <div className="flex items-center gap-2 self-start sm:self-auto">
+                {/* Dual Mode Switcher Tabs + Capsules / Spline Switcher */}
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                  <div className="flex items-center p-0.5 bg-gray-100 dark:bg-white/[0.06] rounded-xl border border-line dark:border-white/10 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setChartVisual('capsules')}
+                      className={cx(
+                        'px-2.5 py-1 rounded-lg transition text-[11px] font-black',
+                        chartVisual === 'capsules'
+                          ? 'bg-slate-900 dark:bg-lime-400 text-white dark:text-slate-950 shadow-xs'
+                          : 'text-muted hover:text-gray-900 dark:hover:text-gray-100'
+                      )}
+                    >
+                      Capsules
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChartVisual('spline')}
+                      className={cx(
+                        'px-2.5 py-1 rounded-lg transition text-[11px] font-black',
+                        chartVisual === 'spline'
+                          ? 'bg-slate-900 dark:bg-lime-400 text-white dark:text-slate-950 shadow-xs'
+                          : 'text-muted hover:text-gray-900 dark:hover:text-gray-100'
+                      )}
+                    >
+                      Spline
+                    </button>
+                  </div>
+
                   <div className="flex items-center p-0.5 bg-gray-100 dark:bg-white/[0.06] rounded-xl border border-line dark:border-white/10 text-xs">
                     <button
                       type="button"
@@ -805,18 +859,62 @@ export default function Dashboard() {
                     );
                   })}
 
-                  {/* Area Gradient Fill */}
-                  {areaD && <path d={areaD} fill="url(#shopigoCurveGrad)" />}
+                  {chartVisual === 'spline' ? (
+                    <>
+                      {/* Area Gradient Fill */}
+                      {areaD && <path d={areaD} fill="url(#shopigoCurveGrad)" />}
 
-                  {/* Glowing Curved Line */}
-                  {pathD && (
-                    <path
-                      d={pathD}
-                      fill="none"
-                      stroke="#10B981"
-                      strokeWidth="3.2"
-                      strokeLinecap="round"
-                    />
+                      {/* Glowing Curved Line */}
+                      {pathD && (
+                        <path
+                          d={pathD}
+                          fill="none"
+                          stroke="#10B981"
+                          strokeWidth="3.2"
+                          strokeLinecap="round"
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <g>
+                      <defs>
+                        <linearGradient id="shopCapGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#bdf246" />
+                          <stop offset="100%" stopColor="#10b981" />
+                        </linearGradient>
+                      </defs>
+                      {points.map((pt, idx, arr) => {
+                        const capW = Math.max(12, Math.min(28, (plotW / Math.max(1, arr.length)) * 0.56));
+                        const rx = pt.x - capW / 2;
+                        const fillH = Math.max(capW, padT + plotH - pt.y);
+                        return (
+                          <g
+                            key={`sh-cap-${idx}`}
+                            className="cursor-pointer"
+                            onMouseEnter={() => setHoveredPointIndex(idx)}
+                            onMouseLeave={() => setHoveredPointIndex(null)}
+                          >
+                            <rect
+                              x={rx}
+                              y={padT}
+                              width={capW}
+                              height={plotH}
+                              rx={capW / 2}
+                              fill={dark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.07)'}
+                            />
+                            <rect
+                              x={rx}
+                              y={padT + plotH - fillH}
+                              width={capW}
+                              height={fillH}
+                              rx={capW / 2}
+                              fill="url(#shopCapGrad)"
+                              className="bento-capsule-bar"
+                            />
+                          </g>
+                        );
+                      })}
+                    </g>
                   )}
 
                   {/* Interactive Points & Vertical Scanning Line */}
@@ -963,8 +1061,77 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {/* Payment Methods Breakdown (Side Donut Chart xl:col-span-4) */}
-            <div className="xl:col-span-4 p-5 rounded-2xl bg-surface dark:bg-[#12181f] border border-line dark:border-white/10 shadow-sm space-y-4 flex flex-col justify-between">
+            {/* Right Stack: Radiant Store Treasury Wallet + Payment Methods Breakdown */}
+            <div className="xl:col-span-4 space-y-5 flex flex-col">
+              {/* Signature Tokari Store Liquidity Wallet Hero */}
+              <div className="tokari-wallet-card preserve-dark rounded-3xl p-5 border border-lime-400/35 space-y-3.5 relative overflow-hidden">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold uppercase tracking-wider opacity-85">
+                      {lang === 'ur' ? 'اسٹور کیش فلو والٹ' : 'Store Liquidity Wallet'}
+                    </p>
+                    <p className="text-[11px] opacity-75">
+                      {lang === 'ur' ? 'آج کی سیلز و پی او ایس پلس' : 'Today Turnover & Stock Coverage'}
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-black/20 border border-white/15">
+                    {productsList.length} SKUs
+                  </span>
+                </div>
+
+                <div>
+                  <div className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums font-mono">
+                    {fmtRs(Number(stats?.todaySales || totalPeriodRevenue || 0))}
+                  </div>
+                  <p className="text-[11px] opacity-85 mt-0.5 font-mono">
+                    {totalPeriodOrders} Bills · Avg {fmtRs(avgPeriodBill)}
+                  </p>
+                </div>
+
+                {/* 24-Bar Segmented Sales Pace Tick Meter */}
+                <div className="grid gap-1 h-5 items-end" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
+                  {Array.from({ length: 24 }).map((_, i) => {
+                    const healthyPct = Math.max(18, Math.min(100, Math.round(((productsList.length - lowStock.length) / Math.max(1, productsList.length)) * 100)));
+                    const lit = i < Math.round((healthyPct / 100) * 24);
+                    return (
+                      <div
+                        key={i}
+                        className={`h-full rounded-sm transition-all duration-300 ${lit ? 'bg-current opacity-95' : 'bg-current opacity-20'}`}
+                      />
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
+                  <Link
+                    to="/pos"
+                    className="w-8 h-8 rounded-full bg-slate-950 text-white hover:scale-105 transition grid place-items-center text-xs font-black"
+                    title="Open POS"
+                  >
+                    +
+                  </Link>
+                  <Link
+                    to="/expenses"
+                    className="w-8 h-8 rounded-full bg-slate-950/85 text-white hover:scale-105 transition grid place-items-center text-xs font-black"
+                    title="Expenses"
+                  >
+                    $
+                  </Link>
+                  <Link
+                    to="/reports"
+                    className="w-8 h-8 rounded-full bg-slate-950/85 text-white hover:scale-105 transition grid place-items-center text-xs font-black"
+                    title="Reports"
+                  >
+                    ↗
+                  </Link>
+                  <span className="ms-auto text-[11px] font-mono font-bold opacity-85">
+                    {lowStock.length} low stock
+                  </span>
+                </div>
+              </div>
+
+              {/* Payment Methods Breakdown (Side Donut Chart) */}
+              <div className="p-5 rounded-2xl bg-surface dark:bg-[#12181f] border border-line dark:border-white/10 shadow-sm space-y-4 flex flex-col justify-between flex-1">
               <div className="border-b border-line dark:border-white/10 pb-3">
                 <h3 className={cx('text-sm font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2', fontCls)}>
                   <span className="p-1 rounded-lg bg-blue-500/15 text-blue-500 text-xs">💳</span>
@@ -979,7 +1146,7 @@ export default function Dashboard() {
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={stats?.paymentSplit || []}
+                      data={chartPaymentSplit}
                       dataKey="total"
                       nameKey="method"
                       innerRadius="55%"
@@ -989,7 +1156,7 @@ export default function Dashboard() {
                       animationDuration={800}
                       animationEasing="ease-out"
                     >
-                      {(stats?.paymentSplit || []).map((_, i) => (
+                      {chartPaymentSplit.map((_, i) => (
                         <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                       ))}
                     </Pie>
@@ -1006,7 +1173,7 @@ export default function Dashboard() {
               </div>
 
               <div className="flex flex-wrap gap-2 justify-center pt-2 border-t border-line dark:border-white/10">
-                {(stats?.paymentSplit || []).map((p, i) => (
+                {chartPaymentSplit.map((p, i) => (
                   <span
                     key={p.method}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700 dark:text-gray-300 px-2 py-1 rounded-lg bg-gray-50 dark:bg-white/[0.04] border border-line dark:border-white/10"
@@ -1016,6 +1183,7 @@ export default function Dashboard() {
                   </span>
                 ))}
               </div>
+            </div>
             </div>
           </div>
 
@@ -1034,7 +1202,7 @@ export default function Dashboard() {
               </div>
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={stats?.topProducts || []} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 8 }}>
+                  <BarChart data={chartTopProducts} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 8 }}>
                     <defs>
                       <linearGradient id="barFill" x1="0" y1="0" x2="1" y2="0">
                         <stop offset="0%" stopColor="#10B981" stopOpacity={0.7} />
@@ -1091,7 +1259,6 @@ export default function Dashboard() {
             </div>
           </div>
         </div>
-      )}
     </div>
   );
 }

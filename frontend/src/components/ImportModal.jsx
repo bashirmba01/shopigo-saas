@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { importApi } from '../api';
 import { useToast } from '../toast';
 import { Button, Modal, Select, Field, Badge, cx } from './ui';
+import { SHOPIGO_TEMPLATE_SAMPLES } from '../utils/excelClient';
 
 const ACCEPT = '.xlsx,.csv';
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -10,7 +11,6 @@ const TYPE_LABEL = {
   products: 'Products',
   customers: 'Customers',
   suppliers: 'Suppliers',
-  students: 'Students (طلبہ ریکارڈ)',
 };
 
 function fmtCell(v) {
@@ -46,6 +46,7 @@ export function ImportModal({ open, onClose, type, onDone, initialPreview = null
   const [mode, setMode] = useState('skip');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const [sampleKey, setSampleKey] = useState(type === 'customers' || type === 'suppliers' ? type : 'grocery');
 
   const reset = () => {
     setFile(null);
@@ -129,20 +130,100 @@ export function ImportModal({ open, onClose, type, onDone, initialPreview = null
           <div className="flex gap-2 flex-wrap">
             {type === 'products' ? (
               <>
-                <Button variant="secondary" className="!min-h-[36px] !text-xs font-bold" onClick={() => downloadTemplate({ pack: 'retail' })}>
-                  Standard Template
+                <Button
+                  variant="secondary"
+                  className="!min-h-[36px] !text-xs font-bold"
+                  onClick={() => {
+                    setSampleKey('grocery');
+                    downloadTemplate({ template: 'grocery' });
+                  }}
+                >
+                  🛒 Grocery / Retail (.xlsx)
                 </Button>
-                <Button variant="secondary" className="!min-h-[36px] !text-xs font-bold text-emerald-600 dark:text-emerald-400 border-emerald-500/40 bg-emerald-500/10" onClick={() => downloadTemplate({ pack: 'pharmacy', template: 'medicine' })}>
-                  💊 Pharmacy Medicine Template
+                <Button
+                  variant="secondary"
+                  className="!min-h-[36px] !text-xs font-bold text-sky-700 dark:text-sky-300 border-sky-500/40 bg-sky-500/10"
+                  onClick={() => {
+                    setSampleKey('wholesale');
+                    downloadTemplate({ template: 'wholesale' });
+                  }}
+                >
+                  📦 Wholesale / Carton (.xlsx)
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="!min-h-[36px] !text-xs font-bold text-amber-700 dark:text-amber-300 border-amber-500/40 bg-amber-500/10"
+                  onClick={() => {
+                    setSampleKey('commercial');
+                    downloadTemplate({ template: 'commercial' });
+                  }}
+                >
+                  🔧 Hardware / Garments / IMEI (.xlsx)
                 </Button>
               </>
             ) : (
-              <Button variant="secondary" className="!min-h-[38px] !text-sm" onClick={() => downloadTemplate()}>
-                Download template
+              <Button variant="secondary" className="!min-h-[38px] !text-sm" onClick={() => downloadTemplate({ template: type })}>
+                Download {label} Template (.xlsx)
               </Button>
             )}
           </div>
         </div>
+
+        {/* Visual Sample Format Preview (so users can see exact Excel columns & example data before uploading) */}
+        {(() => {
+          const activeKey = type === 'customers' || type === 'suppliers' ? type : (SHOPIGO_TEMPLATE_SAMPLES[sampleKey] ? sampleKey : 'grocery');
+          const sampleSpec = SHOPIGO_TEMPLATE_SAMPLES[activeKey];
+          if (!sampleSpec) return null;
+          return (
+            <div className="rounded-[10px] border border-line dark:border-white/10 p-3 bg-gray-50/40 dark:bg-white/[0.02] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-gray-800 dark:text-gray-200 flex items-center gap-1.5">
+                  <span>{sampleSpec.icon}</span>
+                  <span>Excel Sample Format Preview — {sampleSpec.label}</span>
+                </div>
+                {type === 'products' && (
+                  <div className="flex gap-1">
+                    {['grocery', 'wholesale', 'commercial'].map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setSampleKey(k)}
+                        className={cx(
+                          'px-2 py-0.5 rounded text-[11px] font-bold border cursor-pointer transition',
+                          activeKey === k
+                            ? 'bg-accent text-white border-accent'
+                            : 'bg-white dark:bg-white/5 border-line dark:border-white/10 text-muted hover:text-foreground'
+                        )}
+                      >
+                        {SHOPIGO_TEMPLATE_SAMPLES[k].icon} {k === 'grocery' ? 'Retail' : k === 'wholesale' ? 'Wholesale' : 'Hardware/IMEI'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="overflow-x-auto rounded-lg border border-line dark:border-white/10 bg-white dark:bg-[#0f141a]">
+                <table className="w-full text-[11px] font-mono">
+                  <thead className="bg-gray-100 dark:bg-white/10">
+                    <tr>
+                      {sampleSpec.headers.map((h) => (
+                        <th key={h} className="text-start px-2 py-1.5 font-bold text-gray-700 dark:text-gray-200 whitespace-nowrap">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line dark:divide-white/10">
+                    {sampleSpec.rows.map((r, idx) => (
+                      <tr key={idx}>
+                        {sampleSpec.headers.map((h) => (
+                          <td key={h} className="px-2 py-1 text-gray-600 dark:text-gray-300 whitespace-nowrap">{String(r[h] ?? '')}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Step 2 — file */}
         <div className="flex items-center gap-3 rounded-[10px] border border-line dark:border-white/10 p-3">
