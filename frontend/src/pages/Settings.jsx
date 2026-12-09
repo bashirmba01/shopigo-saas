@@ -2608,7 +2608,7 @@ export default function Settings() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className={cx('font-bold text-base text-[#111418] dark:text-gray-100', fontCls)}>
-                  Automatic Academic & ERP Backup (خودکار بیک اپ)
+                  Automatic Store & Business ERP Backup (خودکار بیک اپ)
                 </p>
                 <p className={cx('text-xs text-muted mt-0.5', fontCls)}>
                   Scheduled automatic snapshots of all store catalog, POS sales, inventory, and financial records.
@@ -2687,7 +2687,7 @@ export default function Settings() {
                   await autoBackupService.triggerBackup('manual');
                   setSnapshots(autoBackupService.getSnapshots());
                   setBackupCfg(autoBackupService.getConfig());
-                  toast.success('Academic backup snapshot created successfully');
+                  toast.success('Business backup snapshot created successfully');
                 } catch (err) {
                   toast.error(err.message || 'Backup failed');
                 } finally {
@@ -2696,7 +2696,7 @@ export default function Settings() {
               }}
               disabled={backupBusy}
             >
-              <IconGear className="w-5 h-5" /> {backupBusy ? 'Backing up…' : 'Backup Academic Data Now (فورا نیا بیک اپ لیں)'}
+              <IconGear className="w-5 h-5" /> {backupBusy ? 'Backing up…' : 'Backup Business Data Now (فورا نیا بیک اپ لیں)'}
             </Button>
             <Button variant="secondary" onClick={exportBackup} disabled={exporting}>
               {exporting ? t('cfg.exporting') : t('cfg.exportBackup')}

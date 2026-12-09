@@ -1780,9 +1780,9 @@ export default function POS() {
         </div>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-3 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden">
-        {/* ============ LEFT 65% — products ============ */}
-        <section className="lg:flex-[62] xl:flex-[65] min-w-0 flex flex-col gap-2 min-h-[380px] lg:min-h-0 lg:h-full lg:overflow-hidden">
+      <div className="flex flex-col md:flex-row gap-3 flex-1 min-h-0 overflow-y-auto md:overflow-hidden">
+        {/* ============ LEFT — products (independently scrollable) ============ */}
+        <section className="md:flex-1 min-w-0 flex flex-col gap-2 min-h-[380px] md:min-h-0 md:h-full overflow-hidden">
           <div className="relative shrink-0">
             <IconSearch className="w-5 h-5 absolute start-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
             <input
@@ -1860,7 +1860,7 @@ export default function POS() {
         </section>
 
         {/* ============ RIGHT CART ============ */}
-        <aside className="w-full lg:w-[350px] xl:w-[390px] 2xl:w-[420px] shrink-0 card flex flex-col min-h-[360px] lg:min-h-0 lg:h-full lg:overflow-hidden shadow-sm">
+        <aside className="w-full md:w-[320px] lg:w-[360px] xl:w-[395px] 2xl:w-[420px] shrink-0 card flex flex-col min-h-[360px] md:min-h-0 md:h-full overflow-hidden shadow-sm">
           {activeToken && (
             <div className="p-2.5 bg-amber-500/15 border-b border-amber-500/30 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2034,7 +2034,7 @@ export default function POS() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-2">
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2 custom-scrollbar">
             {cart.length === 0 ? (
               <div className="h-full grid place-items-center text-center py-8">
                 <div>

@@ -1701,7 +1701,7 @@ export default function AIAssistantWidget() {
         className={cx(
           'z-50 select-none touch-none',
           !dragPos
-            ? (isPosPage ? 'fixed bottom-20 md:bottom-3 start-4 md:start-[276px]' : 'fixed bottom-20 md:bottom-4 end-4')
+            ? (isPosPage ? 'fixed bottom-20 md:bottom-3 start-4 md:start-[236px] lg:start-[268px]' : 'fixed bottom-20 md:bottom-4 end-4')
             : ''
         )}
       >

@@ -267,9 +267,9 @@ export default function Shell() {
     <SearchCtx.Provider value={{ q, setQ }}>
       <div className="flex h-screen overflow-hidden bg-bg dark:bg-[#0c1116] text-[#111418] dark:text-gray-100">
         {/* Desktop Sidebar */}
-        <aside className="hidden md:flex w-64 lg:w-72 shrink-0 bg-white dark:bg-slate-950 border-e border-slate-200 dark:border-slate-800/80 flex-col select-none transition-colors shadow-sm">
+        <aside className="hidden md:flex w-56 lg:w-64 shrink-0 bg-white dark:bg-slate-950 border-e border-slate-200 dark:border-slate-800/80 flex-col select-none transition-colors shadow-sm">
           <Logo storeName={storeName} storeLogo={storeLogo} currentSuite={currentSuite} lang={lang} />
-          <nav className="flex-1 px-3.5 py-3.5 space-y-5 overflow-y-auto custom-scrollbar">
+          <nav className="flex-1 px-3 py-2.5 space-y-3 overflow-y-auto custom-scrollbar">
             {NAV_GROUPS.map((group, gi) => {
               const visible = group.items.filter(
                 (item) =>
@@ -291,7 +291,7 @@ export default function Shell() {
                         end={item.end}
                         className={({ isActive }) =>
                           cx(
-                            'sidebar-tab-item group relative flex items-center justify-between px-3.5 py-2.5 sm:py-3 rounded-2xl text-[13.5px] font-bold cursor-pointer border',
+                            'sidebar-tab-item group relative flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-bold cursor-pointer border',
                             isActive
                               ? 'sidebar-tab-active font-black border-emerald-500 shadow-md shadow-emerald-600/30'
                               : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 border-transparent hover:border-slate-200 dark:hover:border-slate-700'
@@ -678,10 +678,10 @@ export default function Shell() {
           <main className={cx(
             "flex-1 min-h-0 overflow-x-hidden",
             pathname === '/pos'
-              ? "p-2 sm:p-3 pb-16 lg:pb-3 overflow-y-auto lg:overflow-hidden flex flex-col"
+              ? "p-2 sm:p-3 pb-16 md:pb-3 overflow-y-auto md:overflow-hidden flex flex-col"
               : "overflow-y-auto p-3.5 sm:p-6 lg:p-7 pb-24 md:pb-12"
           )}>
-            <div key={pathname} className={cx("page-enter", pathname === '/pos' && "flex-1 flex flex-col min-h-0 lg:h-full")}>
+            <div key={pathname} className={cx("page-enter", pathname === '/pos' && "flex-1 flex flex-col min-h-0 md:h-full")}>
               <Outlet />
             </div>
           </main>
