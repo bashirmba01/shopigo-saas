@@ -7,6 +7,7 @@ import { api, productsApi, salesApi, fmtRs, assetUrl } from '../api';
 import { Link } from 'react-router-dom';
 import { useGlobalSearch, BUSINESS_SUITES } from '../components/Shell';
 import Receipt from '../components/Receipt';
+import { waLink } from '../utils/waUtils';
 import { db, nextLocalInvoiceNo } from '../offline/db';
 import { ensureDexieSeeded } from '../offline/cloudFallback';
 import { pullAll } from '../offline/sync';
@@ -2814,10 +2815,16 @@ export default function POS() {
               onClick={async () => {
                 setWaShare((w) => ({ ...w, busy: true }));
                 try {
+                  const itemsSummary = (receipt?.items || [])
+                    .map((it, i) => `${i + 1}. ${it.name} x${it.qty} = ${fmtRs(Number(it.qty || 0) * Number(it.rate || 0))}`)
+                    .join('\n');
+                  const waMsg = `*${store?.shop_name || 'Shopigo Store'}*\nInvoice: #${receipt?.invoice_no || ''}\n${itemsSummary}\n*Total: ${fmtRs(receipt?.total || 0)}*\nThank you for shopping!`;
                   await api('/api/alerts/receipt-share', {
                     method: 'POST',
-                    body: { sale_id: receipt?.sale_id, to: waShare.phone.trim() },
+                    body: { sale_id: receipt?.sale_id, invoice_no: receipt?.invoice_no, to: waShare.phone.trim() },
                   });
+                  const url = waLink(waShare.phone.trim(), waMsg);
+                  if (url) window.open(url, '_blank');
                   setWaShare({ open: false, phone: '', busy: false });
                   toast.success(t('alerts.shareQueued'));
                 } catch (err) {

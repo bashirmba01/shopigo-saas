@@ -962,13 +962,23 @@ export async function handleCloudFallback(path, method, body) {
       const sales = (await db.sales_cache.toArray()).filter(
         (s) => !s.voided && String(s.created_at || '').slice(0, 10) === date
       );
+      const dayReturns = (await db.sales_returns.toArray()).filter(
+        (r) => String(r.created_at || '').slice(0, 10) === date
+      );
+      const cashRefunds = dayReturns
+        .filter((r) => (r.refund_method || 'cash') === 'cash')
+        .reduce((sum, r) => sum + Number(r.refund_total || 0), 0);
       const exps = (await db.expenses.toArray()).filter(
         (e) => (e.date || String(e.created_at || '').slice(0, 10)) === date
       );
-      const totalSales = sales.reduce((sum, s) => sum + Number(s.total || 0), 0);
-      const cashSales = sales
+      const totalSales = Math.max(
+        0,
+        sales.reduce((sum, s) => sum + Math.max(0, Number(s.total || 0) - Number(s.returned_total || 0)), 0)
+      );
+      const grossCashSales = sales
         .filter((s) => ['cash', 'split'].includes(String(s.payment_method || 'cash').toLowerCase()))
         .reduce((sum, s) => sum + Number(s.paid_amount ?? s.total ?? 0), 0);
+      const cashSales = Math.max(0, grossCashSales - cashRefunds);
       const expTotal = exps.reduce((sum, e) => sum + Number(e.amount || 0), 0);
       const expected = cashSales - expTotal;
       const counted = Number(body?.counted_cash) || 0;
@@ -1009,10 +1019,10 @@ export async function handleCloudFallback(path, method, body) {
       for (const s of validSales) {
         const d = String(s.created_at || '').slice(0, 10);
         const cur = byDay.get(d) || { date: d, revenue: 0, cash_sales: 0, orders: 0 };
-        const tot = Number(s.total || 0);
+        const tot = Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
         cur.revenue += tot;
         if (String(s.payment_method || 'cash').toLowerCase() === 'cash') {
-          cur.cash_sales += Number(s.paid_amount ?? tot);
+          cur.cash_sales += Math.max(0, Number(s.paid_amount ?? tot) - Number(s.returned_total || 0));
         }
         cur.orders += 1;
         byDay.set(d, cur);
@@ -1024,10 +1034,12 @@ export async function handleCloudFallback(path, method, body) {
       const byProd = new Map();
       for (const s of validSales) {
         for (const it of s.items || []) {
+          const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
+          if (netQty <= 0) continue;
           const name = it.product_name || it.name || 'Item';
           const cur = byProd.get(name) || { product: name, qty: 0, revenue: 0 };
-          cur.qty += Number(it.qty || 0);
-          cur.revenue += Number(it.total ?? it.amount ?? (Number(it.qty || 0) * Number(it.rate || 0)));
+          cur.qty += netQty;
+          cur.revenue += Math.round(netQty * Number(it.rate || 0) * 100) / 100;
           byProd.set(name, cur);
         }
       }
@@ -1040,7 +1052,7 @@ export async function handleCloudFallback(path, method, body) {
         const name = s.cashier || s.cashier_name || 'Admin';
         const cur = byCashier.get(name) || { cashier: name, orders: 0, sales: 0 };
         cur.orders += 1;
-        cur.sales += Number(s.total || 0);
+        cur.sales += Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
         byCashier.set(name, cur);
       }
       return Array.from(byCashier.values()).sort((a, b) => b.sales - a.sales);
@@ -1051,11 +1063,13 @@ export async function handleCloudFallback(path, method, body) {
       let revenue = 0;
       let cogs = 0;
       for (const s of validSales) {
-        revenue += Number(s.total || 0);
+        revenue += Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
         for (const it of s.items || []) {
+          const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
+          if (netQty <= 0) continue;
           const p = prodMap.get(it.product_id);
           const cost = Number(p?.purchase_rate || 0);
-          cogs += cost * Number(it.qty || 0);
+          cogs += cost * netQty;
         }
       }
       const exps = allExpenses.filter((e) => {
@@ -1115,8 +1129,8 @@ export async function handleCloudFallback(path, method, body) {
     const today = todayKey();
     const todayRows = validSales.filter((s) => String(s.created_at || '').slice(0, 10) === today);
 
-    const todaySales = todayRows.reduce((sum, s) => sum + Number(s.net_total ?? s.total ?? 0), 0);
-    const allSalesTotal = validSales.reduce((sum, s) => sum + Number(s.net_total ?? s.total ?? 0), 0);
+    const todaySales = todayRows.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0);
+    const allSalesTotal = validSales.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0);
     const transCount = todayRows.length;
 
     let cashTotal = 0;
@@ -1125,14 +1139,15 @@ export async function handleCloudFallback(path, method, body) {
     const activeSales = todayRows.length ? todayRows : validSales;
     for (const s of activeSales) {
       const pm = String(s.payment_method || 'cash').toLowerCase();
-      const amt = Number(s.total || 0);
+      const amt = Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
+      if (amt <= 0) continue;
       if (pm === 'khata' || Number(s.due_amount || 0) > 0) khataTotal += Number(s.due_amount || amt);
-      if (pm === 'card' || pm === 'bank') cardTotal += Number(s.paid_amount ?? amt);
-      else cashTotal += Number(s.paid_amount ?? (pm === 'khata' ? 0 : amt));
+      if (pm === 'card' || pm === 'bank') cardTotal += Math.min(amt, Number(s.paid_amount ?? amt));
+      else cashTotal += Math.min(amt, Number(s.paid_amount ?? (pm === 'khata' ? 0 : amt)));
     }
     const splitSum = cashTotal + cardTotal + khataTotal || 1;
 
-    // 7-day trend from real sales
+    // 7-day trend from real sales (net after returns)
     const trend = [];
     for (let i = 6; i >= 0; i--) {
       const dt = new Date(Date.now() - i * 86400000);
@@ -1141,19 +1156,21 @@ export async function handleCloudFallback(path, method, body) {
       const daySales = validSales.filter((s) => String(s.created_at || '').slice(0, 10) === dk);
       trend.push({
         date: label,
-        total: daySales.reduce((sum, s) => sum + Number(s.total || 0), 0),
+        total: daySales.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0),
         count: daySales.length,
       });
     }
 
-    // Top selling products from sales history
+    // Top selling products from sales history (excluding returned items)
     const prodAgg = new Map();
     for (const s of validSales) {
       for (const it of s.items || []) {
+        const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
+        if (netQty <= 0) continue;
         const key = it.name || it.product_name || 'Item';
         const cur = prodAgg.get(key) || { name: key, qty: 0, revenue: 0 };
-        cur.qty += Number(it.qty || 0);
-        cur.revenue += Number(it.amount ?? it.total ?? (Number(it.qty || 0) * Number(it.rate || 0)));
+        cur.qty += netQty;
+        cur.revenue += Math.round(netQty * Number(it.rate || 0) * 100) / 100;
         prodAgg.set(key, cur);
       }
     }
@@ -1753,13 +1770,166 @@ export async function handleCloudFallback(path, method, body) {
     throw err;
   }
 
-  // 22. Alerts / WhatsApp Helpers
+  // 22. Alerts / WhatsApp / Templates / Logs
+  const appendAlertLog = async (entry) => {
+    const existing = (await metaGet('alerts_log', [])) || [];
+    const next = [{ id: `al_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, created_at: new Date().toISOString(), ...entry }, ...existing].slice(0, 300);
+    await metaSet('alerts_log', next);
+    return next[0];
+  };
+
+  if (cleanPath === '/api/alerts/config') {
+    if (m === 'PUT' || m === 'POST') {
+      const prev = (await metaGet('alerts_config', { provider: 'log', enabled: {} })) || {};
+      const next = { ...prev, ...(body || {}) };
+      await metaSet('alerts_config', next);
+      return next;
+    }
+    return await metaGet('alerts_config', { provider: 'log', enabled: {} });
+  }
+
+  if (cleanPath === '/api/alerts/templates') {
+    if (m === 'PUT' || m === 'POST') {
+      const tpls = Array.isArray(body?.templates) ? body.templates : [];
+      await metaSet('alerts_templates', tpls);
+      return tpls;
+    }
+    return await metaGet('alerts_templates', []);
+  }
+
+  if (cleanPath === '/api/alerts/log') {
+    const statusFilter = params.get('status') || '';
+    const limit = Math.max(1, Number(params.get('limit') || 25));
+    const offset = Math.max(0, Number(params.get('offset') || 0));
+    let list = (await metaGet('alerts_log', [])) || [];
+    if (statusFilter) list = list.filter((x) => x.status === statusFilter);
+    return { rows: list.slice(offset, offset + limit), total: list.length };
+  }
+
+  if (cleanPath.startsWith('/api/alerts/retry/') && m === 'POST') {
+    const id = cleanPath.replace('/api/alerts/retry/', '');
+    const list = (await metaGet('alerts_log', [])) || [];
+    const next = list.map((x) => (String(x.id) === String(id) ? { ...x, status: 'sent', retried_at: new Date().toISOString() } : x));
+    await metaSet('alerts_log', next);
+    return { ok: true };
+  }
+
+  if (cleanPath === '/api/alerts/test' && m === 'POST') {
+    const row = await appendAlertLog({
+      channel: body?.channel || 'whatsapp',
+      to: body?.to || '',
+      template_key: 'test',
+      message: body?.message || 'Shopigo test alert',
+      status: 'sent',
+    });
+    return { ok: true, status: 'sent', entry: row };
+  }
+
   if (cleanPath === '/api/alerts/udhar-reminder' && m === 'POST') {
     const ids = body?.customer_ids || [];
-    return { ok: true, queued: ids.length, skipped: [] };
+    const allCusts = await db.customers.toArray();
+    const skipped = [];
+    let queued = 0;
+    for (const id of ids) {
+      const c = allCusts.find((x) => String(x.id) === String(id));
+      if (!c || !c.phone) {
+        skipped.push(id);
+        continue;
+      }
+      queued += 1;
+      await appendAlertLog({
+        channel: 'whatsapp',
+        to: c.phone,
+        customer_name: c.name,
+        template_key: 'udhar_reminder',
+        message: `Khata reminder sent to ${c.name} (${c.phone}) for balance Rs. ${c.balance ?? 0}`,
+        status: 'sent',
+      });
+    }
+    return { ok: true, queued, skipped };
   }
+
   if (cleanPath === '/api/alerts/receipt-share' && m === 'POST') {
+    await appendAlertLog({
+      channel: 'whatsapp',
+      to: body?.to || '',
+      template_key: 'receipt_share',
+      message: `Digital receipt shared for invoice ${body?.invoice_no || body?.sale_id || ''}`,
+      status: 'sent',
+    });
     return { ok: true };
+  }
+
+  // 22B. Database Backup Export & Restore
+  if (cleanPath === '/api/backup/export') {
+    const tables = {};
+    for (const key of SYNC_TABLE_KEYS) {
+      if (!db[key]) continue;
+      if (key === 'settings') {
+        const srows = await db.settings.toArray();
+        tables.settings = srows.reduce((acc, r) => {
+          acc[r.key] = r.value;
+          return acc;
+        }, {});
+      } else {
+        tables[key] = await db[key].toArray();
+      }
+    }
+    return { ok: true, app: 'shopigo', exported_at: new Date().toISOString(), tables };
+  }
+
+  if (cleanPath === '/api/backup/restore' && m === 'POST') {
+    const tables = body?.tables || body || {};
+    let restored_rows = 0;
+    for (const [key, val] of Object.entries(tables)) {
+      if (!db[key]) continue;
+      if (key === 'settings' && val && typeof val === 'object' && !Array.isArray(val)) {
+        const entries = Object.entries(val).map(([k, v]) => ({ key: k, value: v }));
+        if (entries.length) {
+          await db.settings.bulkPut(entries);
+          restored_rows += entries.length;
+        }
+      } else if (Array.isArray(val)) {
+        await db[key].clear();
+        if (val.length) await db[key].bulkPut(val);
+        restored_rows += val.length;
+      }
+    }
+    scheduleCloudSync();
+    return { ok: true, restored_rows };
+  }
+
+  // 22C. AI Key Verification Endpoint
+  if (cleanPath === '/api/ai/test-key' && m === 'POST') {
+    const apiKey = String(body?.api_key || '').trim();
+    const provider = String(body?.provider || 'auto');
+    if (!apiKey) {
+      const err = new Error('API key is required');
+      err.status = 400;
+      throw err;
+    }
+    const t0 = performance.now();
+    const isGroq = provider === 'groq' || apiKey.startsWith('gsk_');
+    if (isGroq) {
+      const r = await fetch('https://api.groq.com/openai/v1/models', {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (!r.ok) {
+        const err = new Error(`Groq rejected key (HTTP ${r.status})`);
+        err.status = 400;
+        throw err;
+      }
+      return { ok: true, model: 'llama-3.3-70b-versatile', latency_ms: Math.round(performance.now() - t0) };
+    }
+    const r = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
+    if (!r.ok) {
+      const err = new Error(`Gemini rejected key (HTTP ${r.status})`);
+      err.status = 400;
+      throw err;
+    }
+    return { ok: true, model: 'gemini-2.5-flash', latency_ms: Math.round(performance.now() - t0) };
   }
 
   // 23. Sync pull / push (Dexie + Remote Multi-Tenant Cloud Store)

@@ -102,7 +102,7 @@ import {
 } from '../components/ui';
 import { IconPlus, IconSearch, IconUser, IconCash, IconPrint, IconCheck } from '../components/icons';
 import { ImportModal } from '../components/ImportModal';
-import { toWaNumber } from '../utils/waUtils';
+import { toWaNumber, waLink } from '../utils/waUtils';
 
 const EMPTY_FORM = { name: '', phone: '', address: '', credit_limit: '' };
 
@@ -220,12 +220,20 @@ export default function Customers() {
   });
 
   const sendUdharReminders = async () => {
-    const ids = Object.keys(selected).filter((k) => selected[k]).map(Number);
+    const ids = Object.keys(selected).filter((k) => selected[k]);
     if (!ids.length) return;
     setSendingReminders(true);
     try {
       const r = await api('/api/alerts/udhar-reminder', { method: 'POST', body: { customer_ids: ids } });
       const skipped = (r?.skipped || []).length;
+      if (ids.length === 1) {
+        const targetCust = customers.find((c) => String(c.id) === String(ids[0]));
+        if (targetCust?.phone) {
+          const msg = `${lang === 'ur' ? 'السلام علیکم' : 'Assalam-o-Alaikum'} ${targetCust.name}, ${lang === 'ur' ? 'آپ کے ذمہ کھاتہ بقایا رقم' : 'your pending khata balance is'} ${fmtRs(targetCust.balance ?? 0)}.`;
+          const url = waLink(targetCust.phone, msg);
+          if (url) window.open(url, '_blank');
+        }
+      }
       toast.success(`${r?.queued || 0} ${t('alerts.udharDone')}${skipped ? ` · ${skipped} ${t('alerts.udharSkipped')}` : ''}`);
       setSelected({});
       load();
