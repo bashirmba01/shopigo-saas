@@ -2336,20 +2336,20 @@ export default function DistributionManager() {
               {(detailModalOrder.items || []).map((it, idx) => (
                 <div key={idx} className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs">
                   <div>
-                    <span className="text-[10px] text-amber-400 font-bold uppercase block">{it.company_brand}</span>
-                    <strong className="text-white block">{it.product_name}</strong>
+                    <span className="text-[10px] text-amber-400 font-bold uppercase block">{it.company_brand || 'Standard Supply'}</span>
+                    <strong className="text-white block">{it.product_name || it.name}</strong>
                     <span className="text-slate-400 text-[11px]">
                       {it.qty_cartons > 0 ? `${it.qty_cartons} Cartons ` : ''}
-                      {it.qty_pieces > 0 ? `+ ${it.qty_pieces} loose pcs ` : ''}
-                      ({it.pack_size} pcs/carton)
+                      {(it.qty_pieces ?? it.qty ?? 0) > 0 ? `+ ${it.qty_pieces ?? it.qty} pcs ` : ''}
+                      {it.pack_size ? `(${it.pack_size} pcs/carton)` : ''}
                     </span>
                     {it.scheme_free_units > 0 && (
                       <span className="text-rose-400 text-[10px] block font-bold">🎁 Free Scheme Units: +{it.scheme_free_units}</span>
                     )}
                   </div>
                   <div className="text-end font-mono">
-                    <span className="text-xs text-slate-400 block">Rate: {fmtRs(it.unit_tp)}</span>
-                    <span className="text-sm font-black text-amber-400">{fmtRs(it.line_total)}</span>
+                    <span className="text-xs text-slate-400 block">Rate: {fmtRs(it.unit_tp ?? it.rate ?? 0)}</span>
+                    <span className="text-sm font-black text-amber-400">{fmtRs(it.line_total ?? it.amount ?? 0)}</span>
                   </div>
                 </div>
               ))}

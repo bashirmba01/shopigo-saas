@@ -68,8 +68,11 @@ export default function Chakki() {
   const parsedKatai = parseFloat(kataiPerMaund) || 0;
 
   const peesaiTotalCash = parsedWheat * parsedRate;
-  const peesaiWheatKataiTotal = paymentMode === 'wheat_katai' ? (parsedWheat / 40) * parsedKatai : 0;
-  const flourReturnedKg = paymentMode === 'wheat_katai' ? Math.max(0, parsedWheat - peesaiWheatKataiTotal) : parsedWheat;
+  // Account for standard ~3% cleaning & grinding moisture/chokar loss even on cash peesai orders
+  const peesaiWheatKataiTotal = paymentMode === 'wheat_katai'
+    ? (parsedWheat / 40) * parsedKatai
+    : Math.round(parsedWheat * 0.03 * 100) / 100;
+  const flourReturnedKg = Math.max(0, Math.round((parsedWheat - peesaiWheatKataiTotal) * 100) / 100);
 
   const handlePeesaiSubmit = async (e) => {
     e.preventDefault();

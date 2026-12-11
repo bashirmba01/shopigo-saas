@@ -145,6 +145,7 @@ export default function Dashboard() {
     let cost = 0;
     let retail = 0;
     productsList.forEach((p) => {
+      if (p.is_service || String(p.category || '').toLowerCase().includes('service') || Number(p.stock_qty) >= 9000) return;
       const qty = Number(p.stock_qty) || 0;
       const pr = Number(p.purchase_rate) || (Number(p.sale_rate) * 0.75) || 0;
       const sr = Number(p.sale_rate) || 0;
@@ -175,27 +176,26 @@ export default function Dashboard() {
   }, [expenseList]);
 
   const netProfitLoss = useMemo(() => {
-    const todaySales = Number(stats?.todaySales) || 68450;
-    const estGrossProfit = Math.round(todaySales * 0.22);
-    const dailyExpenses = totalExpenses > 0 ? Math.round(totalExpenses / 30) : 1500;
-    return estGrossProfit - dailyExpenses;
-  }, [stats, totalExpenses]);
+    if (stats?.netProfit !== undefined) return Number(stats.netProfit) || 0;
+    const todaySales = Number(stats?.todaySales) || 0;
+    const todayCogs = Number(stats?.todayCogs) || 0;
+    const todayExp = Number(stats?.todayExpenses) || 0;
+    return Math.round((todaySales - todayCogs - todayExp) * 100) / 100;
+  }, [stats]);
 
-  // 1. 7-Day Sales Trend Data (Restaurant ERP & Candela RMS Style)
+  // 1. 7-Day Sales Trend Data (Live Sales Only — Zero Fabricated Fallback)
   const trendData = useMemo(() => {
     const raw = stats?.trend || [];
-    const hasLiveTrend = raw.length > 0 && raw.some((d) => Number(d.total) > 0);
-    if (hasLiveTrend) {
+    if (raw.length > 0) {
       return raw.map((d, i) => {
         const rev = Number(d.total) || 0;
-        const ords = Number(d.count || d.transactions) || Math.max(1, Math.round(rev / (stats?.avgBill || 1450)));
+        const ords = Number(d.count ?? d.transactions ?? 0);
         const rawDate = d.date || d.day || d.label || '';
-        const formatted = rawDate ? fmtDate(rawDate) : '';
-        const safeLabel = formatted && !formatted.includes('Invalid') ? formatted : (rawDate || `Day ${i + 1}`);
+        const safeLabel = String(rawDate || `Day ${i + 1}`);
         return {
           id: i,
           label: safeLabel,
-          fullLabel: rawDate || safeLabel,
+          fullLabel: d.isoDate || safeLabel,
           revenue: rev,
           orders: ords,
           avgBill: ords > 0 ? Math.round(rev / ords) : 0,
@@ -203,21 +203,14 @@ export default function Dashboard() {
       });
     }
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'];
-    const base = Number(stats?.todaySales) || 45000;
-    return days.map((day, i) => {
-      const mult = [0.8, 0.95, 0.88, 1.15, 1.4, 1.6, 1.05][i];
-      const rev = Math.round(base * mult);
-      const ords = Math.max(2, Math.round(rev / 1500));
-      return {
-        id: i,
-        label: day,
-        fullLabel: `${day} Record`,
-        revenue: rev,
-        orders: ords,
-        avgBill: ords > 0 ? Math.round(rev / ords) : 0,
-        peak: i === 5 ? 'Weekend Rush 🔥' : i === 4 ? 'Friday Peak ⚡' : undefined,
-      };
-    });
+    return days.map((day, i) => ({
+      id: i,
+      label: day,
+      fullLabel: `${day} Record`,
+      revenue: 0,
+      orders: 0,
+      avgBill: 0,
+    }));
   }, [stats]);
 
   // 2. Today Hourly Customer Rush Data (Restaurant ERP & Candela Style)

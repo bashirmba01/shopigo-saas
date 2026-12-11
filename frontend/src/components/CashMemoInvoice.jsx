@@ -193,8 +193,8 @@ export function getCashMemoConfig(store) {
   } catch {}
 
   const title = savedTitle || store?.cashmemo_title || 'Cash Memo/Invoice';
-  const orderBookerDefault = (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_order_booker')) || store?.cashmemo_order_booker || 'Yousuf MONDAY';
-  const deliveryStaffDefault = (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_delivered_by')) || store?.cashmemo_delivered_by || 'Yousuf';
+  const orderBookerDefault = (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_order_booker')) || store?.cashmemo_order_booker || '';
+  const deliveryStaffDefault = (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_delivered_by')) || store?.cashmemo_delivered_by || '';
   const channelDefault = (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_channel')) || store?.cashmemo_channel || 'Retail';
 
   return { columns, sections, title, orderBookerDefault, deliveryStaffDefault, channelDefault };
@@ -215,22 +215,22 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
   const logoPath = store?.store_logo || store?.logo_url || store?.school_logo || store?.logo || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_logo'));
   const showLogo = store?.logo_enabled !== false && !!logoPath;
 
-  const distributorName = store?.store_name || store?.distributor_name || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_name')) || 'SALMAN TRADERS - GIGGLY RANGE A - QUETTA';
-  const distributorAddress = store?.store_address || store?.distributor_address || 'Hafiz plaza, phattak, Bypass, Quetta';
-  const distributorContact = store?.store_phone || store?.distributor_phone || '03030689868';
+  const distributorName = store?.store_name || store?.distributor_name || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_name')) || 'Shopigo Store';
+  const distributorAddress = store?.store_address || store?.distributor_address || '';
+  const distributorContact = store?.store_phone || store?.distributor_phone || '';
 
-  const customerName = s.customer_name || s.customer || 'HADRAN BEKAR';
-  const customerCode = s.customer_code || s.store_code || 'N00000156866';
-  const customerAddress = s.customer_address || s.address || 'KILLI GUL M';
-  const customerPhone = s.customer_phone || s.phone || '03337819410';
+  const customerName = s.customer_name || s.customer || 'Walk-in Customer';
+  const customerCode = s.customer_code || s.store_code || (s.customer_id ? String(s.customer_id).toUpperCase() : 'WALK-IN');
+  const customerAddress = s.customer_address || s.address || (customerName === 'Walk-in Customer' ? '' : (store?.store_address || ''));
+  const customerPhone = s.customer_phone || s.phone || '';
 
-  const invoiceNo = s.invoice_no || 'D0107INV189506';
-  const invoiceDate = s.date ? String(s.date).split(' ')[0] : '21/09/26';
-  const deliveryDate = s.delivery_date || s.deliveryDate || '22/09/26';
-  const pjpName = s.pjp_name || s.pjpName || s.order_booker || cfg.orderBookerDefault;
+  const invoiceNo = s.invoice_no || 'INV-DRAFT';
+  const invoiceDate = s.date ? String(s.date).split(' ')[0] : new Date().toLocaleDateString('en-PK');
+  const deliveryDate = s.delivery_date || s.deliveryDate || '';
+  const pjpName = s.pjp_name || s.pjpName || s.order_booker || cfg.orderBookerDefault || '—';
   const channel = s.channel || cfg.channelDefault;
-  const orderBookerName = s.order_booker || pjpName || cfg.orderBookerDefault;
-  const deliveredByName = s.delivered_by || s.delivery_staff || cfg.deliveryStaffDefault;
+  const orderBookerName = s.order_booker || pjpName || cfg.orderBookerDefault || '—';
+  const deliveredByName = s.delivered_by || s.delivery_staff || cfg.deliveryStaffDefault || '—';
 
   // Process item lines
   const rawItems = s.items || [];

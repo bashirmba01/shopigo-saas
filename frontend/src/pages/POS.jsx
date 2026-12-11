@@ -300,12 +300,14 @@ export function getProductEmoji(p) {
 
 export function isGroceryScaleProduct(p) {
   if (!p) return false;
-  const u = (p.unit || '').toLowerCase();
-  if (u === 'kg' || u === 'gm' || u === 'gram') return true;
-  const nameCat = `${p.name || ''} ${p.name_ur || ''} ${p.category || ''}`.toLowerCase();
-  return ['pulses', 'daal', 'dall', 'dal', 'grain', 'rice', 'flour', 'sugar', 'spices', 'دال', 'چاول', 'چینی', 'آٹا', 'گندم', 'مرچ', 'مصالحہ'].some(
-    (k) => nameCat.includes(k)
-  );
+  const u = (p.unit || '').toLowerCase().trim();
+  // Packaged multi-kg bags (e.g. 'bag', '20kg bag') sell as whole bags at bag rate rather than per-kg scale pricing
+  if (['kg', 'gm', 'gram', 'g'].includes(u)) return true;
+  if (u === 'ltr' || u === 'liter') {
+    const rp = (p.pack || '').toLowerCase();
+    return rp === 'grocery' || !rp;
+  }
+  return false;
 }
 
 // ---------------- Product tile ----------------
@@ -371,7 +373,7 @@ function ProductTile({ p, onAdd, pulse }) {
 
 // ---------------- Numpad ----------------
 function Numpad({ onKey }) {
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'back'];
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back', 'C'];
   return (
     <div className="grid grid-cols-3 gap-2">
       {keys.map((k) => (
@@ -1305,12 +1307,13 @@ export default function POS() {
   const openPay = (method) => {
     if (!cart.length) return;
     setPayMethod(method);
+    const exactAmt = String(Math.round(total * 100) / 100);
     if (method === 'credit') {
       setPaidInput('0');
       setTendered('0');
     } else {
-      setPaidInput(String(Math.round(total)));
-      setTendered(String(Math.round(total)));
+      setPaidInput(exactAmt);
+      setTendered(exactAmt);
     }
     setSplitRows([
       { method: 'cash', amount: '' },
@@ -1327,6 +1330,9 @@ export default function POS() {
     } else if (k === 'back') {
       setTendered((s) => s.slice(0, -1));
       setPaidInput((s) => s.slice(0, -1));
+    } else if (k === '.') {
+      setTendered((s) => (s.includes('.') ? s : (s || '0') + '.'));
+      setPaidInput((s) => (s.includes('.') ? s : (s || '0') + '.'));
     } else {
       setTendered((s) => (s + k).replace(/^0+(?=\d)/, '').slice(0, 10));
       setPaidInput((s) => (s + k).replace(/^0+(?=\d)/, '').slice(0, 10));
@@ -1539,6 +1545,8 @@ export default function POS() {
       setCustomer('');
       setSelectedCustomer(null);
       setPaidInput('');
+      setCardAuthCode('');
+      setPriceTier('auto');
       toast.success('Saved offline — will sync');
     } catch (err) {
       toast.error(err.message);
@@ -1653,6 +1661,8 @@ export default function POS() {
       setCustomer('');
       setSelectedCustomer(null);
       setPaidInput('');
+      setCardAuthCode('');
+      setPriceTier('auto');
       toast.success(t('pos.saleDone'));
       api('/api/serials?status=in_stock').then((sr) => { if (Array.isArray(sr)) setInStockSerials(sr); }).catch(() => {});
       // refresh stock quietly
@@ -1927,6 +1937,7 @@ export default function POS() {
                   if (!val) {
                     setSelectedCustomer(null);
                     setCustomer('');
+                    if (priceTier !== 'auto') applyPriceTierToCart('auto');
                   } else if (val === 'custom') {
                     setSelectedCustomer(null);
                   } else {
@@ -1934,8 +1945,9 @@ export default function POS() {
                     if (found) {
                       setSelectedCustomer(found);
                       setCustomer(found.name);
-                      if (found.price_tier && ['wholesale', 'distributor', 'retail'].includes(found.price_tier)) {
+                      if (found.price_tier && ['wholesale', 'distributor'].includes(found.price_tier)) {
                         applyPriceTierToCart(found.price_tier);
+                        toast.success(`Applied ${found.price_tier} tier for ${found.name}`);
                       }
                     }
                   }
@@ -2414,12 +2426,13 @@ export default function POS() {
                   key={m.id}
                   onClick={() => {
                     setPayMethod(m.id);
+                    const exactAmt = String(Math.round(total * 100) / 100);
                     if (m.id === 'credit') {
                       setPaidInput('0');
                       setTendered('0');
                     } else {
-                      setPaidInput(String(Math.round(total)));
-                      setTendered(String(Math.round(total)));
+                      setPaidInput(exactAmt);
+                      setTendered(exactAmt);
                     }
                   }}
                   className={cx(
@@ -2445,8 +2458,9 @@ export default function POS() {
                   <button
                     type="button"
                     onClick={() => {
-                      setPaidInput(String(Math.round(total)));
-                      setTendered(String(Math.round(total)));
+                      const exactAmt = String(Math.round(total * 100) / 100);
+                      setPaidInput(exactAmt);
+                      setTendered(exactAmt);
                     }}
                     className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 cursor-pointer"
                   >
@@ -2601,7 +2615,9 @@ export default function POS() {
               </div>
             ) : (
               <>
-                <Field label={lang === 'ur' ? 'کسٹمر نے کیش دیا (Tendered Note / Amount):' : 'Cash Given by Customer (Tendered):'}>
+                <Field label={payMethod === 'card'
+                  ? (lang === 'ur' ? 'کارڈ سے وصول رقم (Amount Charged):' : 'Card Amount Charged (Tendered):')
+                  : (lang === 'ur' ? 'کسٹمر نے کیش دیا (Tendered Note / Amount):' : 'Cash Given by Customer (Tendered):')}>
                   <Input
                     value={tendered}
                     onChange={(e) => setTendered(e.target.value.replace(/[^\d.]/g, '').slice(0, 10))}
@@ -2613,7 +2629,7 @@ export default function POS() {
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   <button
                     type="button"
-                    onClick={() => setTendered(String(Math.round(resolvedPaidAmount)))}
+                    onClick={() => setTendered(String(Math.round(resolvedPaidAmount * 100) / 100))}
                     className="chip bg-surface dark:bg-[#151b22] border-line dark:border-white/10 text-xs"
                   >
                     {t('pos.exact')} ({fmtRs(resolvedPaidAmount)})
@@ -3154,8 +3170,9 @@ export default function POS() {
         wide
       >
         {groceryWeightModal && (() => {
+          const isScaleItem = isGroceryScaleProduct(groceryWeightModal);
           const targetRate = unitPrice(groceryWeightModal, selectedSubVariant);
-          const relatedDaals = (products || []).filter(
+          const relatedDaals = isScaleItem ? (products || []).filter(
             (p) =>
               p &&
               p.id !== groceryWeightModal.id &&
@@ -3166,12 +3183,15 @@ export default function POS() {
                 `${p.name || ''} ${p.name_ur || ''}`.toLowerCase().includes('دال') ||
                 `${p.name || ''} ${p.name_ur || ''}`.toLowerCase().includes('chana') ||
                 `${p.name || ''} ${p.name_ur || ''}`.toLowerCase().includes('چنا'))
-          );
+          ) : [];
 
           let resolvedKg = 1;
           let weightLabel = lang === 'ur' ? '1 کلو' : '1 kg';
 
-          if (weightPreset === '1kg') {
+          if (!isScaleItem) {
+            resolvedKg = 1;
+            weightLabel = selectedSubVariant?.variant_name || groceryWeightModal.unit || '1 pcs';
+          } else if (weightPreset === '1kg') {
             resolvedKg = 1;
             weightLabel = lang === 'ur' ? '1 کلو' : '1 kg';
           } else if (weightPreset === '500g') {
@@ -3206,16 +3226,20 @@ export default function POS() {
             }
           }
 
-          const lineTotal = Math.round(resolvedKg * targetRate);
+          const lineTotal = Math.round(resolvedKg * targetRate * 100) / 100;
           const currentStock = availStock(groceryWeightModal, selectedSubVariant);
 
           return (
             <div className="space-y-4">
-              {/* Daal / Grain Types Switcher */}
+              {/* Variant / Daal Types Switcher */}
               {(relatedDaals.length > 0 || (groceryWeightModal.variants || []).length > 0) && (
                 <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-2">
                   <div className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between">
-                    <span>🌾 {groceryWeightModal.name?.toLowerCase().includes('daal') || groceryWeightModal.name?.toLowerCase().includes('grain') ? (lang === 'ur' ? 'دالیں و اجناس کی اقسام (Types of Daal / Grains):' : 'Select Daal / Grain Type:') : (lang === 'ur' ? 'متعلقہ اقسام و ویریئنٹس:' : 'Related Variants / Items:')}</span>
+                    <span>
+                      {isScaleItem
+                        ? (groceryWeightModal.name?.toLowerCase().includes('daal') || groceryWeightModal.name?.toLowerCase().includes('grain') ? (lang === 'ur' ? 'دالیں و اجناس کی اقسام (Types of Daal / Grains):' : 'Select Daal / Grain Type:') : (lang === 'ur' ? 'متعلقہ اقسام و ویریئنٹس:' : 'Related Variants / Items:'))
+                        : (lang === 'ur' ? 'سائز، رنگ یا شیڈ منتخب کریں (Size / Color / Shade):' : 'Select Size / Color / Shade:')}
+                    </span>
                     <span className="text-[11px] text-muted font-normal">
                       {lang === 'ur' ? 'انوینٹری میں موجود تمام اقسام' : 'All available types in inventory'}
                     </span>
@@ -3275,7 +3299,9 @@ export default function POS() {
                 </div>
               )}
 
-              {/* Weight Presets Grid */}
+              {/* Weight Presets Grid (Only for scale / weight items — never for Garments, Cosmetics, Electronics) */}
+              {isScaleItem && (
+              <>
               <div className="space-y-2">
                 <div className="text-xs font-bold text-muted uppercase tracking-wider">
                   {lang === 'ur' ? 'وزن و پیکنگ منتخب کریں (Weight & Packaging):' : 'Select Weight / Package Size:'}
@@ -3291,7 +3317,7 @@ export default function POS() {
                     { id: '10kg', labelEn: '10 kg Bag', labelUr: '10 کلو بوری', factor: 10, icon: '🌾' },
                   ].map((preset) => {
                     const isSelected = weightPreset === preset.id;
-                    const presetPrice = Math.round(preset.factor * targetRate);
+                    const presetPrice = Math.round(preset.factor * targetRate * 100) / 100;
                     return (
                       <button
                         key={preset.id}
@@ -3407,6 +3433,8 @@ export default function POS() {
                   </Field>
                 </div>
               </div>
+              </>
+              )}
 
               {/* Real-time Financial Breakdown & Add Button */}
               <div className="p-4 rounded-2xl bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4 shadow-lg">
@@ -3438,12 +3466,16 @@ export default function POS() {
                   <Button
                     className="!min-h-[50px] !px-6 !text-base bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black shadow-lg shadow-emerald-500/30 cursor-pointer"
                     onClick={() => {
-                      addGroceryToCart(
-                        groceryWeightModal,
-                        selectedSubVariant,
-                        resolvedKg,
-                        `${selectedSubVariant?.variant_name ? `${selectedSubVariant.variant_name} ` : ''}[${weightLabel}]`
-                      );
+                      if (!isScaleItem) {
+                        addToCart(groceryWeightModal, selectedSubVariant);
+                      } else {
+                        addGroceryToCart(
+                          groceryWeightModal,
+                          selectedSubVariant,
+                          resolvedKg,
+                          `${selectedSubVariant?.variant_name ? `${selectedSubVariant.variant_name} ` : ''}[${weightLabel}]`
+                        );
+                      }
                       setGroceryWeightModal(null);
                       setSelectedSubVariant(null);
                       setCustomGrams('');

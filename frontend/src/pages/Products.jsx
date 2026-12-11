@@ -282,16 +282,21 @@ export default function Products() {
   }, [suiteCategories, products, storeScope, pack]);
 
   const visible = useMemo(() => {
+    const needle = (debounced || search).trim().toLowerCase();
     return products.filter((p) => {
       if (p.is_active === false) return false;
       const rp = getProductPack(p);
       if (rp === 'hotel' || rp === 'pharmacy' || rp === 'campus' || rp === 'restaurant') return false;
       if (storeScope === 'current' && !packMatches(rp, pack)) return false;
+      if (category && p.category !== category) return false;
+      if (needle && ![p.name, p.name_ur, p.sku, p.barcode, p.category, p.brand].filter(Boolean).some((v) => String(v).toLowerCase().includes(needle))) {
+        return false;
+      }
       if (stockFilter === 'low') return stockStatus(p) === 'low';
       if (stockFilter === 'out') return stockStatus(p) === 'out';
       return true;
     });
-  }, [products, storeScope, pack, stockFilter]);
+  }, [products, storeScope, pack, stockFilter, category, debounced, search]);
 
   const scopeProducts = useMemo(() => {
     return products.filter((p) => {

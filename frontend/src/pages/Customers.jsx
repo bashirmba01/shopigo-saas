@@ -279,7 +279,7 @@ export default function Customers() {
       setFormOpen(false);
       toast.success(t('cust.saved'));
       load();
-      if (detail?.customer?.id === editing?.id) openDetail(editing.id);
+      if (editing?.id && detail?.customer?.id === editing.id) openDetail(editing.id);
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
     } finally {
@@ -287,8 +287,18 @@ export default function Customers() {
     }
   };
 
+  const isWalkInCustomer = (c) => {
+    const nm = String(c?.name || '').toLowerCase().trim();
+    return Boolean(c?.is_walkin) || c?.id === 'cust_walkin' || nm === 'walk-in' || nm === 'walk-in customer';
+  };
+
   const doDelete = async () => {
     if (!toDelete) return;
+    if (isWalkInCustomer(toDelete)) {
+      toast.error(lang === 'ur' ? 'سسٹم واک ان گاہک کو حذف نہیں کیا جا سکتا' : 'System Walk-in Customer cannot be deleted');
+      setToDelete(null);
+      return;
+    }
     setDeleting(true);
     try {
       await api(`/api/customers/${toDelete.id}`, { method: 'DELETE' });
@@ -530,9 +540,13 @@ export default function Customers() {
                         <button onClick={() => openEdit(c)} className="min-h-[40px] px-3 text-sm font-bold text-accent hover:underline">
                           {t('common.edit')}
                         </button>
-                        <button onClick={() => setToDelete(c)} className="min-h-[40px] px-3 text-sm font-bold text-danger hover:underline">
-                          {t('common.delete')}
-                        </button>
+                        {!isWalkInCustomer(c) ? (
+                          <button onClick={() => setToDelete(c)} className="min-h-[40px] px-3 text-sm font-bold text-danger hover:underline">
+                            {t('common.delete')}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-mono text-muted px-2">System</span>
+                        )}
                       </td>
                     </tr>
                   );

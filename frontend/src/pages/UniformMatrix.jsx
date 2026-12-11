@@ -128,9 +128,21 @@ export default function UniformMatrix() {
   const applyPreset = (presetKey) => {
     const p = PRESETS[presetKey];
     if (!p) return;
-    setSizes(p.sizes);
-    setColors(p.colors);
-    toast.success(`Applied ${p.label}`);
+    // Preserve any existing sizes/colors that hold non-zero stock so switching presets never hides or zeroes live inventory
+    const activeSizes = new Set(p.sizes);
+    const activeColors = new Set(p.colors);
+    Object.entries(matrixData).forEach(([k, cell]) => {
+      if (Number(cell?.stock_qty || 0) > 0) {
+        const idx = k.indexOf('_');
+        if (idx > 0) {
+          activeSizes.add(k.slice(0, idx));
+          activeColors.add(k.slice(idx + 1));
+        }
+      }
+    });
+    setSizes(Array.from(activeSizes));
+    setColors(Array.from(activeColors));
+    toast.success(`Applied ${p.label} (stocked sizes/colors preserved)`);
   };
 
   const handleAddSize = (e) => {

@@ -122,10 +122,11 @@ export default function Expenses() {
 
   // Statistics
   const stats = useMemo(() => {
+    const today = todayStr();
     const total = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    const cash = expenses.filter((e) => e.payment_mode === 'cash').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const cash = expenses.filter((e) => (e.payment_mode || 'cash') === 'cash').reduce((s, e) => s + (Number(e.amount) || 0), 0);
     const bank = expenses.filter((e) => e.payment_mode === 'bank' || e.payment_mode === 'transfer').reduce((s, e) => s + (Number(e.amount) || 0), 0);
-    const todayExpenses = expenses.filter((e) => e.date === todayStr()).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const todayExpenses = expenses.filter((e) => (e.date || String(e.created_at || '').slice(0, 10)) === today).reduce((s, e) => s + (Number(e.amount) || 0), 0);
     return { total, cash, bank, todayExpenses, count: expenses.length };
   }, [expenses]);
 
@@ -392,7 +393,7 @@ export default function Expenses() {
                   const meta = getCategoryMeta(item.category);
                   return (
                     <tr key={item.id} className="hover:bg-gray-50/50 dark:hover:bg-white/[0.02]">
-                      <td className="font-mono text-xs">{fmtDate(item.date)}</td>
+                      <td className="font-mono text-xs">{fmtDate(item.date || item.created_at)}</td>
                       <td>
                         <span className="font-mono font-bold text-accent text-xs">
                           {item.voucher_no || `VCH-${item.id}`}

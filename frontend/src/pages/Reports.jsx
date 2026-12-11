@@ -97,14 +97,21 @@ const REPORTS = [
   { id: 'expiry', labelKey: 'rep.expiry', endpoint: '/api/reports/expiry', dateRange: false, chart: null, days: true },
 ];
 
+function localISO(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  return localISO(new Date());
 }
 
 function sevenDaysAgoStr() {
   const d = new Date();
   d.setDate(d.getDate() - 6);
-  return d.toISOString().slice(0, 10);
+  return localISO(d);
 }
 
 function rowsOf(data) {

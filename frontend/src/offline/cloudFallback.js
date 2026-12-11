@@ -24,7 +24,18 @@ let seeded = false;
 let pushTimer = null;
 
 function todayKey(d = new Date()) {
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function localDateKey(val) {
+  if (!val) return '';
+  const s = String(val);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dt = new Date(s);
+  return Number.isNaN(dt.getTime()) ? s.slice(0, 10) : todayKey(dt);
 }
 
 function parseUrl(rawPath) {
@@ -290,22 +301,51 @@ ensureDexieSeeded().catch(() => {});
 async function getSettingsMap() {
   const rows = await db.settings.toArray();
   let demoShop = '';
-  try { demoShop = sessionStorage.getItem('mba_shopigo_shop') || ''; } catch {}
+  let demoPhone = '';
+  let demoCity = '';
+  let demoEmail = '';
+  let demoExp = '';
+  let demoTrial = '';
+  try {
+    demoShop = sessionStorage.getItem('mba_shopigo_shop') || '';
+    demoPhone = sessionStorage.getItem('mba_shopigo_phone') || '';
+    demoCity = sessionStorage.getItem('mba_shopigo_city') || '';
+    demoEmail = sessionStorage.getItem('mba_shopigo_email') || '';
+    demoExp = sessionStorage.getItem('mba_shopigo_exp') || '';
+    demoTrial = sessionStorage.getItem('mba_shopigo_trial') || '';
+  } catch {}
+  const activePack = normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery');
+  const defaultExp = demoExp || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
   const map = {
     store_name: demoShop || localStorage.getItem('shopigo_store_name') || 'Shopigo Enterprise POS',
-    business_pack: normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'),
+    store_address: demoCity || '',
+    store_phone: demoPhone || '',
+    store_email: demoEmail || '',
+    business_pack: activePack,
+    cashmemo_preset: activePack,
     currency: localStorage.getItem('shopigo_currency') || 'PKR',
     tax_rate: '0',
     loyalty_rate: '100',
+    country_code: localStorage.getItem('shopigo_country_code') || '',
     onboarded: '1',
     subscription_status: 'active',
+    subscription_plan: demoTrial ? '1-Month Free Web Trial ($5/mo after trial)' : 'Cloud SaaS ERP',
+    subscription_expiry: defaultExp,
   };
   for (const r of rows) {
-    map[r.key] = r.value;
+    if (r.value !== undefined && r.value !== null && String(r.value) !== '') {
+      map[r.key] = r.value;
+    } else if (!(r.key in map)) {
+      map[r.key] = r.value;
+    }
   }
   if (demoShop && (!map.store_name || map.store_name === 'Shopigo Enterprise POS' || map.store_name === 'Shopigo Enterprise')) {
     map.store_name = demoShop;
   }
+  if (demoCity && !map.store_address) map.store_address = demoCity;
+  if (demoPhone && !map.store_phone) map.store_phone = demoPhone;
+  if (demoEmail && !map.store_email) map.store_email = demoEmail;
+  if (!map.subscription_expiry) map.subscription_expiry = defaultExp;
   return map;
 }
 
@@ -856,6 +896,12 @@ export async function handleCloudFallback(path, method, body) {
       }
       return { po, items: po.items || [] };
     }
+    if (cleanPath.startsWith('/api/purchase-orders/') && m === 'DELETE') {
+      const id = cleanPath.replace('/api/purchase-orders/', '');
+      await db.purchase_orders.delete(id);
+      scheduleCloudSync();
+      return { ok: true };
+    }
     if (cleanPath.startsWith('/api/purchase-orders/') && m === 'PUT') {
       const id = cleanPath.replace('/api/purchase-orders/', '');
       await db.purchase_orders.update(id, body || {});
@@ -1010,14 +1056,14 @@ export async function handleCloudFallback(path, method, body) {
     ]);
     const validSales = allSales.filter((s) => {
       if (s.voided) return false;
-      const d = String(s.created_at || '').slice(0, 10);
+      const d = localDateKey(s.created_at);
       return d >= from && d <= to;
     });
 
     if (cleanPath === '/api/reports/daily') {
       const byDay = new Map();
       for (const s of validSales) {
-        const d = String(s.created_at || '').slice(0, 10);
+        const d = localDateKey(s.created_at);
         const cur = byDay.get(d) || { date: d, revenue: 0, cash_sales: 0, orders: 0 };
         const tot = Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
         cur.revenue += tot;
@@ -1033,13 +1079,16 @@ export async function handleCloudFallback(path, method, body) {
     if (cleanPath === '/api/reports/product-wise') {
       const byProd = new Map();
       for (const s of validSales) {
+        const discFactor = Number(s.subtotal || 0) > 0 && Number(s.discount || 0) > 0
+          ? Math.max(0, (Number(s.subtotal) - Number(s.discount || 0) - Number(s.promo_discount || 0)) / Number(s.subtotal))
+          : 1;
         for (const it of s.items || []) {
           const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
           if (netQty <= 0) continue;
           const name = it.product_name || it.name || 'Item';
           const cur = byProd.get(name) || { product: name, qty: 0, revenue: 0 };
           cur.qty += netQty;
-          cur.revenue += Math.round(netQty * Number(it.rate || 0) * 100) / 100;
+          cur.revenue += Math.round(netQty * Number(it.rate || 0) * discFactor * 100) / 100;
           byProd.set(name, cur);
         }
       }
@@ -1068,23 +1117,26 @@ export async function handleCloudFallback(path, method, body) {
           const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
           if (netQty <= 0) continue;
           const p = prodMap.get(it.product_id);
-          const cost = Number(p?.purchase_rate || 0);
-          cogs += cost * netQty;
+          // Prefer historical cost snapshot captured at sale time so deleted SKUs do not erase historical COGS
+          const cost = Number(it.cost_rate ?? p?.purchase_rate ?? 0);
+          cogs += cost * netQty * Number(it.unit_multiplier || 1);
         }
       }
       const exps = allExpenses.filter((e) => {
-        const d = e.date || String(e.created_at || '').slice(0, 10);
+        const d = localDateKey(e.date || e.created_at);
         return d >= from && d <= to;
       });
-      const expenses = exps.reduce((sum, e) => sum + Number(e.amount || 0), 0);
-      const netVal = revenue - cogs - expenses;
+      const expenses = Math.round(exps.reduce((sum, e) => sum + Number(e.amount || 0), 0) * 100) / 100;
+      revenue = Math.round(revenue * 100) / 100;
+      cogs = Math.round(cogs * 100) / 100;
+      const netVal = Math.round((revenue - cogs - expenses) * 100) / 100;
       return { revenue, cogs, expenses, net: netVal, net_profit: netVal };
     }
 
     if (cleanPath === '/api/reports/tax') {
       const byDay = new Map();
       for (const s of validSales) {
-        const d = String(s.created_at || '').slice(0, 10);
+        const d = localDateKey(s.created_at);
         const cur = byDay.get(d) || { date: d, tax: 0 };
         cur.tax += Number(s.tax || 0);
         byDay.set(d, cur);
@@ -1095,7 +1147,7 @@ export async function handleCloudFallback(path, method, body) {
     if (cleanPath === '/api/reports/stock') {
       const activePack = getActiveShopigoPack();
       return allProducts
-        .filter((p) => p.is_active !== false && packMatches(getProductPack(p), activePack))
+        .filter((p) => p.is_active !== false && !p.is_service && packMatches(getProductPack(p), activePack))
         .map((p) => ({
           product: p.name,
           stock_qty: Number(p.stock_qty || 0),
@@ -1108,7 +1160,7 @@ export async function handleCloudFallback(path, method, body) {
       const days = Number(params.get('days') || 30);
       const cutoff = Date.now() + days * 86400000;
       return allProducts
-        .filter((p) => p.expiry_date && p.is_active !== false && packMatches(getProductPack(p), activePack) && new Date(p.expiry_date.length === 7 ? `${p.expiry_date}-28` : p.expiry_date).getTime() <= cutoff)
+        .filter((p) => p.expiry_date && p.is_active !== false && packMatches(getProductPack(p), activePack) && new Date(p.expiry_date.length === 7 ? `${p.expiry_date}-28T00:00:00` : p.expiry_date).getTime() <= cutoff)
         .map((p) => ({
           product: p.name,
           expiry_date: p.expiry_date,
@@ -1119,52 +1171,74 @@ export async function handleCloudFallback(path, method, body) {
 
   // 16. Dashboard Stats (Real Calculations + Dead Stock + Khata Receivables)
   if (cleanPath === '/api/dashboard/stats') {
-    const [sales, products, customers, suppliers] = await Promise.all([
+    const [sales, products, customers, suppliers, allExpenses] = await Promise.all([
       db.sales_cache.toArray(),
       db.products.toArray(),
       db.customers.toArray(),
       db.suppliers.toArray(),
+      db.expenses.toArray(),
     ]);
     const validSales = sales.filter((s) => !s.voided);
     const today = todayKey();
-    const todayRows = validSales.filter((s) => String(s.created_at || '').slice(0, 10) === today);
+    const todayRows = validSales.filter((s) => localDateKey(s.created_at) === today);
+    const prodMap = new Map(products.map((p) => [p.id, p]));
 
-    const todaySales = todayRows.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0);
-    const allSalesTotal = validSales.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0);
+    const todaySales = Math.round(todayRows.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0) * 100) / 100;
+    const allSalesTotal = Math.round(validSales.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0) * 100) / 100;
     const transCount = todayRows.length;
 
+    let todayCogs = 0;
     let cashTotal = 0;
     let cardTotal = 0;
     let khataTotal = 0;
-    const activeSales = todayRows.length ? todayRows : validSales;
-    for (const s of activeSales) {
+    for (const s of todayRows) {
       const pm = String(s.payment_method || 'cash').toLowerCase();
       const amt = Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
       if (amt <= 0) continue;
-      if (pm === 'khata' || Number(s.due_amount || 0) > 0) khataTotal += Number(s.due_amount || amt);
+      if (pm === 'khata' || pm === 'credit' || Number(s.due_amount || 0) > 0) khataTotal += Number(s.due_amount || amt);
       if (pm === 'card' || pm === 'bank') cardTotal += Math.min(amt, Number(s.paid_amount ?? amt));
-      else cashTotal += Math.min(amt, Number(s.paid_amount ?? (pm === 'khata' ? 0 : amt)));
+      else if (pm === 'split' && Array.isArray(s.split)) {
+        for (const sp of s.split) {
+          if (sp.method === 'card') cardTotal += Number(sp.amount || 0);
+          else if (sp.method === 'cash') cashTotal += Number(sp.amount || 0);
+        }
+      } else if (pm !== 'khata' && pm !== 'credit') {
+        cashTotal += Math.min(amt, Number(s.paid_amount ?? amt));
+      }
+      for (const it of s.items || []) {
+        const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
+        if (netQty <= 0) continue;
+        const p = prodMap.get(it.product_id);
+        todayCogs += Number(it.cost_rate ?? p?.purchase_rate ?? 0) * netQty * Number(it.unit_multiplier || 1);
+      }
     }
+    const todayExpenses = allExpenses
+      .filter((e) => localDateKey(e.date || e.created_at) === today)
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    const todayNetProfit = Math.round((todaySales - todayCogs - todayExpenses) * 100) / 100;
     const splitSum = cashTotal + cardTotal + khataTotal || 1;
 
-    // 7-day trend from real sales (net after returns)
+    // 7-day trend from real sales using local calendar date keys
     const trend = [];
     for (let i = 6; i >= 0; i--) {
-      const dt = new Date(Date.now() - i * 86400000);
-      const dk = dt.toISOString().slice(0, 10);
-      const label = dt.toLocaleDateString('en-US', { weekday: 'short' });
-      const daySales = validSales.filter((s) => String(s.created_at || '').slice(0, 10) === dk);
+      const dt = new Date();
+      dt.setDate(dt.getDate() - i);
+      const dk = todayKey(dt);
+      const label = i === 0 ? 'Today' : dt.toLocaleDateString('en-US', { weekday: 'short' });
+      const daySales = validSales.filter((s) => localDateKey(s.created_at) === dk);
       trend.push({
         date: label,
-        total: daySales.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0),
+        isoDate: dk,
+        total: Math.round(daySales.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0) * 100) / 100,
         count: daySales.length,
       });
     }
 
-    // Top selling products from sales history (excluding returned items)
+    // Top selling products from sales history (only active non-deleted SKUs)
     const prodAgg = new Map();
     for (const s of validSales) {
       for (const it of s.items || []) {
+        if (it.product_id && !prodMap.has(it.product_id)) continue;
         const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
         if (netQty <= 0) continue;
         const key = it.name || it.product_name || 'Item';
@@ -1176,26 +1250,24 @@ export async function handleCloudFallback(path, method, body) {
     }
     const topProducts = Array.from(prodAgg.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
 
-    // Dead stock = positive stock products never sold in any sale
-    const soldIds = new Set();
-    for (const s of validSales) {
-      for (const it of s.items || []) if (it.product_id) soldIds.add(it.product_id);
-    }
-    const deadStockCount = products.filter((p) => Number(p.stock_qty || 0) > 0 && !soldIds.has(p.id)).length;
+    const deadStockCount = products.filter((p) => !p.is_service && Number(p.stock_qty || 0) > 0 && !validSales.some((s) => (s.items || []).some((it) => it.product_id === p.id))).length;
     const totalReceivable = customers.reduce((s, c) => s + Number(c.balance || 0), 0);
     const totalPayable = suppliers.reduce((s, p) => s + Number(p.balance ?? p.payable ?? 0), 0);
 
     return {
       todaySales,
       allSalesTotal,
+      todayCogs: Math.round(todayCogs * 100) / 100,
+      todayExpenses: Math.round(todayExpenses * 100) / 100,
+      netProfit: todayNetProfit,
       transactions: transCount,
       avgBill: transCount ? Math.round(todaySales / transCount) : 0,
-      cashInHand: cashTotal,
-      bankTotal: cardTotal,
+      cashInHand: Math.round(cashTotal * 100) / 100,
+      bankTotal: Math.round(cardTotal * 100) / 100,
       totalReceivable,
       totalPayable,
       deadStockCount,
-      lowStockCount: products.filter((p) => Number(p.stock_qty) <= Number(p.min_stock || 0)).length,
+      lowStockCount: products.filter((p) => !p.is_service && Number(p.stock_qty) <= Number(p.min_stock || 0)).length,
       trend,
       paymentSplit: [
         { method: 'cash', total: cashTotal, name: 'Cash', value: Math.round((cashTotal / splitSum) * 100) },
@@ -1665,6 +1737,10 @@ export async function handleCloudFallback(path, method, body) {
         ...body,
         id: body?.id || `sl_${Date.now()}`,
         invoice_no: invNo,
+        items: await Promise.all((body?.items || []).map(async (it) => {
+          const p = it.product_id ? await db.products.get(it.product_id) : null;
+          return { ...it, cost_rate: Number(it.cost_rate ?? p?.purchase_rate ?? 0) };
+        })),
         subtotal,
         total,
         paid_amount: paidAmt,
@@ -1930,6 +2006,36 @@ export async function handleCloudFallback(path, method, body) {
       throw err;
     }
     return { ok: true, model: 'gemini-2.5-flash', latency_ms: Math.round(performance.now() - t0) };
+  }
+
+  // 22D. Role Permissions Matrix & Factory Reset
+  if (cleanPath === '/api/roles/permissions') {
+    const defaultMatrix = {
+      manager: { discount: true, void: true, refund: true, reports: true, settings: false },
+      cashier: { discount: true, void: false, refund: false, reports: false, settings: false },
+      order_booker: { discount: true, void: false, refund: false, reports: false, settings: false },
+      distributor: { discount: false, void: false, refund: false, reports: true, settings: false },
+    };
+    if (m === 'PUT' && body?.matrix) {
+      await db.settings.put({ key: 'roles_permissions_matrix', value: JSON.stringify(body.matrix) });
+      scheduleCloudSync();
+      return { ok: true, matrix: body.matrix };
+    }
+    const savedRow = await db.settings.get('roles_permissions_matrix');
+    let parsed = defaultMatrix;
+    if (savedRow?.value) {
+      try { parsed = { ...defaultMatrix, ...JSON.parse(savedRow.value) }; } catch {}
+    }
+    return { roles: Object.keys(parsed), matrix: parsed };
+  }
+
+  if (cleanPath === '/api/factory-reset' && m === 'POST') {
+    for (const k of ['products', 'categories', 'customers', 'customer_ledger', 'suppliers', 'supplier_payments', 'purchase_orders', 'expenses', 'day_closes', 'distribution_orders', 'distribution_trips', 'sales_cache', 'sales_returns', 'chakki_runs', 'imei_serials']) {
+      if (db[k]) await db[k].clear();
+    }
+    await db.customers.put({ id: 'cust_walkin', name: 'Walk-in Customer', phone: '', address: '', balance: 0, current_balance: 0, credit_limit: 0, loyalty_points: 0, price_tier: 'retail', is_walkin: true });
+    scheduleCloudSync();
+    return { ok: true };
   }
 
   // 23. Sync pull / push (Dexie + Remote Multi-Tenant Cloud Store)

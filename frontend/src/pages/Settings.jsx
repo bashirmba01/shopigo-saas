@@ -625,7 +625,7 @@ export default function Settings() {
   const [paperSize, setPaperSize] = useState('80mm');
   const [fbrQr, setFbrQr] = useState(true);
   // Cash Memo & Commercial Wholesale Invoice State
-  const [cashmemoPreset, setCashmemoPreset] = useState('wholesale');
+  const [cashmemoPreset, setCashmemoPreset] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
   const [cashmemoTitle, setCashmemoTitle] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_title')) || 'Cash Memo/Invoice');
   const [cashmemoCols, setCashmemoCols] = useState(() => {
     try {
@@ -643,8 +643,8 @@ export default function Settings() {
       return CASHMEMO_PRESETS.wholesale.sections;
     }
   });
-  const [cashmemoOrderBooker, setCashmemoOrderBooker] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_order_booker')) || 'Yousuf MONDAY');
-  const [cashmemoDeliveredBy, setCashmemoDeliveredBy] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_delivered_by')) || 'Yousuf');
+  const [cashmemoOrderBooker, setCashmemoOrderBooker] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_order_booker')) || '');
+  const [cashmemoDeliveredBy, setCashmemoDeliveredBy] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_delivered_by')) || '');
   const [cashmemoChannel, setCashmemoChannel] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_cashmemo_channel')) || 'Retail');
   // Tax & FBR
   const [taxRate, setTaxRate] = useState('0');
@@ -652,6 +652,7 @@ export default function Settings() {
   const [fbrPosId, setFbrPosId] = useState('');
   const [fbrPayload, setFbrPayload] = useState('sandbox');
   // International / Global
+  const [countryCode, setCountryCode] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_country_code')) || '');
   const [countryPhoneCode, setCountryPhoneCode] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_country_phone_code')) || '92');
   // Backup
   const [autoBackup, setAutoBackup] = useState(true);
@@ -746,10 +747,15 @@ export default function Settings() {
           setCountryPhoneCode(String(s.country_phone_code));
           localStorage.setItem('shopigo_country_phone_code', String(s.country_phone_code));
         }
+        if (s?.country_code) {
+          setCountryCode(String(s.country_code));
+          localStorage.setItem('shopigo_country_code', String(s.country_code));
+        }
         setAutoBackup(s?.auto_backup !== false);
         const p = normalizeShopigoPack(s?.business_pack || 'grocery');
         setPack(p);
         setPackPick(p);
+        setCashmemoPreset(s?.cashmemo_preset || p);
         const bmNorm = normalizeShopigoPack(s?.business_model || p);
         setBusinessModel(bmNorm);
         localStorage.setItem('shopigo_business_model', bmNorm);
@@ -867,6 +873,7 @@ export default function Settings() {
       business_pack: targetPack,
       card_terminal_id: cardTerminalId.trim(),
       card_surcharge: cardSurcharge.trim(),
+      country_code: countryCode,
       country_phone_code: countryPhoneCode.trim() || '92',
     });
     window.dispatchEvent(new CustomEvent('shopigo_settings_updated'));
@@ -1897,9 +1904,11 @@ export default function Settings() {
                 {/* Country Quick Preset */}
                 <Field label={lang === 'ur' ? 'ملک / خطہ (Country Preset)' : 'Country / Region Preset'}>
                   <Select
-                    value=""
+                    value={countryCode}
                     onChange={(e) => {
                       const v = e.target.value;
+                      setCountryCode(v);
+                      localStorage.setItem('shopigo_country_code', v);
                       const PRESETS = {
                         PK: { code: '92', currency: 'PKR', taxName: 'GST', name: '🇵🇰 Pakistan' },
                         US: { code: '1',  currency: 'USD', taxName: 'Sales Tax', name: '🇺🇸 United States' },
@@ -2241,14 +2250,14 @@ export default function Settings() {
                 <Input
                   value={cashmemoOrderBooker}
                   onChange={(e) => setCashmemoOrderBooker(e.target.value)}
-                  placeholder="Yousuf MONDAY"
+                  placeholder="e.g. Booker / Route Name (Optional)"
                 />
               </Field>
               <Field label={lang === 'ur' ? 'ڈیفالٹ ڈلیوری سٹاف نام' : 'Default Delivered By Name'}>
                 <Input
                   value={cashmemoDeliveredBy}
                   onChange={(e) => setCashmemoDeliveredBy(e.target.value)}
-                  placeholder="Yousuf"
+                  placeholder="e.g. Delivery Staff (Optional)"
                 />
               </Field>
               <Field label={lang === 'ur' ? 'سیلز چینل' : 'Sales Channel'}>
@@ -2303,17 +2312,17 @@ export default function Settings() {
               <div className="bg-white p-3 sm:p-5 rounded-lg shadow-md max-w-[780px] mx-auto text-black">
                 <CashMemoInvoice
                   sale={{
-                    invoice_no: 'D0107INV189506',
-                    date: '21/09/26',
-                    delivery_date: '22/09/26',
-                    pjp_name: cashmemoOrderBooker || 'Yousuf MONDAY',
+                    invoice_no: 'INV-PREVIEW-01',
+                    date: new Date().toLocaleDateString('en-PK'),
+                    delivery_date: new Date(Date.now() + 86400000).toLocaleDateString('en-PK'),
+                    pjp_name: cashmemoOrderBooker || 'Main Route',
                     channel: cashmemoChannel || 'Retail',
-                    order_booker: cashmemoOrderBooker || 'Yousuf MONDAY',
-                    delivered_by: cashmemoDeliveredBy || 'Yousuf',
-                    customer_name: 'HADRAN BEKAR',
-                    customer_code: 'N00000156866',
-                    customer_address: 'KILLI GUL M',
-                    customer_phone: '03337819410',
+                    order_booker: cashmemoOrderBooker || 'Counter Staff',
+                    delivered_by: cashmemoDeliveredBy || 'Store Delivery',
+                    customer_name: 'Walk-in / Sample Customer',
+                    customer_code: 'CUST-001',
+                    customer_address: storeAddress || 'City Center Market',
+                    customer_phone: storePhone || '',
                     items: [
                       {
                         name: 'BIG BOOM BOOM JAR 120X12 Rs.05',
@@ -2711,6 +2720,17 @@ export default function Settings() {
               className="hidden"
               onChange={pickRestoreFile}
             />
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (!window.confirm(lang === 'ur' ? 'کیا آپ واقعی تمام کاروباری ڈیٹا صاف کر کے نیا آغاز کرنا چاہتے ہیں؟ یہ عمل واپس نہیں ہو سکتا!' : 'Factory Reset: Clear ALL sample products, sales, customers, suppliers, and expenses to start clean? Store profile settings are kept.')) return;
+                await api('/api/factory-reset', { method: 'POST' });
+                toast.success(lang === 'ur' ? 'تمام ڈیٹا صاف کر دیا گیا — نیا آغاز تیار ہے!' : 'All business data cleared — clean slate ready!');
+                setTimeout(() => window.location.reload(), 1200);
+              }}
+            >
+              {lang === 'ur' ? 'تمام ڈیٹا صاف کریں (Clean Reset)' : 'Clear All Data (Clean Reset)'}
+            </Button>
           </div>
 
           {/* Snapshots History Table */}

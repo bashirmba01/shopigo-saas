@@ -498,22 +498,29 @@ export function fmtNum(n) {
 }
 
 export function fmtDateTime(iso) {
+  if (!iso) return '—';
   try {
-    return new Date(iso).toLocaleString('en-PK', {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return String(iso);
+    return dt.toLocaleString('en-PK', {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',
       minute: '2-digit',
     });
   } catch {
-    return iso || '';
+    return iso || '—';
   }
 }
 
 export function fmtDate(iso) {
+  if (!iso) return '—';
   try {
-    return new Date(iso).toLocaleDateString('en-PK', { day: '2-digit', month: 'short' });
+    const s = String(iso);
+    const dt = /^\d{4}-\d{2}$/.test(s) ? new Date(`${s}-28T00:00:00`) : /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00`) : new Date(s);
+    if (Number.isNaN(dt.getTime())) return String(iso);
+    return dt.toLocaleDateString('en-PK', { day: '2-digit', month: 'short' });
   } catch {
-    return iso || '';
+    return iso || '—';
   }
 }

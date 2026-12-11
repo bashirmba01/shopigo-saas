@@ -100,7 +100,7 @@ export const SAMPLE_PRODUCTS = [
     id: 'prd_chk_4', name: 'Wheat Grinding Service (پسائی اجرت)', name_ur: 'گندم چکی پسائی اجرت', sku: 'CHK-008', barcode: '890000000028',
     category: 'Milling Services', pack: 'chakki', unit: 'kg', secondary_unit: 'Mann (40kg)', unit_conversion: 40,
     purchase_rate: 0, sale_rate: 8, wholesale_rate: 7, distributor_rate: 6, wholesale_min_qty: 40, mrp: 8,
-    stock_qty: 9999, min_stock: 0, warehouse_stocks: { wh_shop: 9999, wh_godown: 0, wh_van: 0 },
+    stock_qty: 9999, is_service: true, min_stock: 0, warehouse_stocks: { wh_shop: 9999, wh_godown: 0, wh_van: 0 },
     is_active: true, created_at: daysAgoISO(3),
   },
 
@@ -123,8 +123,14 @@ export const SAMPLE_PRODUCTS = [
     id: 'prd_cos_3', name: 'Matte Liquid Longstay Lipstick', name_ur: 'میٹ لپ اسٹک', sku: 'COS-004', barcode: '890000000009',
     category: 'Makeup', pack: 'cosmetics', unit: 'pcs', secondary_unit: 'Box (12x)', unit_conversion: 12,
     purchase_rate: 450, sale_rate: 650, wholesale_rate: 560, distributor_rate: 510, wholesale_min_qty: 6, mrp: 699,
-    stock_qty: 25, min_stock: 5, warehouse_stocks: { wh_shop: 25, wh_godown: 0, wh_van: 0 },
+    stock_qty: 40, min_stock: 5, warehouse_stocks: { wh_shop: 40, wh_godown: 0, wh_van: 0 },
     is_active: true, created_at: daysAgoISO(8),
+    variants: [
+      { id: 'var_lip_01', variant_name: 'Shade #01 — Ruby Red', size: '01', color: 'Ruby Red', price: 650, wholesale_price: 560, stock_qty: 12 },
+      { id: 'var_lip_02', variant_name: 'Shade #02 — Nude Pink', size: '02', color: 'Nude Pink', price: 650, wholesale_price: 560, stock_qty: 10 },
+      { id: 'var_lip_03', variant_name: 'Shade #03 — Berry Plum', size: '03', color: 'Berry Plum', price: 650, wholesale_price: 560, stock_qty: 10 },
+      { id: 'var_lip_04', variant_name: 'Shade #04 — Coral Rose', size: '04', color: 'Coral Rose', price: 650, wholesale_price: 560, stock_qty: 8 },
+    ],
   },
   {
     id: 'prd_cos_4', name: 'Oud Royal Perfume Spray 50ml', name_ur: 'عود رائل پرفیوم 50 ملی', sku: 'COS-006', barcode: '890000000032',
@@ -261,16 +267,16 @@ export const SAMPLE_SUPPLIERS = [
 ];
 
 export const SAMPLE_EXPENSES = [
-  { id: 'exp_1', title: 'Shop Monthly Rent', category: 'Rent', amount: 25000, payment_mode: 'bank', note: 'Main Plaza', created_at: daysAgoISO(0) },
-  { id: 'exp_2', title: 'Electricity Commercial Bill', category: 'Utility', amount: 14200, payment_mode: 'cash', note: 'WAPDA Meter #4', created_at: daysAgoISO(1) },
-  { id: 'exp_3', title: 'Staff Meals & Tea Expense', category: 'Other', amount: 1200, payment_mode: 'cash', note: 'Daily tea & lunch', created_at: daysAgoISO(0) },
-  { id: 'exp_4', title: 'Delivery Van Fuel', category: 'Transport', amount: 4800, payment_mode: 'cash', note: 'Route PJP Diesel', created_at: daysAgoISO(2) },
+  { id: 'exp_1', title: 'Shop Monthly Rent', category: 'Rent', amount: 25000, payment_mode: 'bank', note: 'Main Plaza', date: daysAgoDate(0), created_at: daysAgoISO(0) },
+  { id: 'exp_2', title: 'Electricity Commercial Bill', category: 'Utility', amount: 14200, payment_mode: 'cash', note: 'WAPDA Meter #4', date: daysAgoDate(1), created_at: daysAgoISO(1) },
+  { id: 'exp_3', title: 'Staff Meals & Tea Expense', category: 'Other', amount: 1200, payment_mode: 'cash', note: 'Daily tea & lunch', date: daysAgoDate(0), created_at: daysAgoISO(0) },
+  { id: 'exp_4', title: 'Delivery Van Fuel', category: 'Transport', amount: 4800, payment_mode: 'cash', note: 'Route PJP Diesel', date: daysAgoDate(2), created_at: daysAgoISO(2) },
 ];
 
 export const SAMPLE_PURCHASE_ORDERS = [
   {
     id: 'po_1', po_no: 'PO-2026-001', supplier_id: 'sup_1', supplier_name: 'Unilever FMCG Pakistan Distribution',
-    status: 'sent', expected_date: daysAgoDate(-2), created_at: daysAgoISO(1), subtotal: 62400, total: 62400,
+    status: 'sent', expected_date: daysAgoDate(-2), created_at: daysAgoISO(1), subtotal: 62220, total: 62220,
     items: [
       { id: 'poi_1', product_id: 'prd_gro_4', product_name: 'Cooking Oil 1L Pouch', qty: 48, ordered_qty: 48, received_qty: 0, rate: 520 },
       { id: 'poi_2', product_id: 'prd_gro_6', product_name: 'Danedar Tea 950g Pack', qty: 27, ordered_qty: 27, received_qty: 0, rate: 1380 },
@@ -293,10 +299,10 @@ export const SAMPLE_DISTRIBUTION_ORDERS = [
   {
     id: 'ord_101', order_no: 'ORD-2601', customer_id: 'cust_1', customer_name: 'Haji Rasheed General Store',
     shop_name: 'Haji Rasheed General Store', route_area: 'Main City Route', booker_id: 'bkr_1', booker_name: 'Muhammad Ali (DSR)',
-    status: 'booked', payment_mode: 'credit', total: 21400, created_at: daysAgoISO(0),
+    status: 'booked', payment_mode: 'credit', item_count: 2, total: 20480, created_at: daysAgoISO(0),
     items: [
-      { product_id: 'prd_gro_4', product_name: 'Cooking Oil 1L Pouch', qty: 24, rate: 555, amount: 13320 },
-      { product_id: 'prd_gro_5', product_name: 'Rice Basmati Super Kernel 5kg', qty: 4, rate: 1790, amount: 7160 },
+      { product_id: 'prd_gro_4', product_name: 'Cooking Oil 1L Pouch', company_brand: 'Cooking Oil', pack_size: 12, qty_cartons: 2, qty_pieces: 24, qty: 24, unit_tp: 555, rate: 555, line_total: 13320, amount: 13320 },
+      { product_id: 'prd_gro_5', product_name: 'Rice Basmati Super Kernel 5kg', company_brand: 'Basmati Rice', pack_size: 10, qty_cartons: 0, qty_pieces: 4, qty: 4, unit_tp: 1790, rate: 1790, line_total: 7160, amount: 7160 },
     ],
   },
 ];

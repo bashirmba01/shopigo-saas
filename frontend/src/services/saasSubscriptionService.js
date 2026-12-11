@@ -12,6 +12,12 @@ export function getShopigoTenantDomain() {
         localStorage.setItem('shopigo_store_name', ps.trim());
       } catch {}
     }
+    ['owner', 'phone', 'city', 'email', 'exp', 'trial'].forEach((k) => {
+      const v = params.get(k);
+      if (v && v.trim()) {
+        try { sessionStorage.setItem(`mba_shopigo_${k}`, v.trim()); } catch {}
+      }
+    });
     const pt = params.get('tenant');
     if (pt && pt.trim()) {
       const clean = pt.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0];

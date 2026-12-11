@@ -603,6 +603,21 @@ export default function PurchaseOrders() {
                 {String(po.status || '').toLowerCase() === 'draft' && (
                   <Button variant="secondary" onClick={markSent}>{t('po.markSent')}</Button>
                 )}
+                {!['received'].includes(String(po.status || '').toLowerCase()) && (
+                  <Button
+                    variant="danger"
+                    onClick={async () => {
+                      if (!window.confirm(`Delete purchase order ${po.po_no || po.id}?`)) return;
+                      await api(`/api/purchase-orders/${po.id}`, { method: 'DELETE' });
+                      toast.success('Purchase order deleted');
+                      setDetailId(null);
+                      setDetail(null);
+                      load();
+                    }}
+                  >
+                    Delete PO
+                  </Button>
+                )}
                 {canReceive && (
                   <Button onClick={() => setReceiveMode(true)}>
                     <IconCheck className="w-5 h-5" /> {t('po.receive')}
