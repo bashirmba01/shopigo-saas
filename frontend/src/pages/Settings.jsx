@@ -934,9 +934,29 @@ export default function Settings() {
       toast.error(t('set.mismatch'));
       return;
     }
+    if ((newPw || '').trim().length < 4) {
+      toast.error(isUr ? 'نیا پاس ورڈ کم از کم 4 حروف کا ہو' : 'New password must be at least 4 characters');
+      return;
+    }
     setPwBusy(true);
     try {
-      await authApi.changePassword(oldPw, newPw);
+      try {
+        await authApi.changePassword(oldPw, newPw);
+      } catch (err) {
+        if (err?.message === 'UNAUTHORIZED') throw err;
+        // Cloud serverless / offline fallback when no Express backend is present
+      }
+      try {
+        localStorage.setItem('shopigo_admin_custom_pwd', newPw.trim());
+        const tenantDom = sessionStorage.getItem('mba_shopigo_tenant');
+        if (tenantDom) {
+          fetch('https://api.mbasofthub.com/api/saas/update-tenant-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ domain: tenantDom, username: 'admin', currentPassword: oldPw.trim(), newPassword: newPw.trim() }),
+          }).catch(() => {});
+        }
+      } catch {}
       setOldPw('');
       setNewPw('');
       setConfirmPw('');

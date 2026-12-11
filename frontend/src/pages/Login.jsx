@@ -223,6 +223,32 @@ export default function Login() {
           </div>
 
           <div>
+            {(() => {
+              const qp = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+              const customShop = qp?.get('shop') || sessionStorage.getItem('mba_shopigo_shop');
+              const isTrialLink = qp?.get('trial') === '1' || sessionStorage.getItem('mba_shopigo_trial') === '1' || Boolean(customShop);
+              if (!isTrialLink) return null;
+              return (
+                <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-lime-400/15 to-emerald-400/15 border border-lime-400/35 text-xs flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className={`text-[10px] font-black uppercase tracking-wider text-lime-300 ${fontCls}`}>
+                      ⚡ {isUr ? '1 ماہ کا شاپنگو ٹرائل پورٹل' : '1-Month Shoppigo Trial Workspace'}
+                    </div>
+                    <div className="font-bold text-white truncate">
+                      {customShop || storeName || 'Shoppigo Cloud Trial'}
+                    </div>
+                    <div className="text-[10px] font-mono text-lime-200/90 mt-0.5">
+                      {isUr
+                        ? 'ڈیفالٹ ایڈمن: admin / admin123 (یا ٹرائل پاس ورڈ · Settings میں بدل سکتے ہیں)'
+                        : 'Default Admin: admin / admin123 (or signup password · Change in Settings)'}
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-lime-400 text-slate-950 font-black text-[10px] shrink-0">
+                    {isUr ? '30 دن فعال' : '30D ACTIVE'}
+                  </span>
+                </div>
+              );
+            })()}
             {/* Icon & Title */}
             <div className="text-center space-y-1 mb-6">
               <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-xl text-emerald-400 mb-2 shadow-md shadow-emerald-500/15">

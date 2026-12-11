@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { authApi, TOKEN_KEY, USER_KEY } from './api';
+import { getShopigoTenantDomain } from './services/saasSubscriptionService';
 
 const AuthCtx = createContext(null);
 
@@ -23,12 +24,32 @@ export function AuthProvider({ children }) {
     } catch (err) {
       const u = String(username || '').trim().toLowerCase();
       const p = String(password || '').trim();
-      const isMasterAdmin = (u === 'admin' && (p === 'admin123' || p === 'admin'));
-      const isOwner = (u === 'owner' && (p === 'owner123' || p === 'admin123'));
-      const isCashier = (u === 'cashier' && (p === 'cashier123' || p === 'admin123'));
-      const isManager = (u === 'manager' && (p === 'manager123' || p === 'admin123'));
-      if (isMasterAdmin || isOwner || isCashier || isManager || p === 'admin123') {
-        const role = isCashier ? 'cashier' : (isManager ? 'manager' : 'admin');
+      const customPwd = (() => {
+        try { return localStorage.getItem('shopigo_admin_custom_pwd') || ''; } catch { return ''; }
+      })();
+      let cloudMatched = false;
+      if (u && p && (!customPwd || p !== customPwd)) {
+        try {
+          const res = await fetch('https://api.mbasofthub.com/api/saas/verify-tenant-login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ domain: getShopigoTenantDomain(), username: u, password: p }),
+          });
+          const d = await res.json().catch(() => null);
+          if (res.ok && d?.authenticated) {
+            cloudMatched = true;
+            try { localStorage.setItem('shopigo_admin_custom_pwd', p); } catch {}
+          }
+        } catch {}
+      }
+      const isCustomAdmin = u === 'admin' && customPwd && p === customPwd;
+      const isMasterAdmin = u === 'admin' && !customPwd && (p === 'admin123' || p === 'admin');
+      const isOwner = u === 'owner' && (p === 'owner123' || p === 'admin123');
+      const isCashier = u === 'cashier' && (p === 'cashier123' || p === 'admin123');
+      const isBooker = (u === 'booker' || u === 'order_booker') && (p === 'booker123' || p === 'admin123');
+      const isManager = u === 'manager' && (p === 'manager123' || p === 'admin123');
+      if (cloudMatched || isCustomAdmin || isMasterAdmin || isOwner || isCashier || isBooker || isManager) {
+        const role = isCashier ? 'cashier' : isBooker ? 'order_booker' : isManager ? 'manager' : 'admin';
         data = {
           token: `shopigo_cloud_jwt_${u}_${Date.now()}`,
           user: {
