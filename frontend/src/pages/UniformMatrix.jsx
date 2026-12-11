@@ -83,17 +83,22 @@ export default function UniformMatrix() {
       setLoading(true);
       const res = await api(`/api/school/matrix/${selectedProduct}`);
       const map = {};
-      const foundSizes = new Set(sizes);
+      const SIZE_CANON = { SMALL: 'S', MEDIUM: 'M', LARGE: 'L', 'EXTRA LARGE': 'XL', XXL: '2XL', XXXL: '3XL' };
+      const normSz = (s) => SIZE_CANON[String(s || '').trim().toUpperCase()] || String(s || '').trim();
+      const foundSizes = new Set(sizes.map(normSz));
       const foundColors = new Set(colors);
 
       (res.matrix || []).forEach((row) => {
-        map[`${row.size}_${row.color}`] = {
-          stock_qty: row.stock_qty,
-          additional_price: row.additional_price,
-          barcode: row.barcode || '',
-          sku: row.sku || '',
+        const cs = normSz(row.size);
+        const key = `${cs}_${row.color}`;
+        const prev = map[key];
+        map[key] = {
+          stock_qty: Number(prev?.stock_qty || 0) + Number(row.stock_qty || 0),
+          additional_price: row.additional_price ?? prev?.additional_price ?? 0,
+          barcode: row.barcode || prev?.barcode || '',
+          sku: row.sku || prev?.sku || '',
         };
-        foundSizes.add(row.size);
+        foundSizes.add(cs);
         foundColors.add(row.color);
       });
       setMatrixData(map);

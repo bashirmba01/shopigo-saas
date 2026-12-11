@@ -40,6 +40,7 @@ export default function Expiry() {
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
   const [pack, setPack] = useState(undefined);
+  const [daysWindow, setDaysWindow] = useState(365);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [writeOff, setWriteOff] = useState(null);
@@ -49,9 +50,9 @@ export default function Expiry() {
 
   const canWriteOff = !user?.role || ['admin', 'manager'].includes(user.role);
 
-  const load = async () => {
+  const load = async (targetDays = daysWindow) => {
     try {
-      const data = await api('/api/batches/expiry?days=90');
+      const data = await api(`/api/batches/expiry?days=${targetDays}`);
       const list = Array.isArray(data) ? data : data?.data || [];
       setRows(list.map(normRow).filter((r) => r.expiry));
     } catch (err) {
@@ -65,8 +66,13 @@ export default function Expiry() {
       try {
         const s = await settingsApi.get().catch(() => null);
         const storedPack = typeof window !== 'undefined' ? localStorage.getItem('shopigo_active_pack') : null;
-        if (alive) setPack(normalizeShopigoPack(storedPack || s?.business_pack || 'grocery'));
-        if (alive) await load();
+        const resolvedPack = normalizeShopigoPack(storedPack || s?.business_pack || 'grocery');
+        const initDays = resolvedPack === 'cosmetics' ? 365 : 180;
+        if (alive) {
+          setPack(resolvedPack);
+          setDaysWindow(initDays);
+          await load(initDays);
+        }
       } finally {
         if (alive) setLoading(false);
       }
@@ -193,9 +199,26 @@ export default function Expiry() {
 
   return (
     <div className="space-y-6">
-      <h1 className={cx('text-xl font-extrabold text-[#111418] dark:text-gray-100', fontCls)}>
-        {t('expiry.title')}
-      </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className={cx('text-xl font-extrabold text-[#111418] dark:text-gray-100', fontCls)}>
+          {t('expiry.title')}
+        </h1>
+        <div className="flex items-center gap-1.5 bg-white dark:bg-white/5 p-1 rounded-xl border border-line dark:border-white/10 text-xs font-bold">
+          {[90, 180, 365].map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => { setDaysWindow(d); load(d); }}
+              className={cx(
+                'px-3 py-1 rounded-lg transition cursor-pointer',
+                daysWindow === d ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-gray-900 dark:hover:text-white'
+              )}
+            >
+              {d === 365 ? '1 Year (365d)' : `${d} Days`}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="grid sm:grid-cols-3 gap-4">
         <StatCard
@@ -215,7 +238,7 @@ export default function Expiry() {
           icon={<IconClock className="w-6 h-6" />}
         />
         <StatCard
-          title={t('expiry.expiringBatches')}
+          title={`Expiring (≤ ${daysWindow}d)`}
           value={rows.length}
           sub={fmtRs(sum(rows))}
           icon={<IconTag className="w-6 h-6" />}
@@ -226,7 +249,7 @@ export default function Expiry() {
         <EmptyState
           icon={<IconCheck className="w-7 h-7" />}
           title={t('expiry.empty')}
-          message={t('expiry.emptyHint')}
+          message={`No batches expiring in the next ${daysWindow} days.`}
         />
       ) : (
         <>

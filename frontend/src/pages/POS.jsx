@@ -437,6 +437,7 @@ export default function POS() {
       setActivePack(p);
       setStore((prev) => ({ ...prev, business_pack: p }));
       setCategory(''); // reset category filter to All on pack switch
+      setQ(''); // clear stale search across suites (Bug 18)
     };
     window.addEventListener('shopigo_pack_changed', onPackChange);
     return () => window.removeEventListener('shopigo_pack_changed', onPackChange);
@@ -2266,12 +2267,27 @@ export default function POS() {
                 </Button>
               </div>
             )}
-            <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+            <div className="grid grid-cols-4 gap-1.5 pt-0.5">
               <Button variant="secondary" className="!min-h-[34px] !px-1.5 !text-xs font-semibold" onClick={holdCart} disabled={!cart.length}>
                 <IconPause className="w-3.5 h-3.5" /> {t('pos.hold')}
               </Button>
               <Button variant="secondary" className="!min-h-[34px] !px-1.5 !text-xs font-semibold" onClick={() => setHeldOpen(true)}>
                 {t('pos.held')}{held.length > 0 && ` (${held.length})`}
+              </Button>
+              <Button
+                variant="secondary"
+                className="!min-h-[34px] !px-1.5 !text-xs font-semibold"
+                onClick={() => {
+                  if (!cart.length) return;
+                  const rows = cart.map((c) => `<tr><td style="padding:6px;border-bottom:1px solid #ddd">${c.name}${c.variant_name ? ` (${c.variant_name})` : ''}</td><td style="padding:6px;border-bottom:1px solid #ddd;text-align:center">${c.qty} ${c.unit || ''}</td><td style="padding:6px;border-bottom:1px solid #ddd;text-align:right">${fmtRs(c.rate)}</td><td style="padding:6px;border-bottom:1px solid #ddd;text-align:right">${fmtRs(c.rate * c.qty)}</td></tr>`).join('');
+                  const html = `<!doctype html><html><head><title>Quotation - ${store.store_name || 'Shopigo'}</title></head><body style="font-family:sans-serif;padding:24px;color:#111"><h2>${store.store_name || 'Shopigo POS'} — Official Estimate / Quotation</h2><p style="font-size:12px;color:#555">Customer: ${customer || 'Walk-in Customer'} | Date: ${new Date().toLocaleDateString('en-GB')}</p><table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:12px"><thead><tr style="background:#f3f4f6"><th style="padding:8px;text-align:left">Item</th><th style="padding:8px;text-align:center">Qty</th><th style="padding:8px;text-align:right">Rate</th><th style="padding:8px;text-align:right">Amount</th></tr></thead><tbody>${rows}</tbody></table><h3 style="text-align:right;margin-top:16px">Estimated Total: ${fmtRs(total)}</h3><script>window.print()</script></body></html>`;
+                  const w = window.open('', '_blank', 'width=720,height=640');
+                  if (w) { w.document.write(html); w.document.close(); }
+                }}
+                disabled={!cart.length}
+                title="Print Material Quotation / Estimate"
+              >
+                🧾 {lang === 'ur' ? 'کوٹیشن' : 'Quote'}
               </Button>
               <Button variant="ghost" className="!min-h-[34px] !px-1.5 !text-xs font-semibold text-rose-500 hover:text-rose-600 hover:bg-rose-500/10" onClick={handleRequestClearCart} disabled={!cart.length}>
                 {t('pos.clearCart')}
@@ -3171,7 +3187,12 @@ export default function POS() {
       >
         {groceryWeightModal && (() => {
           const isScaleItem = isGroceryScaleProduct(groceryWeightModal);
-          const targetRate = unitPrice(groceryWeightModal, selectedSubVariant);
+          const rawRate = unitPrice(groceryWeightModal, selectedSubVariant);
+          const packKgMatch = isScaleItem && !selectedSubVariant && ['kg', 'kilogram', 'kgs'].includes((groceryWeightModal.unit || '').toLowerCase().trim())
+            ? String(groceryWeightModal.name || '').match(/(\d+(?:\.\d+)?)\s*kg\b/i)
+            : null;
+          const explicitPackKg = packKgMatch && parseFloat(packKgMatch[1]) > 1 ? parseFloat(packKgMatch[1]) : 1;
+          const targetRate = explicitPackKg > 1 ? Math.round((rawRate / explicitPackKg) * 100) / 100 : rawRate;
           const relatedDaals = isScaleItem ? (products || []).filter(
             (p) =>
               p &&
@@ -3212,6 +3233,9 @@ export default function POS() {
           } else if (weightPreset === '10kg') {
             resolvedKg = 10;
             weightLabel = lang === 'ur' ? '10 کلو بوری' : '10 kg Bag';
+          } else if (weightPreset === '20kg') {
+            resolvedKg = 20;
+            weightLabel = lang === 'ur' ? '20 کلو بوری' : '20 kg Bag';
           } else if (weightPreset === 'custom') {
             if (customKg && Number(customKg) > 0) {
               resolvedKg = Math.round(Number(customKg) * 1000) / 1000;
@@ -3306,7 +3330,7 @@ export default function POS() {
                 <div className="text-xs font-bold text-muted uppercase tracking-wider">
                   {lang === 'ur' ? 'وزن و پیکنگ منتخب کریں (Weight & Packaging):' : 'Select Weight / Package Size:'}
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
                   {[
                     { id: '1kg', labelEn: '1 kg', labelUr: '1 کلو', factor: 1, icon: '⚖️' },
                     { id: '500g', labelEn: '500g (Half)', labelUr: 'آدھا کلو (500g)', factor: 0.5, icon: '🥣' },
@@ -3315,6 +3339,7 @@ export default function POS() {
                     { id: '2kg', labelEn: '2 kg', labelUr: '2 کلو', factor: 2, icon: '🛍️' },
                     { id: '5kg', labelEn: '5 kg Bag', labelUr: '5 کلو بیگ', factor: 5, icon: '🎒' },
                     { id: '10kg', labelEn: '10 kg Bag', labelUr: '10 کلو بوری', factor: 10, icon: '🌾' },
+                    { id: '20kg', labelEn: '20 kg Bag', labelUr: '20 کلو بوری', factor: 20, icon: '🌾' },
                   ].map((preset) => {
                     const isSelected = weightPreset === preset.id;
                     const presetPrice = Math.round(preset.factor * targetRate * 100) / 100;
@@ -3449,7 +3474,7 @@ export default function POS() {
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-3">
-                    <span>Rate: <strong className="font-mono text-white">{fmtRs(targetRate)}/{groceryWeightModal.unit || 'pcs'}</strong></span>
+                    <span>Rate: <strong className="font-mono text-white">{fmtRs(targetRate)}/{explicitPackKg > 1 ? 'kg' : (groceryWeightModal.unit || 'pcs')}</strong>{explicitPackKg > 1 ? <em className="text-[10px] text-amber-300 ms-1">({explicitPackKg}kg pack {fmtRs(rawRate)})</em> : null}</span>
                     {isScaleItem && (
                       <>
                         <span>•</span>

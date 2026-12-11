@@ -503,6 +503,19 @@ export default function Products() {
             <span>📂</span>
             <span className={fontCls}>{lang === 'ur' ? 'زمرہ جات (Categories)' : 'Manage Categories'}</span>
           </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              const labels = visible.slice(0, 60).map((p) => `<div style="border:1px dashed #999;padding:8px;text-align:center;width:165px;border-radius:6px"><div style="font-weight:800;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</div><div style="font-family:monospace;font-size:12px;letter-spacing:1.5px;margin:4px 0;background:#111;color:#fff;padding:2px 4px">${p.barcode || p.sku || p.id}</div><div style="font-weight:700;font-size:12px">${fmtRs(p.sale_rate)}</div></div>`).join('');
+              const html = `<!doctype html><html><head><title>Barcode Labels</title></head><body style="font-family:sans-serif;padding:16px"><div style="display:flex;flex-wrap:wrap;gap:10px">${labels}</div><script>window.print()</script></body></html>`;
+              const w = window.open('', '_blank', 'width=820,height=640');
+              if (w) { w.document.write(html); w.document.close(); }
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <span>🏷️</span>
+            <span>{lang === 'ur' ? 'بارکوڈ لیبلز پرنٹ' : 'Print Barcodes'}</span>
+          </Button>
           <Button variant="secondary" onClick={() => setImportOpen(true)} className="flex items-center gap-1.5">
             <span>📥</span>
             <span>{lang === 'ur' ? 'امپورٹ ایکسل' : 'Import Excel'}</span>

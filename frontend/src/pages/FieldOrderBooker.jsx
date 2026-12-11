@@ -78,7 +78,7 @@ export default function FieldOrderBooker() {
       const rawProds = Array.isArray(prodRes) ? prodRes : [];
       setProducts(
         rawProds.filter((p) => {
-          if (p.is_active === false) return false;
+          if (p.is_active === false || p.is_service) return false;
           const rp = getProductPack(p);
           if (isForeignPack(rp) || rp === 'chakki') return false;
           return true;
@@ -170,7 +170,7 @@ export default function FieldOrderBooker() {
 
   // Add Item to Cart
   const handleAddToCart = (product, isCarton = true, delta = 1) => {
-    const cartonQty = Number(product.carton_qty) || 24;
+    const cartonQty = Number(product.carton_qty || product.unit_conversion) || 12;
     const tpPrice = Number(product.trade_price) || Number(product.sale_rate) || 1000;
 
     setCart(prev => {
@@ -825,7 +825,7 @@ export default function FieldOrderBooker() {
                 const cartItem = cart.find(it => it.product_id === product.id);
                 const cartonsInCart = cartItem?.qty_cartons || 0;
                 const piecesInCart = cartItem?.qty_pieces || 0;
-                const cartonSize = Number(product.carton_qty) || 24;
+                const cartonSize = Number(product.carton_qty || product.unit_conversion) || 12;
                 const tpPrice = Number(product.trade_price) || Number(product.sale_rate) || 1000;
                 const mrpPrice = Number(product.mrp) || Number(product.sale_rate) || tpPrice;
 

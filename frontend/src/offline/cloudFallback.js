@@ -211,6 +211,32 @@ async function normalizeAndBackfillCatalog() {
     const exCat = await db.categories.get(sCat.name);
     if (!exCat) await db.categories.put(sCat);
   }
+  // Upgrade legacy tenant rows (service SKUs, Lipstick shade variants, PO-2026-001 subtotal reconciliation)
+  for (const p of allProds) {
+    const nm = String(p.name || '').toLowerCase();
+    if (p.id === 'prd_chk_4' || p.sku === 'CHK-008' || nm.includes('grinding service') || nm.includes('پسائی اجرت')) {
+      if (!p.is_service || Number(p.stock_qty || 0) >= 9000) {
+        await db.products.update(p.id, { is_service: true, stock_qty: 0 });
+      }
+    }
+    if (nm.includes('lipstick') && (!Array.isArray(p.variants) || p.variants.length === 0)) {
+      await db.products.update(p.id, {
+        variants: [
+          { id: 'var_lip_01', variant_name: 'Shade #01 — Ruby Red', size: '01', color: 'Ruby Red', price: Number(p.sale_rate) || 650, wholesale_price: Number(p.wholesale_rate) || 560, stock_qty: 12 },
+          { id: 'var_lip_02', variant_name: 'Shade #02 — Nude Pink', size: '02', color: 'Nude Pink', price: Number(p.sale_rate) || 650, wholesale_price: Number(p.wholesale_rate) || 560, stock_qty: 10 },
+          { id: 'var_lip_03', variant_name: 'Shade #03 — Berry Plum', size: '03', color: 'Berry Plum', price: Number(p.sale_rate) || 650, wholesale_price: Number(p.wholesale_rate) || 560, stock_qty: 10 },
+          { id: 'var_lip_04', variant_name: 'Shade #04 — Coral Rose', size: '04', color: 'Coral Rose', price: Number(p.sale_rate) || 650, wholesale_price: Number(p.wholesale_rate) || 560, stock_qty: 8 },
+        ],
+      });
+    }
+  }
+  const po1 = await db.purchase_orders.get('po_1');
+  if (po1 && Array.isArray(po1.items) && po1.items.length > 0) {
+    const exactSum = po1.items.reduce((s, it) => s + (Number(it.qty || 0) * Number(it.rate || 0)), 0);
+    if (exactSum > 0 && Math.abs(Number(po1.total || 0) - exactSum) > 0.5) {
+      await db.purchase_orders.update('po_1', { total: exactSum, subtotal: exactSum });
+    }
+  }
 }
 
 export async function pullRemoteShopigoSnapshot() {

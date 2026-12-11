@@ -236,7 +236,7 @@ export default function Chakki() {
             {stats.stock.wheat_kg.toLocaleString()} <span className="text-sm font-normal text-muted">KG</span>
           </div>
           <p className="text-[11px] text-muted mt-1">
-            ≈ {(stats.stock.wheat_kg / 40).toFixed(1)} {isUr ? 'من (40 کلو)' : 'Maunds'}
+            ≈ {(stats.stock.wheat_kg / 40).toFixed(1)} {isUr ? 'من — گودام میں ثابت گندم' : 'Maunds (Unmilled Silo Grain)'}
           </p>
         </div>
 
@@ -252,7 +252,7 @@ export default function Chakki() {
             {stats.stock.flour_kg.toLocaleString()} <span className="text-sm font-normal text-muted">KG</span>
           </div>
           <p className="text-[11px] text-muted mt-1">
-            {isUr ? 'بغیر پیک شدہ خالص آٹا' : 'Ready loose flour'}
+            {isUr ? 'پہلے سے پسائی شدہ تیار آٹا' : 'Already milled loose flour in stock'}
           </p>
         </div>
 
@@ -570,9 +570,13 @@ export default function Chakki() {
                     <span>{isUr ? 'کل نقد رقم:' : 'Total Cash:'}</span>
                     <span className="font-mono">{fmtRs(peesaiTotalCash)}</span>
                   </div>
+                  <div className="flex justify-between items-center text-amber-400 text-xs">
+                    <span>{isUr ? 'صفائی و پسائی کٹوتی (~3%):' : 'Cleaning / Moisture Loss (~3%):'}</span>
+                    <span className="font-mono font-bold">-{peesaiWheatKataiTotal.toFixed(2)} KG</span>
+                  </div>
                   <div className="flex justify-between items-center text-blue-400 font-bold">
                     <span>{isUr ? 'واپسی آٹا:' : 'Flour to Handover:'}</span>
-                    <span className="font-mono text-white">{parsedWheat} KG</span>
+                    <span className="font-mono text-white">{flourReturnedKg.toFixed(2)} KG</span>
                   </div>
                 </>
               ) : (
