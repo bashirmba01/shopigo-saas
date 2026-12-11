@@ -223,26 +223,30 @@ export default function Expenses() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard
           title={lang === 'ur' ? 'آج کے کل اخراجات' : "Today's Expenses"}
-          value={fmtRs(stats.todayExpenses)}
+          value={stats.todayExpenses}
+          format={(v) => fmtRs(v)}
           tone="warn"
           icon={<IconCash className="w-6 h-6" />}
         />
         <StatCard
           title={lang === 'ur' ? 'منتخب مدت کا کل خرچہ' : 'Total in Period'}
-          value={fmtRs(stats.total)}
+          value={stats.total}
+          format={(v) => fmtRs(v)}
           tone="accent"
           icon={<IconReceipt className="w-6 h-6" />}
         />
         <StatCard
           title={lang === 'ur' ? 'نقد ادائیگیاں (Cash)' : 'Cash Payments'}
-          value={fmtRs(stats.cash)}
-          tone="default"
+          value={stats.cash}
+          format={(v) => fmtRs(v)}
+          tone="accent"
           icon={<span className="text-xl">💵</span>}
         />
         <StatCard
           title={lang === 'ur' ? 'بینک و آن لائن ادائیگیاں' : 'Bank & Transfer'}
-          value={fmtRs(stats.bank)}
-          tone="green"
+          value={stats.bank}
+          format={(v) => fmtRs(v)}
+          tone="blue"
           icon={<span className="text-xl">🏦</span>}
         />
       </div>

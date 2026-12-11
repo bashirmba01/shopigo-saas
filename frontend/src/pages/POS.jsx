@@ -3439,7 +3439,9 @@ export default function POS() {
               {/* Real-time Financial Breakdown & Add Button */}
               <div className="p-4 rounded-2xl bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4 shadow-lg">
                 <div>
-                  <div className="text-xs text-slate-400">Selected Product & Weight:</div>
+                  <div className="text-xs text-slate-400">
+                    {isScaleItem ? 'Selected Product & Weight:' : 'Selected Product & Variant:'}
+                  </div>
                   <div className="font-extrabold text-base text-white flex items-center gap-2 mt-0.5">
                     <span>{groceryWeightModal.name}</span>
                     <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-mono text-xs">
@@ -3447,9 +3449,13 @@ export default function POS() {
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-3">
-                    <span>Rate: <strong className="font-mono text-white">{fmtRs(targetRate)}/{groceryWeightModal.unit || 'kg'}</strong></span>
-                    <span>•</span>
-                    <span>Weight Qty: <strong className="font-mono text-emerald-400">{resolvedKg} kg</strong></span>
+                    <span>Rate: <strong className="font-mono text-white">{fmtRs(targetRate)}/{groceryWeightModal.unit || 'pcs'}</strong></span>
+                    {isScaleItem && (
+                      <>
+                        <span>•</span>
+                        <span>Weight Qty: <strong className="font-mono text-emerald-400">{resolvedKg} kg</strong></span>
+                      </>
+                    )}
                     <span>•</span>
                     <span>Stock: <strong className="font-mono text-white">{currentStock}</strong></span>
                   </div>
