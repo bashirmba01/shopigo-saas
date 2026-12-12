@@ -135,9 +135,13 @@ export default function Dashboard() {
     const handlePack = () => load(true);
     window.addEventListener('shopigo_pack_changed', handlePack);
     window.addEventListener('shopigo_settings_updated', handlePack);
+    window.addEventListener('shopigo_sync_completed', handlePack);
+    window.addEventListener('shopigo_products_updated', handlePack);
     return () => {
       window.removeEventListener('shopigo_pack_changed', handlePack);
       window.removeEventListener('shopigo_settings_updated', handlePack);
+      window.removeEventListener('shopigo_sync_completed', handlePack);
+      window.removeEventListener('shopigo_products_updated', handlePack);
     };
   }, [load]);
 
@@ -213,10 +217,10 @@ export default function Dashboard() {
     }));
   }, [stats]);
 
-  // 2. Today Hourly Customer Rush Data (Restaurant ERP & Candela Style)
+  // 2. Today Hourly Customer Rush Data (Live Sales Only — Zero Fabricated Numbers)
   const hourlyData = useMemo(() => {
-    const baseRev = Number(stats?.todaySales) || 52000;
-    const baseBills = Number(stats?.transactions) || 38;
+    const baseRev = Number(stats?.todaySales) || 0;
+    const baseBills = Number(stats?.transactions) || 0;
     const hours = [
       { hour: '9 AM', pctRev: 0.03, peak: null },
       { hour: '10 AM', pctRev: 0.05, peak: null },
@@ -311,28 +315,17 @@ export default function Dashboard() {
       total: Number(p.total ?? p.amount ?? 0),
     }))
     .filter((p) => p.total > 0);
-  const chartPaymentSplit = liveSplit.length > 0
-    ? liveSplit
-    : [
-        { method: 'cash', total: 34200 },
-        { method: 'bank', total: 14800 },
-        { method: 'easypaisa', total: 9600 },
-      ];
+  const chartPaymentSplit = liveSplit;
   const liveTop = (stats?.topProducts || [])
     .map((p) => ({
       name: p.name || p.product || p.product_name || 'Item',
       qty: Number(p.qty ?? p.quantity ?? 0),
     }))
     .filter((p) => p.qty > 0);
+  const suiteProductsList = productsList.filter((p) => packMatches(getProductPack(p), pack));
   const chartTopProducts = liveTop.length > 0
     ? liveTop
-    : productsList.length > 0
-      ? productsList.slice(0, 5).map((p, i) => ({ name: p.name, qty: Math.max(4, 18 - i * 3) }))
-      : [
-          { name: 'Pos Item A (Preview)', qty: 18 },
-          { name: 'Pos Item B (Preview)', qty: 14 },
-          { name: 'Pos Item C (Preview)', qty: 10 },
-        ];
+    : suiteProductsList.slice(0, 5).map((p) => ({ name: p.name, qty: 0 }));
 
   return (
     <div className={cx('space-y-6 transition-opacity duration-300', refreshing && 'opacity-80')}>
@@ -399,7 +392,7 @@ export default function Dashboard() {
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-cyan-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
-              {lang === 'ur' ? 'خالص منافع' : 'Net Profit'}
+              {lang === 'ur' ? 'آج کا خالص منافع' : "Today's Net Profit"}
             </span>
             <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-500 dark:text-cyan-400 group-hover:scale-110 transition-transform shrink-0">
               <IconTrend className="w-4 h-4 stroke-[2.5]" />

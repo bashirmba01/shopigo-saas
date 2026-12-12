@@ -297,7 +297,9 @@ export default function Expiry() {
           {buckets.w90.length > 0 && (
             <section className="space-y-3">
               <h2 className={cx('text-lg font-bold text-gray-600 dark:text-gray-300', fontCls)}>
-                {t('expiry.within90')} ({buckets.w90.length})
+                {lang === 'ur'
+                  ? `${daysWindow} دن کے اندر میعاد ختم (${buckets.w90.length})`
+                  : `Expiring ≤ ${daysWindow} days (${buckets.w90.length})`}
               </h2>
               <BucketTable
                 list={buckets.w90}

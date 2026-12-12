@@ -226,7 +226,9 @@ export default function DeliveryChallanPrint() {
                   Net Payable:
                 </td>
                 <td className="p-1.5 border border-black text-end font-mono text-base font-black">
-                  Rs. {Number(order.total).toLocaleString()}
+                  Rs. {Number((Array.isArray(order.items) && order.items.length > 0)
+                    ? order.items.reduce((sum, it) => sum + Number(it.line_total ?? it.amount ?? ((Number(it.qty || 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))), 0)
+                    : (order.total || 0)).toLocaleString()}
                 </td>
               </tr>
             </tfoot>

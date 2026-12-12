@@ -237,6 +237,7 @@ export default function Shell() {
 
   const handleSuiteSelect = async (suite) => {
     const np = normalizeShopigoPack(suite.pack);
+    setQ('');
     setPack(np);
     localStorage.setItem('shopigo_active_pack', np);
     localStorage.setItem('shopigo_business_model', suite.id);

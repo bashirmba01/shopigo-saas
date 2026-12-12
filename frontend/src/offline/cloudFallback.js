@@ -1260,11 +1260,13 @@ export async function handleCloudFallback(path, method, body) {
       });
     }
 
-    // Top selling products from sales history (only active non-deleted SKUs)
+    // Top selling products from sales history (only active non-deleted SKUs in current business suite)
     const prodAgg = new Map();
     for (const s of validSales) {
       for (const it of s.items || []) {
-        if (it.product_id && !prodMap.has(it.product_id)) continue;
+        const prodRec = it.product_id ? prodMap.get(it.product_id) : null;
+        if (it.product_id && !prodRec) continue;
+        if (prodRec && !packMatches(getProductPack(prodRec), activePack)) continue;
         const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
         if (netQty <= 0) continue;
         const key = it.name || it.product_name || 'Item';
@@ -1315,11 +1317,12 @@ export async function handleCloudFallback(path, method, body) {
     const baggingRuns = runs.filter((r) => r.type === 'bagging');
 
     const milledFlour = millingRuns.reduce((s, r) => s + Number(r.flour_output_kg ?? r.flour_kg ?? 0), 0);
-    const baggedKgFromRuns = baggingRuns.reduce((s, r) => s + Number(r.flour_consumed_kg || 0), 0);
+    const baggedKgFromRuns = baggingRuns.reduce((s, r) => s + Number(r.flour_consumed_kg ?? (Number(r.bag_count || 0) * Number(r.bag_size_kg || 20))), 0);
+    const baggedKg = (bags20 * 20) + (bags10 * 10);
+    // Reconciled seed baseline: 2,000 kg silo grain milled earlier -> 920 kg loose + 950 kg bagged (less earlier sales) + 460 kg bran + ~60 kg 3% milling moisture loss
+    const looseFlourKg = Math.max(0, 920 + milledFlour - baggedKgFromRuns);
     const chokarTotal = 460 + millingRuns.reduce((s, r) => s + Number(r.chokar_output_kg ?? r.chokar_kg ?? 0), 0);
     const wheatKg = Math.max(0, Number(wheat?.stock_qty || 0) * 50);
-    const looseFlourKg = Math.max(0, 920 + milledFlour - baggedKgFromRuns);
-    const baggedKg = (bags20 * 20) + (bags10 * 10);
 
     const tk = todayKey();
     const todayPeesai = peesaiRuns.filter((r) => String(r.created_at || '').slice(0, 10) === tk);
@@ -1365,13 +1368,21 @@ export async function handleCloudFallback(path, method, body) {
         const bagsUsed = Number(body.wheat_input_kg) / 50;
         await db.products.update(wheat.id, { stock_qty: Math.max(0, Number(wheat.stock_qty || 0) - bagsUsed) });
       }
+    } else if (opType === 'peesai' && Number(body?.wheat_katai_kg) > 0) {
+      const prods = await db.products.toArray();
+      const wheat = prods.find((p) => p.sku === 'CHK-001');
+      if (wheat) {
+        const bagsEarned = Number(body.wheat_katai_kg) / 50;
+        await db.products.update(wheat.id, { stock_qty: Number(wheat.stock_qty || 0) + bagsEarned });
+      }
     } else if (opType === 'bagging' && Number(body?.bag_count) > 0) {
       const sz = Number(body?.bag_size_kg || 20);
       const sku = sz === 10 ? 'CHK-003' : 'CHK-002';
       const prods = await db.products.toArray();
       const targetBag = prods.find((p) => p.sku === sku);
       if (targetBag) {
-        await db.products.update(targetBag.id, { stock_qty: Number(targetBag.stock_qty || 0) + Number(body.bag_count) });
+        const eqUnits = sku === 'CHK-002' && sz !== 20 ? (Number(body.bag_count) * sz) / 20 : Number(body.bag_count);
+        await db.products.update(targetBag.id, { stock_qty: Math.round((Number(targetBag.stock_qty || 0) + eqUnits) * 100) / 100 });
       }
     }
     scheduleCloudSync();
@@ -1514,6 +1525,10 @@ export async function handleCloudFallback(path, method, body) {
   if (cleanPath === '/api/distribution/orders' || cleanPath.startsWith('/api/distribution/orders/')) {
     if (cleanPath === '/api/distribution/orders' && m === 'POST') {
       const cust = body?.customer_id ? await db.customers.get(body.customer_id) : null;
+      const items = Array.isArray(body?.items) ? body.items : [];
+      const lineTotal = items.length > 0
+        ? items.reduce((s, it) => s + Number(it.line_total ?? it.amount ?? ((Number(it.qty || 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))), 0)
+        : Number(body?.total || 0);
       const ord = {
         id: `ord_${Date.now()}`,
         order_no: `ORD-${Date.now().toString().slice(-4)}`,
@@ -1523,6 +1538,7 @@ export async function handleCloudFallback(path, method, body) {
         route_area: body?.route_area || cust?.route_area || 'Main City Route',
         created_at: new Date().toISOString(),
         ...(body || {}),
+        total: Math.round(lineTotal * 100) / 100,
       };
       await db.distribution_orders.put(ord);
       scheduleCloudSync();

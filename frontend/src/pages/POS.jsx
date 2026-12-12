@@ -932,7 +932,7 @@ export default function POS() {
     [t, toast, priceTier]
   );
 
-  const addGroceryToCart = (p, variant, qtyKg, labelUrdu) => {
+  const addGroceryToCart = (p, variant, qtyKg, labelUrdu, customRate = null) => {
     const stock = availStock(p, variant);
     if (stock <= 0) {
       toast.error(t('pos.outOfStock'));
@@ -940,7 +940,9 @@ export default function POS() {
     }
     const cleanQty = Math.round(Number(qtyKg) * 1000) / 1000;
     if (cleanQty <= 0) return;
-    const rate = resolveTierUnitPrice(p, variant, priceTier, cleanQty);
+    const rate = (customRate != null && Number(customRate) > 0)
+      ? Math.round(Number(customRate) * 100) / 100
+      : resolveTierUnitPrice(p, variant, priceTier, cleanQty);
     const key = `${p.id}::${variant?.id || ''}::${cleanQty}`;
     setCart((prev) => {
       const line = prev.find((l) => l.key === key);
@@ -3504,7 +3506,8 @@ export default function POS() {
                           groceryWeightModal,
                           selectedSubVariant,
                           resolvedKg,
-                          `${selectedSubVariant?.variant_name ? `${selectedSubVariant.variant_name} ` : ''}[${weightLabel}]`
+                          `${selectedSubVariant?.variant_name ? `${selectedSubVariant.variant_name} ` : ''}[${weightLabel}]`,
+                          targetRate
                         );
                       }
                       setGroceryWeightModal(null);

@@ -223,6 +223,7 @@ const PACKS = [
   { id: 'hardware', titleKey: 'cfg.pack.hardware', descKey: 'cfg.pack.hardwareD' },
   { id: 'chakki', titleKey: 'cfg.pack.chakki', descKey: 'cfg.pack.chakkiD' },
   { id: 'cosmetics', titleKey: 'cfg.pack.cosmetics', descKey: 'cfg.pack.cosmeticsD' },
+  { id: 'electronics', titleKey: 'cfg.pack.electronics', descKey: 'cfg.pack.electronicsD' },
   { id: 'all', titleKey: 'cfg.pack.all', descKey: 'cfg.pack.allD' },
 ];
 
@@ -2339,59 +2340,37 @@ export default function Settings() {
                     channel: cashmemoChannel || 'Retail',
                     order_booker: cashmemoOrderBooker || 'Counter Staff',
                     delivered_by: cashmemoDeliveredBy || 'Store Delivery',
-                    customer_name: 'Walk-in / Sample Customer',
-                    customer_code: 'CUST-001',
-                    customer_address: storeAddress || 'City Center Market',
+                    customer_name: `${storeName || 'Sample Store'} Customer`,
+                    customer_code: 'CUST-SAMPLE',
+                    customer_address: storeAddress || 'Store City',
                     customer_phone: storePhone || '',
                     items: [
                       {
-                        name: 'BIG BOOM BOOM JAR 120X12 Rs.05',
-                        sku: 'SKU00920',
+                        name: `${storeName || 'Store'} Sample Item 1`,
+                        sku: 'SAMPLE-01',
+                        ctn: '-',
+                        qty: 2,
+                        free_units: '-',
+                        rate: 450,
+                        gross: 900,
+                        line_discount: 0,
+                        net: 900,
+                      },
+                      {
+                        name: `${storeName || 'Store'} Sample Item 2`,
+                        sku: 'SAMPLE-02',
                         ctn: '-',
                         qty: 1,
                         free_units: '-',
-                        rate: 524.61,
-                        gross: 524.61,
-                        line_discount: 15.12,
-                        net: 509.49,
-                      },
-                      {
-                        name: 'OPUS CRUNCH CARAMEL FILLED RS.10 20X18',
-                        sku: 'SKU01505',
-                        ctn: '-',
-                        qty: 2,
-                        free_units: '-',
-                        rate: 183.13,
-                        gross: 366.26,
-                        line_discount: 17.16,
-                        net: 349.11,
-                      },
-                      {
-                        name: 'OPUS SQUARE CRAMAL CHOCOL BOX RS.5 40X24',
-                        sku: 'SKU01223',
-                        ctn: '-',
-                        qty: 2,
-                        free_units: '-',
-                        rate: 185.13,
-                        gross: 370.26,
-                        line_discount: 9.26,
-                        net: 361.01,
-                      },
-                      {
-                        name: 'MILK CHOCOLATE RS.10 20X18',
-                        sku: 'SKU01175',
-                        ctn: '-',
-                        qty: 2,
-                        free_units: '-',
-                        rate: 183.13,
-                        gross: 366.26,
-                        line_discount: 9.16,
-                        net: 357.11,
+                        rate: 650,
+                        gross: 650,
+                        line_discount: 50,
+                        net: 600,
                       },
                     ],
-                    subtotal: 1627.40,
-                    discount: 50.68,
-                    total: 1577.00,
+                    subtotal: 1550,
+                    discount: 50,
+                    total: 1500,
                   }}
                   store={{
                     store_name: storeName,
@@ -2846,9 +2825,16 @@ export default function Settings() {
               </button>
             ))}
           </div>
-          <Button onClick={requestPackChange} disabled={packPick === pack || packBusy}>
-            {t('cfg.changePack')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={requestPackChange} disabled={packBusy}>
+              {packPick === pack ? (lang === 'ur' ? 'یہ پیک فعال ہے ✓' : 'Apply Selected Pack') : t('cfg.changePack')}
+            </Button>
+            {packPick === pack && (
+              <span className="text-xs text-muted">
+                {lang === 'ur' ? 'سوئچ کرنے کے لیے اوپر کوئی دوسرا پیک منتخب کریں' : 'Select a different pack above to switch suite'}
+              </span>
+            )}
+          </div>
 
         </div>
       )}

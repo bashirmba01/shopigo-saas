@@ -252,7 +252,9 @@ export default function Chakki() {
             {stats.stock.flour_kg.toLocaleString()} <span className="text-sm font-normal text-muted">KG</span>
           </div>
           <p className="text-[11px] text-muted mt-1">
-            {isUr ? 'پہلے سے پسائی شدہ تیار آٹا' : 'Already milled loose flour in stock'}
+            {isUr
+              ? `کھلا آٹا + ${Number(stats.stock.bagged_kg || 0).toLocaleString()} KG تھیلوں میں (${stats.total_bags || 0} بیگز)`
+              : `Loose + ${Number(stats.stock.bagged_kg || 0).toLocaleString()} KG packed (${stats.total_bags || 0} bags)`}
           </p>
         </div>
 

@@ -506,7 +506,24 @@ export default function Products() {
           <Button
             variant="secondary"
             onClick={() => {
-              const labels = visible.slice(0, 60).map((p) => `<div style="border:1px dashed #999;padding:8px;text-align:center;width:165px;border-radius:6px"><div style="font-weight:800;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</div><div style="font-family:monospace;font-size:12px;letter-spacing:1.5px;margin:4px 0;background:#111;color:#fff;padding:2px 4px">${p.barcode || p.sku || p.id}</div><div style="font-weight:700;font-size:12px">${fmtRs(p.sale_rate)}</div></div>`).join('');
+              const makeBarsSvg = (code) => {
+                const s = String(code || 'ITEM');
+                let bars = '';
+                let x = 2;
+                for (let i = 0; i < s.length; i++) {
+                  const c = s.charCodeAt(i);
+                  for (let b = 0; b < 4; b++) {
+                    const w = ((c >> b) & 1) ? 2.5 : 1.2;
+                    bars += `<rect x="${x}" y="0" width="${w}" height="24" fill="#000"/>`;
+                    x += w + 1.5;
+                  }
+                }
+                return `<svg viewBox="0 0 ${Math.max(40, Math.ceil(x + 2))} 24" width="130" height="24" style="display:block;margin:4px auto">${bars}</svg>`;
+              };
+              const labels = visible.slice(0, 60).map((p) => {
+                const code = p.barcode || p.sku || `SKU-${p.id}`;
+                return `<div style="border:1px dashed #666;padding:8px;text-align:center;width:168px;border-radius:6px;background:#fff;color:#000"><div style="font-weight:800;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</div>${makeBarsSvg(code)}<div style="font-family:monospace;font-size:10px;letter-spacing:1.2px">${code}</div><div style="font-weight:800;font-size:12px;margin-top:2px">${fmtRs(p.sale_rate)}</div></div>`;
+              }).join('');
               const html = `<!doctype html><html><head><title>Barcode Labels</title></head><body style="font-family:sans-serif;padding:16px"><div style="display:flex;flex-wrap:wrap;gap:10px">${labels}</div><script>window.print()</script></body></html>`;
               const w = window.open('', '_blank', 'width=820,height=640');
               if (w) { w.document.write(html); w.document.close(); }

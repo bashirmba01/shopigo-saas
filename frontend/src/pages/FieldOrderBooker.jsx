@@ -11,7 +11,14 @@ import {
 } from '../components/icons';
 import GeoCameraModal from '../components/GeoCameraModal';
 import { toWaNumber } from '../utils/waUtils';
-import { getProductPack, isForeignPack } from '../utils/packFilter';
+import { getActiveShopigoPack, getProductPack, packMatches, isForeignPack } from '../utils/packFilter';
+
+const resolvePackSize = (p) => {
+  if (Number(p?.pcs_per_bulk) > 1) return Number(p.pcs_per_bulk);
+  const nameMatch = String(p?.name || '').match(/(\d+)\s*[x×]\b/i);
+  if (nameMatch && Number(nameMatch[1]) > 1) return Number(nameMatch[1]);
+  return Number(p?.carton_qty || p?.unit_conversion) || 12;
+};
 
 
 export default function FieldOrderBooker() {
@@ -76,11 +83,13 @@ export default function FieldOrderBooker() {
       ]);
 
       const rawProds = Array.isArray(prodRes) ? prodRes : [];
+      const activePack = getActiveShopigoPack();
       setProducts(
         rawProds.filter((p) => {
           if (p.is_active === false || p.is_service) return false;
           const rp = getProductPack(p);
           if (isForeignPack(rp) || rp === 'chakki') return false;
+          if (activePack && activePack !== 'all' && activePack !== 'distribution' && !packMatches(rp, activePack)) return false;
           return true;
         })
       );
@@ -170,7 +179,7 @@ export default function FieldOrderBooker() {
 
   // Add Item to Cart
   const handleAddToCart = (product, isCarton = true, delta = 1) => {
-    const cartonQty = Number(product.carton_qty || product.unit_conversion) || 12;
+    const cartonQty = resolvePackSize(product);
     const tpPrice = Number(product.trade_price) || Number(product.sale_rate) || 1000;
 
     setCart(prev => {
@@ -825,7 +834,7 @@ export default function FieldOrderBooker() {
                 const cartItem = cart.find(it => it.product_id === product.id);
                 const cartonsInCart = cartItem?.qty_cartons || 0;
                 const piecesInCart = cartItem?.qty_pieces || 0;
-                const cartonSize = Number(product.carton_qty || product.unit_conversion) || 12;
+                const cartonSize = resolvePackSize(product);
                 const tpPrice = Number(product.trade_price) || Number(product.sale_rate) || 1000;
                 const mrpPrice = Number(product.mrp) || Number(product.sale_rate) || tpPrice;
 
@@ -1114,9 +1123,15 @@ export default function FieldOrderBooker() {
 
                       <div className="text-start sm:text-end">
                         <span className="text-[10px] text-slate-400 block">{t('Total Amount', 'کل رقم')}</span>
-                        <span className="text-base font-black text-white font-mono">{fmtRs(order.total)}</span>
+                        <span className="text-base font-black text-white font-mono">
+                          {fmtRs((Array.isArray(order.items) && order.items.length > 0)
+                            ? order.items.reduce((sum, it) => sum + Number(it.line_total ?? it.amount ?? ((Number(it.qty || 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))), 0)
+                            : Number(order.total || 0))}
+                        </span>
                         <span className="text-[10px] text-emerald-400 font-bold block">
-                          +{fmtRs(Math.round((Number(order.total) * (activeBooker.commission_rate || 2.5)) / 100))} {t('Comm.', 'کمیشن')}
+                          +{fmtRs(Math.round((Number((Array.isArray(order.items) && order.items.length > 0)
+                            ? order.items.reduce((sum, it) => sum + Number(it.line_total ?? it.amount ?? ((Number(it.qty || 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))), 0)
+                            : (order.total || 0)) * (activeBooker.commission_rate || 2.5)) / 100))} {t('Comm.', 'کمیشن')}
                         </span>
                       </div>
                     </div>

@@ -547,7 +547,9 @@ export default function DistributionManager() {
           <div>
             <span className="text-[10px] text-slate-400 block">{t('Total Net Payable', 'کل رقم')}</span>
             <span className="text-base font-black text-white font-mono">
-              {fmtRs(order.total)}
+              {fmtRs((Array.isArray(order.items) && order.items.length > 0)
+                ? order.items.reduce((sum, it) => sum + Number(it.line_total ?? it.amount ?? ((Number(it.qty || 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))), 0)
+                : Number(order.total || 0))}
             </span>
           </div>
 
@@ -2357,7 +2359,9 @@ export default function DistributionManager() {
 
             <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 flex justify-between items-center text-sm font-black text-amber-400 font-mono shrink-0">
               <span>{t('Total Amount', 'کل رقم')}:</span>
-              <span>{fmtRs(detailModalOrder.total)}</span>
+              <span>{fmtRs((Array.isArray(detailModalOrder.items) && detailModalOrder.items.length > 0)
+                ? detailModalOrder.items.reduce((sum, it) => sum + Number(it.line_total ?? it.amount ?? ((Number(it.qty || 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))), 0)
+                : Number(detailModalOrder.total || 0))}</span>
             </div>
 
             <div className="flex justify-end gap-2 pt-1 border-t border-slate-800 shrink-0">
