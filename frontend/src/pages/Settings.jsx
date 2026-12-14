@@ -2361,13 +2361,13 @@ export default function Settings() {
                     channel: cashmemoChannel || 'Retail',
                     order_booker: cashmemoOrderBooker || 'Counter Staff',
                     delivered_by: cashmemoDeliveredBy || 'Store Delivery',
-                    customer_name: `${storeName || 'Sample Store'} Customer`,
+                    customer_name: `${storeName || 'Walk-in'} Customer`,
                     customer_code: 'CUST-SAMPLE',
-                    customer_address: storeAddress || 'Store City',
-                    customer_phone: storePhone || '',
+                    customer_address: storeAddress || localStorage.getItem('shopigo_store_address') || 'Main Market',
+                    customer_phone: storePhone || localStorage.getItem('shopigo_store_phone') || '0300-0000000',
                     items: [
                       {
-                        name: `${storeName || 'Store'} Sample Item 1`,
+                        name: 'Sample Item A (Preview)',
                         sku: 'SAMPLE-01',
                         ctn: '-',
                         qty: 2,
@@ -2378,7 +2378,7 @@ export default function Settings() {
                         net: 900,
                       },
                       {
-                        name: `${storeName || 'Store'} Sample Item 2`,
+                        name: 'Sample Item B (Preview)',
                         sku: 'SAMPLE-02',
                         ctn: '-',
                         qty: 1,
@@ -2394,15 +2394,15 @@ export default function Settings() {
                     total: 1500,
                   }}
                   store={{
-                    store_name: storeName,
-                    store_address: storeAddress,
-                    store_phone: storePhone,
+                    store_name: storeName || localStorage.getItem('shopigo_store_name') || 'Sample Store',
+                    store_address: storeAddress || localStorage.getItem('shopigo_store_address') || 'Main Market',
+                    store_phone: storePhone || localStorage.getItem('shopigo_store_phone') || '0300-0000000',
                     store_logo: storeLogo,
                     logo_enabled: logoEnabled,
                   }}
                   configOverride={{
                     columns: cashmemoCols,
-                    sections: cashmemoSections,
+                    sections: { ...cashmemoSections, distributor_header: true, customer_details: true },
                     title: cashmemoTitle,
                     orderBookerDefault: cashmemoOrderBooker,
                     deliveryStaffDefault: cashmemoDeliveredBy,

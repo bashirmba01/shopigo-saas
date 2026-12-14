@@ -109,7 +109,7 @@ export function packMatches(resolvedPack, targetPack) {
   const tp = normalizeShopigoPack(targetPack || 'all');
   if (targetPack === 'all' || tp === 'all') return true;
   if (tp === 'hardware' || tp === 'retail') {
-    return ['hardware', 'retail', 'electronics', 'all'].includes(rp);
+    return ['hardware', 'retail', 'all'].includes(rp);
   }
   if (tp === 'distribution') {
     return ['distribution', 'grocery', 'cosmetics', 'all'].includes(rp);

@@ -406,7 +406,11 @@ export default function Suppliers() {
                         {fmtRs(bal)}
                       </td>
                       <td className="td text-sm text-muted">
-                        {s.last_purchase_at ? fmtDate(s.last_purchase_at) : t('sup.never')}
+                        {s.last_purchase_at
+                          ? fmtDate(s.last_purchase_at)
+                          : (bal > 0
+                              ? (s.updated_at || s.created_at ? fmtDate(s.updated_at || s.created_at) : (lang === 'ur' ? 'سابقہ کھاتہ' : 'Opening Bal'))
+                              : t('sup.never'))}
                       </td>
                       <td className="td text-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <button onClick={() => openEdit(s)} className="min-h-[40px] px-3 text-sm font-bold text-accent hover:underline">

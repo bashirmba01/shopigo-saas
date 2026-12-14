@@ -21,6 +21,7 @@ import {
 
 const CLOUD_SYNC_BASE = 'https://api.mbasofthub.com';
 let seeded = false;
+let initialCloudPullPromise = null;
 let pushTimer = null;
 
 function todayKey(d = new Date()) {
@@ -339,6 +340,15 @@ export async function ensureDexieSeeded() {
       seedIfEmpty('distribution_orders', SAMPLE_DISTRIBUTION_ORDERS),
       seedIfEmpty('customer_ledger', SAMPLE_CUSTOMER_LEDGER),
     ]);
+
+    // Pull latest remote multi-tenant cloud snapshot once per session so first-load Dashboard & Reports match immediately
+    if (typeof navigator !== 'undefined' && navigator.onLine && !initialCloudPullPromise) {
+      initialCloudPullPromise = Promise.race([
+        pullRemoteShopigoSnapshot().catch(() => null),
+        new Promise((resolve) => setTimeout(resolve, 4500)),
+      ]);
+      await initialCloudPullPromise;
+    }
 
     seeded = true;
   } catch (err) {
@@ -837,18 +847,23 @@ export async function handleCloudFallback(path, method, body) {
     if (cleanPath === '/api/suppliers' && m === 'GET') {
       const [sups, pos] = await Promise.all([db.suppliers.toArray(), db.purchase_orders.toArray()]);
       const latestBySup = new Map();
+      const latestByName = new Map();
       for (const po of pos) {
-        const sid = po.supplier_id;
-        if (!sid) continue;
         const dt = po.created_at || po.expected_date;
         if (!dt) continue;
-        const prev = latestBySup.get(sid);
-        if (!prev || new Date(dt) > new Date(prev)) {
-          latestBySup.set(sid, dt);
+        if (po.supplier_id) {
+          const prev = latestBySup.get(po.supplier_id);
+          if (!prev || new Date(dt) > new Date(prev)) latestBySup.set(po.supplier_id, dt);
+        }
+        if (po.supplier_name) {
+          const nmKey = String(po.supplier_name).trim().toLowerCase();
+          const prevN = latestByName.get(nmKey);
+          if (!prevN || new Date(dt) > new Date(prevN)) latestByName.set(nmKey, dt);
         }
       }
       return sups.map((s) => {
-        const poDt = latestBySup.get(s.id);
+        const nmKey = String(s.name || '').trim().toLowerCase();
+        const poDt = latestBySup.get(s.id) || (nmKey ? latestByName.get(nmKey) : null);
         const curDt = s.last_purchase_at;
         const bestDt = poDt && (!curDt || new Date(poDt) > new Date(curDt)) ? poDt : (curDt || poDt || null);
         return bestDt ? { ...s, last_purchase_at: bestDt } : s;
