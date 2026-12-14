@@ -44,19 +44,22 @@ export function AuthProvider({ children }) {
             if (u === 'admin' || u === 'owner') {
               try { localStorage.setItem('shopigo_admin_custom_pwd', p); } catch {}
             }
-            if (d?.clientName) {
-              try { localStorage.setItem('shopigo_store_name', d.clientName); } catch {}
+            const resolvedShopName = d?.shopName || d?.clientName;
+            const resolvedPhone = d?.phone || d?.tenant?.phone;
+            const resolvedCity = d?.city || d?.tenant?.city;
+            if (resolvedShopName) {
+              try { localStorage.setItem('shopigo_store_name', resolvedShopName); } catch {}
             }
-            if (d?.tenant?.phone) {
+            if (resolvedPhone) {
               try {
-                localStorage.setItem('shopigo_store_phone', d.tenant.phone);
+                localStorage.setItem('shopigo_store_phone', resolvedPhone);
                 if (!localStorage.getItem('shopigo_store_whatsapp')) {
-                  localStorage.setItem('shopigo_store_whatsapp', d.tenant.phone);
+                  localStorage.setItem('shopigo_store_whatsapp', resolvedPhone);
                 }
               } catch {}
             }
-            if (d?.tenant?.city) {
-              try { localStorage.setItem('shopigo_store_address', d.tenant.city); } catch {}
+            if (resolvedCity) {
+              try { localStorage.setItem('shopigo_store_address', resolvedCity); } catch {}
             }
           } else if (res.status === 401 || res.status === 403 || d?.rejected) {
             cloudRejected = true;
