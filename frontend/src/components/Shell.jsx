@@ -56,6 +56,9 @@ export const NAV_GROUPS = [
       { to: '/expiry', icon: IconClock, label: 'nav.expiry', roles: MGT, packs: ['grocery', 'cosmetics', 'distribution'] },
       // Garments Size & Color Matrix
       { to: '/uniform-matrix', icon: IconGrid, label: 'nav.uniformMatrix', roles: ALL, packs: ['garments'] },
+      // Hardware & Garments: Quotations & Barcode Labels
+      { to: '/pos?mode=quotation', icon: IconReceipt, label: 'nav.quotation', labelEn: 'Quotations', labelUr: 'مٹیریل کوٹیشن', roles: OPS, packs: ['hardware', 'all'] },
+      { to: '/products?action=barcodes', icon: IconClipboard, label: 'nav.barcodes', labelEn: 'Barcode Labels', labelUr: 'بارکوڈ لیبلز', roles: MGT, packs: ['hardware', 'garments', 'grocery', 'cosmetics', 'all'] },
       // Atta Chakki & Flour Mill
       { to: '/chakki', icon: IconBox, label: 'nav.chakki', roles: ALL, packs: ['chakki'] },
     ],
@@ -125,9 +128,7 @@ export default function Shell() {
   const { pathname } = useLocation();
   const [q, setQ] = useState('');
   const [pack, setPack] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
-  const [storeName, setStoreName] = useState(() => {
-    try { return sessionStorage.getItem('mba_shopigo_shop') || localStorage.getItem('shopigo_store_name') || ''; } catch { return localStorage.getItem('shopigo_store_name') || ''; }
-  });
+  const [storeName, setStoreName] = useState(() => localStorage.getItem('shopigo_store_name') || '');
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
   const [showScanner, setShowScanner] = useState(false);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
@@ -168,11 +169,8 @@ export default function Shell() {
         setPack(finalPack);
         localStorage.setItem('shopigo_active_pack', finalPack);
         if (s.store_name) {
-          let demoShop = '';
-          try { demoShop = sessionStorage.getItem('mba_shopigo_shop') || ''; } catch {}
-          const resolved = (demoShop && (s.store_name === 'Shopigo Enterprise POS' || s.store_name === 'Shopigo Enterprise')) ? demoShop : s.store_name;
-          setStoreName(resolved);
-          localStorage.setItem('shopigo_store_name', resolved);
+          setStoreName(s.store_name);
+          localStorage.setItem('shopigo_store_name', s.store_name);
         }
         if (s.logo_url) {
           setStoreLogo(s.logo_url);
@@ -308,7 +306,7 @@ export default function Shell() {
                                 isActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-500 dark:group-hover:text-emerald-400'
                               )} />
                               <span className={cx('truncate font-bold', lang === 'ur' ? 'font-urdu text-sm' : '')}>
-                                {t(item.label)}
+                                {lang === 'ur' && item.labelUr ? item.labelUr : (item.labelEn || t(item.label))}
                               </span>
                             </div>
                             {isActive && (
@@ -448,7 +446,7 @@ export default function Shell() {
                             <div className="flex items-center gap-2.5 min-w-0">
                               <item.icon className="w-5 h-5 shrink-0" />
                               <span className={cx('truncate', lang === 'ur' ? 'font-urdu text-sm' : '')}>
-                                {t(item.label)}
+                                {lang === 'ur' && item.labelUr ? item.labelUr : (item.labelEn || t(item.label))}
                               </span>
                             </div>
                           </NavLink>

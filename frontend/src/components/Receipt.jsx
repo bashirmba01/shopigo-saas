@@ -57,11 +57,11 @@ export default function Receipt({ sale, store, format }) {
         {store?.receipt_header && (
           <div className="text-xs opacity-90 italic mt-0.5 font-medium">{store.receipt_header}</div>
         )}
-        {(store?.school_address || store?.store_address) && (
-          <div className="text-[11px] opacity-75 mt-0.5">{store.school_address || store.store_address}</div>
+        {(store?.school_address || store?.store_address || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_address'))) && (
+          <div className="text-[11px] opacity-75 mt-0.5">{store?.school_address || store?.store_address || localStorage.getItem('shopigo_store_address')}</div>
         )}
-        {(store?.school_phone || store?.store_phone) && (
-          <div className="text-[11px] opacity-75 font-mono">{store.school_phone || store.store_phone}</div>
+        {(store?.school_phone || store?.store_phone || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_phone'))) && (
+          <div className="text-[11px] opacity-75 font-mono">{store?.school_phone || store?.store_phone || localStorage.getItem('shopigo_store_phone')}</div>
         )}
         {s.reprint && <div className="font-bold tracking-widest mt-1">*** REPRINT ***</div>}
         {s.pending_sync && (

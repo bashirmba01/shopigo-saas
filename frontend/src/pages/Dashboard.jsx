@@ -46,6 +46,7 @@ export default function Dashboard() {
         const settingsRes = await api('/api/settings').catch(() => ({}));
         const params = new URLSearchParams(window.location.search);
         const currentPack = normalizeShopigoPack(params.get('pack') || localStorage.getItem('shopigo_active_pack') || settingsRes?.business_pack || 'grocery');
+        if (currentPack) localStorage.setItem('shopigo_active_pack', currentPack);
         setPack(currentPack);
 
         const isChakki = currentPack === 'chakki' || currentPack === 'all';
@@ -137,11 +138,15 @@ export default function Dashboard() {
     window.addEventListener('shopigo_settings_updated', handlePack);
     window.addEventListener('shopigo_sync_completed', handlePack);
     window.addEventListener('shopigo_products_updated', handlePack);
+    window.addEventListener('shopigo_sale_created', handlePack);
+    window.addEventListener('focus', handlePack);
     return () => {
       window.removeEventListener('shopigo_pack_changed', handlePack);
       window.removeEventListener('shopigo_settings_updated', handlePack);
       window.removeEventListener('shopigo_sync_completed', handlePack);
       window.removeEventListener('shopigo_products_updated', handlePack);
+      window.removeEventListener('shopigo_sale_created', handlePack);
+      window.removeEventListener('focus', handlePack);
     };
   }, [load]);
 
@@ -323,8 +328,10 @@ export default function Dashboard() {
     }))
     .filter((p) => p.qty > 0);
   const suiteProductsList = productsList.filter((p) => packMatches(getProductPack(p), pack));
-  const chartTopProducts = liveTop.length > 0
-    ? liveTop
+  const suiteNameSet = new Set(suiteProductsList.map((p) => String(p.name || '').trim().toLowerCase()));
+  const filteredLiveTop = liveTop.filter((item) => pack === 'all' || suiteNameSet.size === 0 || suiteNameSet.has(String(item.name || '').trim().toLowerCase()));
+  const chartTopProducts = filteredLiveTop.length > 0
+    ? filteredLiveTop
     : suiteProductsList.slice(0, 5).map((p) => ({ name: p.name, qty: 0 }));
 
   return (

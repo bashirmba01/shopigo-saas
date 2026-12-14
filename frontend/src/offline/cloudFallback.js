@@ -44,6 +44,23 @@ function parseUrl(rawPath) {
   return { cleanPath, params };
 }
 
+function calcDistOrderTotal(o) {
+  if (Array.isArray(o?.items) && o.items.length > 0) {
+    const sum = o.items.reduce(
+      (s, it) =>
+        s +
+        Number(
+          it.line_total ??
+            it.amount ??
+            ((Number(it.qty ?? it.total_units ?? 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))
+        ),
+      0
+    );
+    return Math.round(sum * 100) / 100;
+  }
+  return Math.round(Number(o?.total || 0) * 100) / 100;
+}
+
 function daysBetween(dateStr, refNow = Date.now()) {
   const ts = new Date(dateStr || refNow).getTime();
   if (!Number.isFinite(ts)) return 0;
@@ -151,7 +168,7 @@ export async function pushSnapshotToCloud() {
         tenant_id: tenantId,
         tables,
         products: tables.products || [],
-        sales: (tables.sales_cache || []).slice(-50),
+        sales: (tables.sales_cache || []).slice(-500),
       }),
     });
     if (!res.ok) return { ok: false, status: res.status };
@@ -235,6 +252,13 @@ async function normalizeAndBackfillCatalog() {
     const exactSum = po1.items.reduce((s, it) => s + (Number(it.qty || 0) * Number(it.rate || 0)), 0);
     if (exactSum > 0 && Math.abs(Number(po1.total || 0) - exactSum) > 0.5) {
       await db.purchase_orders.update('po_1', { total: exactSum, subtotal: exactSum });
+    }
+  }
+  const distOrders = await db.distribution_orders.toArray();
+  for (const dOrd of distOrders) {
+    const exactDistTotal = calcDistOrderTotal(dOrd);
+    if (Array.isArray(dOrd.items) && dOrd.items.length > 0 && Math.abs(Number(dOrd.total || 0) - exactDistTotal) > 0.01) {
+      await db.distribution_orders.update(dOrd.id, { total: exactDistTotal });
     }
   }
 }
@@ -326,36 +350,24 @@ ensureDexieSeeded().catch(() => {});
 
 async function getSettingsMap() {
   const rows = await db.settings.toArray();
-  let demoShop = '';
-  let demoPhone = '';
-  let demoCity = '';
-  let demoEmail = '';
-  let demoExp = '';
-  let demoTrial = '';
-  try {
-    demoShop = sessionStorage.getItem('mba_shopigo_shop') || '';
-    demoPhone = sessionStorage.getItem('mba_shopigo_phone') || '';
-    demoCity = sessionStorage.getItem('mba_shopigo_city') || '';
-    demoEmail = sessionStorage.getItem('mba_shopigo_email') || '';
-    demoExp = sessionStorage.getItem('mba_shopigo_exp') || '';
-    demoTrial = sessionStorage.getItem('mba_shopigo_trial') || '';
-  } catch {}
   const activePack = normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery');
-  const defaultExp = demoExp || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const defaultExp = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
   const map = {
-    store_name: demoShop || localStorage.getItem('shopigo_store_name') || 'Shopigo Enterprise POS',
-    store_address: demoCity || '',
-    store_phone: demoPhone || '',
-    store_email: demoEmail || '',
+    store_name: localStorage.getItem('shopigo_store_name') || 'Shopigo Enterprise POS',
+    store_address: localStorage.getItem('shopigo_store_address') || '',
+    store_phone: localStorage.getItem('shopigo_store_phone') || '',
+    store_whatsapp: localStorage.getItem('shopigo_store_whatsapp') || '',
+    store_email: '',
     business_pack: activePack,
     cashmemo_preset: activePack,
     currency: localStorage.getItem('shopigo_currency') || 'PKR',
     tax_rate: '0',
     loyalty_rate: '100',
     country_code: localStorage.getItem('shopigo_country_code') || '',
+    country_phone_code: localStorage.getItem('shopigo_country_phone_code') || '92',
     onboarded: '1',
     subscription_status: 'active',
-    subscription_plan: demoTrial ? '1-Month Free Web Trial ($5/mo after trial)' : 'Cloud SaaS ERP',
+    subscription_plan: 'Cloud SaaS ERP',
     subscription_expiry: defaultExp,
   };
   for (const r of rows) {
@@ -365,12 +377,6 @@ async function getSettingsMap() {
       map[r.key] = r.value;
     }
   }
-  if (demoShop && (!map.store_name || map.store_name === 'Shopigo Enterprise POS' || map.store_name === 'Shopigo Enterprise')) {
-    map.store_name = demoShop;
-  }
-  if (demoCity && !map.store_address) map.store_address = demoCity;
-  if (demoPhone && !map.store_phone) map.store_phone = demoPhone;
-  if (demoEmail && !map.store_email) map.store_email = demoEmail;
   if (!map.subscription_expiry) map.subscription_expiry = defaultExp;
   return map;
 }
@@ -423,7 +429,10 @@ export async function handleCloudFallback(path, method, body) {
   // 2. Settings
   if (cleanPath === '/api/settings') {
     if (m === 'PUT' && body) {
-      if (body.store_name) localStorage.setItem('shopigo_store_name', body.store_name);
+      if (body.store_name !== undefined) localStorage.setItem('shopigo_store_name', String(body.store_name));
+      if (body.store_address !== undefined) localStorage.setItem('shopigo_store_address', String(body.store_address));
+      if (body.store_phone !== undefined) localStorage.setItem('shopigo_store_phone', String(body.store_phone));
+      if (body.store_whatsapp !== undefined) localStorage.setItem('shopigo_store_whatsapp', String(body.store_whatsapp));
       if (body.business_pack) localStorage.setItem('shopigo_active_pack', body.business_pack);
       if (body.currency) localStorage.setItem('shopigo_currency', body.currency);
       localStorage.setItem('shopigo_onboarded', '1');
@@ -826,7 +835,24 @@ export async function handleCloudFallback(path, method, body) {
     }
 
     if (cleanPath === '/api/suppliers' && m === 'GET') {
-      return await db.suppliers.toArray();
+      const [sups, pos] = await Promise.all([db.suppliers.toArray(), db.purchase_orders.toArray()]);
+      const latestBySup = new Map();
+      for (const po of pos) {
+        const sid = po.supplier_id;
+        if (!sid) continue;
+        const dt = po.created_at || po.expected_date;
+        if (!dt) continue;
+        const prev = latestBySup.get(sid);
+        if (!prev || new Date(dt) > new Date(prev)) {
+          latestBySup.set(sid, dt);
+        }
+      }
+      return sups.map((s) => {
+        const poDt = latestBySup.get(s.id);
+        const curDt = s.last_purchase_at;
+        const bestDt = poDt && (!curDt || new Date(poDt) > new Date(curDt)) ? poDt : (curDt || poDt || null);
+        return bestDt ? { ...s, last_purchase_at: bestDt } : s;
+      });
     }
     if (m === 'POST') {
       const bal = Number(body?.opening_balance ?? body?.balance ?? 0) || 0;
@@ -963,6 +989,9 @@ export async function handleCloudFallback(path, method, body) {
         created_at: new Date().toISOString(),
       };
       await db.purchase_orders.put(po);
+      if (sup) {
+        await db.suppliers.update(sup.id, { last_purchase_at: po.created_at });
+      }
       scheduleCloudSync();
       return po;
     }
@@ -1197,6 +1226,7 @@ export async function handleCloudFallback(path, method, body) {
 
   // 16. Dashboard Stats (Real Calculations + Dead Stock + Khata Receivables)
   if (cleanPath === '/api/dashboard/stats') {
+    const activePack = getActiveShopigoPack();
     const [sales, products, customers, suppliers, allExpenses] = await Promise.all([
       db.sales_cache.toArray(),
       db.products.toArray(),
@@ -1317,11 +1347,21 @@ export async function handleCloudFallback(path, method, body) {
     const baggingRuns = runs.filter((r) => r.type === 'bagging');
 
     const milledFlour = millingRuns.reduce((s, r) => s + Number(r.flour_output_kg ?? r.flour_kg ?? 0), 0);
+    const extraMilledWheat = millingRuns.reduce((s, r) => s + Number(r.wheat_input_kg ?? r.wheat_kg ?? 0), 0);
+    const extraLossKg = millingRuns.reduce((s, r) => {
+      const wIn = Number(r.wheat_input_kg ?? r.wheat_kg ?? 0);
+      const fOut = Number(r.flour_output_kg ?? r.flour_kg ?? 0);
+      const cOut = Number(r.chokar_output_kg ?? r.chokar_kg ?? 0);
+      return s + Math.max(0, wIn - fOut - cOut);
+    }, 0);
     const baggedKgFromRuns = baggingRuns.reduce((s, r) => s + Number(r.flour_consumed_kg ?? (Number(r.bag_count || 0) * Number(r.bag_size_kg || 20))), 0);
     const baggedKg = (bags20 * 20) + (bags10 * 10);
-    // Reconciled seed baseline: 2,000 kg silo grain milled earlier -> 920 kg loose + 950 kg bagged (less earlier sales) + 460 kg bran + ~60 kg 3% milling moisture loss
-    const looseFlourKg = Math.max(0, 920 + milledFlour - baggedKgFromRuns);
+    // Reconciled mass balance baseline (0 kg unexplained gap):
+    // Historical milled wheat 2,000 kg = 530 kg loose flour + 950 kg packed bags (60 bags) + 460 kg chokar bran + 60 kg (3%) cleaning/moisture loss.
+    const looseFlourKg = Math.max(0, 530 + milledFlour - baggedKgFromRuns);
     const chokarTotal = 460 + millingRuns.reduce((s, r) => s + Number(r.chokar_output_kg ?? r.chokar_kg ?? 0), 0);
+    const totalLossKg = 60 + extraLossKg;
+    const totalMilledWheatKg = 2000 + extraMilledWheat;
     const wheatKg = Math.max(0, Number(wheat?.stock_qty || 0) * 50);
 
     const tk = todayKey();
@@ -1338,6 +1378,8 @@ export async function handleCloudFallback(path, method, body) {
         flour_kg: looseFlourKg,
         chokar_kg: chokarTotal,
         bagged_kg: baggedKg,
+        loss_kg: totalLossKg,
+        milled_wheat_kg: totalMilledWheatKg,
       },
       today: {
         milling_output_kg: millingOut,
@@ -1467,7 +1509,7 @@ export async function handleCloudFallback(path, method, body) {
   if (cleanPath === '/api/distribution/stats') {
     const [orders, trips] = await Promise.all([db.distribution_orders.toArray(), db.distribution_trips.toArray()]);
     const today = todayKey();
-    const sumAmt = (arr) => arr.reduce((s, o) => s + Number(o.total || 0), 0);
+    const sumAmt = (arr) => arr.reduce((s, o) => s + calcDistOrderTotal(o), 0);
     const todayOrders = orders.filter((o) => String(o.created_at || '').slice(0, 10) === today);
     const pending = orders.filter((o) => ['booked', 'packed'].includes(o.status));
     const dispatched = orders.filter((o) => o.status === 'dispatched');
@@ -1585,9 +1627,11 @@ export async function handleCloudFallback(path, method, body) {
     }
     if (cleanPath.startsWith('/api/distribution/orders/') && m === 'GET') {
       const id = cleanPath.replace('/api/distribution/orders/', '');
-      return await db.distribution_orders.get(id);
+      const ord = await db.distribution_orders.get(id);
+      return ord ? { ...ord, total: calcDistOrderTotal(ord) } : ord;
     }
-    const list = await db.distribution_orders.toArray();
+    const rawList = await db.distribution_orders.toArray();
+    const list = rawList.map((o) => ({ ...o, total: calcDistOrderTotal(o) }));
     list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     return { data: list, total: list.length };
   }

@@ -21,12 +21,13 @@ export default function Login() {
   const [caps, setCaps] = useState(false);
   const [editionData, setEditionData] = useState(null);
   const [storeName, setStoreName] = useState(() => {
-    try { getShopigoTenantDomain(); return sessionStorage.getItem('mba_shopigo_shop') || localStorage.getItem('shopigo_store_name') || ''; } catch { return ''; }
+    try { getShopigoTenantDomain(); return localStorage.getItem('shopigo_store_name') || ''; } catch { return ''; }
   });
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
   const [showRecovery, setShowRecovery] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState('');
   const [recoveryVerified, setRecoveryVerified] = useState(false);
+  const [recoveryToken, setRecoveryToken] = useState('');
   const [recoveryNewPwd, setRecoveryNewPwd] = useState('');
   const [recoveryMsg, setRecoveryMsg] = useState(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
@@ -37,40 +38,36 @@ export default function Login() {
     if (!val) return;
     setRecoveryBusy(true);
     setRecoveryMsg(null);
-    if (/^MBA-SAAS-/i.test(val)) {
-      const res = await shopigoSaasService.verifyRecoveryKey(val);
-      setRecoveryBusy(false);
-      setRecoveryVerified(res.verified);
-      setRecoveryMsg({ ok: res.verified, text: res.message });
-      return;
-    }
-    const saas = shopigoSaasService.getSaasCache();
-    if (saas && saas.licenseKey && !saas.isTrial && !saas.isLocked) {
-      setRecoveryBusy(false);
-      setRecoveryMsg({ ok: false, text: isUr ? 'براہ کرم MBA-SAAS-SHP-... کلاؤڈ لائسنس کی درج کریں۔' : 'Please enter your Portal Cloud License Key (MBA-SAAS-SHP-...).' });
-      return;
-    }
+    const res = await shopigoSaasService.verifyRecoveryKey(val);
     setRecoveryBusy(false);
-    const savedPhone = (localStorage.getItem('shopigo_store_phone') || '').replace(/[\s-]/g, '').toLowerCase();
-    const normVal = val.replace(/[\s-]/g, '').toLowerCase();
-    if (savedPhone.length >= 6 && normVal === savedPhone) {
-      setRecoveryVerified(true);
-      setRecoveryMsg({ ok: true, text: isUr ? 'اسٹور فون کی تصدیق ہو گئی۔ نیا پاس ورڈ سیٹ کریں۔' : 'Store phone verified! Set a new Admin password below.' });
-    } else {
-      setRecoveryMsg({ ok: false, text: isUr ? 'غلط لائسنس کی۔ مدد کے لیے MBA SoftHub سپورٹ سے رابطہ کریں۔' : 'Invalid Cloud Key. Contact MBA SoftHub support if needed.' });
-    }
+    setRecoveryVerified(res.verified);
+    setRecoveryToken(res.recoveryToken || '');
+    setRecoveryMsg({ ok: res.verified, text: res.message });
   };
 
-  const handleSaveRecoveredPwd = (e) => {
+  const handleSaveRecoveredPwd = async (e) => {
     e.preventDefault();
-    if (!recoveryVerified || recoveryNewPwd.trim().length < 4) {
+    const np = recoveryNewPwd.trim();
+    if (!recoveryVerified || np.length < 4) {
       setRecoveryMsg({ ok: false, text: 'Password must be at least 4 characters.' });
       return;
     }
-    localStorage.setItem('shopigo_admin_custom_pwd', recoveryNewPwd.trim());
+    setRecoveryBusy(true);
+    const up = await shopigoSaasService.updatePasswordWithRecovery({
+      username: 'admin',
+      newPassword: np,
+      recoveryToken,
+    });
+    setRecoveryBusy(false);
+    if (!up.ok) {
+      setRecoveryMsg({ ok: false, text: up.message || 'Password update rejected by server.' });
+      return;
+    }
+    localStorage.setItem('shopigo_admin_custom_pwd', np);
     setUsername('admin');
-    setPassword(recoveryNewPwd.trim());
+    setPassword(np);
     setShowRecovery(false);
+    setRecoveryToken('');
     setError('');
   };
 
@@ -438,8 +435,8 @@ export default function Login() {
             </div>
             <p className="text-[11px] text-slate-400 leading-relaxed">
               {isUr
-                ? 'ایڈمن / اونر: اپنا کلاؤڈ لائسنس کی (MBA-SAAS-SHP-...) درج کر کے ایڈمن یوزر آئی ڈی دیکھیں اور نیا پاس ورڈ سیٹ کریں۔ کیشئر و اسٹاف اپنے ایڈمن سے رابطہ کریں۔'
-                : 'Admin / Owner: Enter your Portal Cloud License Key (MBA-SAAS-SHP-...) to view your Admin User ID and reset your password. Staff/Cashiers should ask their Admin.'}
+                ? 'ایڈمن / اونر: اپنی پورٹل ریکوری کی (MBA-REC-...) یا کلاؤڈ لائسنس کی (MBA-SAAS-SHP-...) درج کر کے نیا پاس ورڈ سیٹ کریں۔'
+                : 'Admin / Owner: Enter your Portal Recovery Key (MBA-REC-...) or Cloud SaaS Key (MBA-SAAS-SHP-...) to reset your Admin password.'}
             </p>
             {!recoveryVerified ? (
               <form onSubmit={handleVerifyRecovery} className="space-y-2.5">
@@ -448,7 +445,7 @@ export default function Login() {
                   required
                   value={recoveryInput}
                   onChange={(e) => setRecoveryInput(e.target.value)}
-                  placeholder="MBA-SAAS-SHP-..."
+                  placeholder="MBA-REC-... or MBA-SAAS-SHP-..."
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono"
                 />
                 <button type="submit" disabled={recoveryBusy || !recoveryInput.trim()} className={`w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black cursor-pointer disabled:opacity-50 ${fontCls}`}>
@@ -462,7 +459,7 @@ export default function Login() {
                   <strong className="font-mono text-emerald-300 text-sm">admin</strong>
                 </div>
                 <input
-                  type="text"
+                  type="password"
                   required
                   minLength={4}
                   value={recoveryNewPwd}

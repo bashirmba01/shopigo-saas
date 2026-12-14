@@ -62,7 +62,7 @@ export default function Expiry() {
 
   useEffect(() => {
     let alive = true;
-    (async () => {
+    const syncAndLoad = async () => {
       try {
         const s = await settingsApi.get().catch(() => null);
         const storedPack = typeof window !== 'undefined' ? localStorage.getItem('shopigo_active_pack') : null;
@@ -76,8 +76,13 @@ export default function Expiry() {
       } finally {
         if (alive) setLoading(false);
       }
-    })();
-    return () => { alive = false; };
+    };
+    syncAndLoad();
+    window.addEventListener('shopigo_pack_changed', syncAndLoad);
+    return () => {
+      alive = false;
+      window.removeEventListener('shopigo_pack_changed', syncAndLoad);
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const buckets = useMemo(() => {

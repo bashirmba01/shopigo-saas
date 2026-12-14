@@ -4,7 +4,7 @@ import { useAuth } from '../auth';
 import { useLang } from '../lang';
 import { useToast } from '../toast';
 import { api, productsApi, salesApi, fmtRs, assetUrl } from '../api';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useGlobalSearch, BUSINESS_SUITES } from '../components/Shell';
 import Receipt from '../components/Receipt';
 import { waLink } from '../utils/waUtils';
@@ -354,9 +354,11 @@ function ProductTile({ p, onAdd, pulse }) {
           {(hasVariants || isScale) && (
             <div className="flex flex-wrap items-center gap-1">
               {hasVariants && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[10px] whitespace-nowrap">
-                  {p.variants.length} var
-                </span>
+                <div className="flex flex-col gap-0.5 w-full">
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 font-bold text-[10px] truncate max-w-full">
+                    {p.variants.slice(0, 2).map((v) => `${String(v.variant_name || '').split('(')[0].trim()} Rs ${v.price || p.sale_rate}`).join(' · ')}
+                  </span>
+                </div>
               )}
               {isScale && (
                 <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] whitespace-nowrap">
@@ -412,6 +414,8 @@ export default function POS() {
   const [category, setCategory] = useState('');
   const [cart, setCart] = useState([]);
   const [customer, setCustomer] = useState('');
+  const { search: routerSearch } = useLocation();
+  const isQuoteMode = useMemo(() => new URLSearchParams(routerSearch || '').get('mode') === 'quotation', [routerSearch]);
   const [discount, setDiscount] = useState(0);
   const [taxRate, setTaxRate] = useState(0);
   const [store, setStore] = useState({});
@@ -756,21 +760,33 @@ export default function POS() {
   const suiteCategories = useMemo(() => {
     const list = [];
     const seen = new Set();
+    const catCount = new Map();
 
-    // 1. Categories from DB matching this pack (or all commercial packs if in 'all' mode)
+    // Count active products belonging to the current suite per category
+    (products || []).forEach((p) => {
+      if (!p || p.is_active === false || !p.category) return;
+      const resolvedPack = getProductPack(p);
+      if (['hotel', 'pharmacy', 'campus', 'restaurant'].includes(resolvedPack)) return;
+      const packMatch = currentPackKey === 'all' || packMatches(resolvedPack, currentPackKey);
+      if (!packMatch) return;
+      const key = String(p.category).trim().toLowerCase();
+      if (key) catCount.set(key, (catCount.get(key) || 0) + 1);
+    });
+
+    // 1. Categories from DB matching this pack that have products (or custom newly added non-default cats)
     (dbCategories || []).forEach((c) => {
       if (!c || !c.name) return;
       const cPack = getCategoryPack(c);
       if (['hotel', 'pharmacy', 'campus', 'restaurant'].includes(cPack)) return;
       const packMatch = currentPackKey === 'all' || packMatches(cPack, currentPackKey);
       const nameKey = String(c.name).trim().toLowerCase();
-      if (packMatch && nameKey && !seen.has(nameKey)) {
+      if (packMatch && nameKey && !seen.has(nameKey) && (catCount.get(nameKey) || 0) > 0) {
         seen.add(nameKey);
         list.push(c);
       }
     });
 
-    // 2. Built-in default categories for this pack
+    // 2. Built-in default categories for this pack that actually have suite products
     const defaults = currentPackKey === 'all'
       ? Object.entries(SUITE_DEFAULT_CATS)
           .filter(([k]) => !['pharmacy', 'campus', 'hotel', 'restaurant'].includes(k))
@@ -779,13 +795,13 @@ export default function POS() {
     (defaults || []).forEach((c) => {
       if (!c || !c.name) return;
       const nameKey = String(c.name).trim().toLowerCase();
-      if (nameKey && !seen.has(nameKey)) {
+      if (nameKey && !seen.has(nameKey) && (catCount.get(nameKey) || 0) > 0) {
         seen.add(nameKey);
         list.push(c);
       }
     });
 
-    // 3. Include categories from products belonging to this suite
+    // 3. Include categories directly from products belonging to this suite
     (products || []).forEach((p) => {
       if (!p || p.is_active === false) return;
       const resolvedPack = getProductPack(p);
@@ -1406,6 +1422,14 @@ export default function POS() {
       if (kind === 'table') payload.table_id = target.id;
       else payload.room_id = target.id;
       await salesApi.create(payload);
+      window.dispatchEvent(new CustomEvent('shopigo_sale_created', { detail: payload }));
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const bc = new BroadcastChannel('shopigo_realtime_channel');
+          bc.postMessage({ type: 'SALE_CREATED', payload });
+          bc.close();
+        }
+      } catch {}
       const label = target.name || target.room_no || target.number || `#${target.id}`;
       setChargeOpen(null);
       setPayOpen(false);
@@ -1596,6 +1620,14 @@ export default function POS() {
           : {}),
       };
       const res = await salesApi.create(payload);
+      window.dispatchEvent(new CustomEvent('shopigo_sale_created', { detail: res }));
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const bc = new BroadcastChannel('shopigo_realtime_channel');
+          bc.postMessage({ type: 'SALE_CREATED', payload: res });
+          bc.close();
+        }
+      } catch {}
       const now = new Date().toLocaleString('en-PK');
       const custNewBal = selectedCustomer ? (Number(selectedCustomer.balance) || 0) + dueAmount : (dueAmount > 0 ? dueAmount : undefined);
       setReceipt({
@@ -1683,6 +1715,16 @@ export default function POS() {
   return (
     <div className="flex flex-col gap-2 h-full flex-1 min-h-0 overflow-hidden">
       {/* ============ TOP STATION & QUEUE CONTROL BAR ============ */}
+      {isQuoteMode && (
+        <div className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-bold text-amber-800 dark:text-amber-200">
+            🧾 {lang === 'ur' ? 'مٹیریل کوٹیشن موڈ: اشیاء کارٹ میں شامل کر کے "کوٹیشن" بٹن پر کلک کریں۔' : 'Quotation & Estimate Mode: Add items to the cart, select customer if needed, then click "Quote" to print or export an official estimate.'}
+          </span>
+          <span className="font-mono font-black text-amber-700 dark:text-amber-300">
+            {cart.length} items · {fmtRs(total)}
+          </span>
+        </div>
+      )}
       <div className="card p-2 px-3 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900/90 border border-line shadow-sm shrink-0">
         {/* Station Mode Switcher */}
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-white/5">

@@ -5,19 +5,6 @@ export function getShopigoTenantDomain() {
   if (typeof window === 'undefined') return 'shopigo.mbasofthub.com';
   try {
     const params = new URLSearchParams(window.location.search);
-    const ps = params.get('shop');
-    if (ps && ps.trim()) {
-      try {
-        sessionStorage.setItem('mba_shopigo_shop', ps.trim());
-        localStorage.setItem('shopigo_store_name', ps.trim());
-      } catch {}
-    }
-    ['owner', 'phone', 'city', 'email', 'exp', 'trial'].forEach((k) => {
-      const v = params.get(k);
-      if (v && v.trim()) {
-        try { sessionStorage.setItem(`mba_shopigo_${k}`, v.trim()); } catch {}
-      }
-    });
     const pt = params.get('tenant');
     if (pt && pt.trim()) {
       const clean = pt.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
@@ -292,32 +279,43 @@ class ShopigoSaasService {
   async verifyRecoveryKey(keyInput) {
     const domain = getShopigoTenantDomain();
     const cleanKey = String(keyInput || '').trim().toUpperCase();
-    if (!cleanKey) return { verified: false, message: 'Please enter your Cloud SaaS License Key.' };
+    if (!cleanKey) return { verified: false, message: 'Please enter your Portal Recovery Key (MBA-REC-...) or Cloud SaaS Key.' };
 
     try {
       const res = await fetch(`${CLOUD_BACKEND_URL}/api/saas/verify-recovery`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ domain, licenseKey: cleanKey, productCode: 'SHP' }),
+        body: JSON.stringify({ domain, recoveryKey: cleanKey, licenseKey: cleanKey, productCode: 'SHP' }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.verified) {
-        return { verified: true, message: 'Portal ownership verified! Set your new Admin password below.' };
+        return {
+          verified: true,
+          recoveryToken: data.recoveryToken || '',
+          message: data.message || 'Portal ownership verified! Set your new Admin password below.',
+        };
       }
-      if (res.status === 403 && /revoked/i.test(data?.message || '')) {
-        return { verified: false, message: data.message };
-      }
-      const local = verifySaasKeyLocally(cleanKey, domain);
-      return {
-        verified: local.valid,
-        message: local.valid ? 'License key verified offline! Set a new Admin password below.' : (data?.message || local.message),
-      };
+      return { verified: false, message: data?.message || 'Invalid Recovery Key or Cloud License Key.' };
     } catch {
-      const local = verifySaasKeyLocally(cleanKey, domain);
-      return {
-        verified: local.valid,
-        message: local.valid ? 'License key verified! Set a new Admin password below.' : local.message,
-      };
+      return { verified: false, message: 'Unable to reach MBA SoftHub verification server. Check your internet connection.' };
+    }
+  }
+
+  async updatePasswordWithRecovery({ username = 'admin', newPassword, recoveryToken }) {
+    const domain = getShopigoTenantDomain();
+    try {
+      const res = await fetch(`${CLOUD_BACKEND_URL}/api/saas/update-tenant-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain, username, newPassword, recoveryToken }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.ok) {
+        return { ok: true, message: data.message || 'Password updated successfully!' };
+      }
+      return { ok: false, message: data?.message || 'Could not update password. Please verify recovery key again.' };
+    } catch {
+      return { ok: false, message: 'Server unreachable while saving new password.' };
     }
   }
 }

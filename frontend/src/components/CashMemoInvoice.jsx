@@ -216,13 +216,13 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
   const showLogo = store?.logo_enabled !== false && !!logoPath;
 
   const distributorName = store?.store_name || store?.distributor_name || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_name')) || 'Shopigo Store';
-  const distributorAddress = store?.store_address || store?.distributor_address || '';
-  const distributorContact = store?.store_phone || store?.distributor_phone || '';
+  const distributorAddress = store?.store_address || store?.distributor_address || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_address')) || '';
+  const distributorContact = store?.store_phone || store?.distributor_phone || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_phone')) || '';
 
   const customerName = s.customer_name || s.customer || 'Walk-in Customer';
   const customerCode = s.customer_code || s.store_code || (s.customer_id ? String(s.customer_id).toUpperCase() : 'WALK-IN');
-  const customerAddress = s.customer_address || s.address || (customerName === 'Walk-in Customer' ? '' : (store?.store_address || ''));
-  const customerPhone = s.customer_phone || s.phone || '';
+  const customerAddress = s.customer_address || s.address || distributorAddress || '';
+  const customerPhone = s.customer_phone || s.phone || distributorContact || '';
 
   const invoiceNo = s.invoice_no || 'INV-DRAFT';
   const invoiceDate = s.date ? String(s.date).split(' ')[0] : new Date().toLocaleDateString('en-PK');

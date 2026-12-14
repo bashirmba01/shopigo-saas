@@ -17,7 +17,41 @@ const resolvePackSize = (p) => {
   if (Number(p?.pcs_per_bulk) > 1) return Number(p.pcs_per_bulk);
   const nameMatch = String(p?.name || '').match(/(\d+)\s*[x×]\b/i);
   if (nameMatch && Number(nameMatch[1]) > 1) return Number(nameMatch[1]);
-  return Number(p?.carton_qty || p?.unit_conversion) || 12;
+  if (Number(p?.carton_qty) >= 1) return Number(p.carton_qty);
+  if (Number(p?.unit_conversion) > 1) return Number(p.unit_conversion);
+  return 1;
+};
+
+const resolveBookerPricing = (p) => {
+  const cartonSize = resolvePackSize(p);
+  const rawSale = Number(p?.sale_rate || p?.wholesale_rate || p?.distributor_rate || 0);
+  const rawTrade = Number(p?.trade_price || 0);
+  const hasCartonTrade = rawTrade > 0 && (cartonSize <= 1 || rawSale <= 0 || rawTrade > rawSale * 1.5);
+  const unitTp = hasCartonTrade
+    ? Math.round((rawTrade / Math.max(1, cartonSize)) * 100) / 100
+    : (rawTrade > 0 ? rawTrade : rawSale);
+  const cartonTp = hasCartonTrade
+    ? rawTrade
+    : Math.round(unitTp * Math.max(1, cartonSize) * 100) / 100;
+  return { cartonSize, unitTp, cartonTp };
+};
+
+const calcOrderTotal = (o) => {
+  if (Array.isArray(o?.items) && o.items.length > 0) {
+    return Math.round(
+      o.items.reduce(
+        (sum, it) =>
+          sum +
+          Number(
+            it.line_total ??
+              it.amount ??
+              ((Number(it.qty ?? it.total_units ?? 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))
+          ),
+        0
+      ) * 100
+    ) / 100;
+  }
+  return Math.round(Number(o?.total || 0) * 100) / 100;
 };
 
 
@@ -114,6 +148,15 @@ export default function FieldOrderBooker() {
 
   useEffect(() => {
     loadInitialData();
+    const onPackSwitch = () => {
+      setProductSearch('');
+      setCustomerSearch('');
+      setSelectedBrandFilter('all');
+      setSelectedRouteFilter('all');
+      loadInitialData();
+    };
+    window.addEventListener('shopigo_pack_changed', onPackSwitch);
+    return () => window.removeEventListener('shopigo_pack_changed', onPackSwitch);
   }, []);
 
   const activeBooker = useMemo(() => {
@@ -179,8 +222,7 @@ export default function FieldOrderBooker() {
 
   // Add Item to Cart
   const handleAddToCart = (product, isCarton = true, delta = 1) => {
-    const cartonQty = resolvePackSize(product);
-    const tpPrice = Number(product.trade_price) || Number(product.sale_rate) || 1000;
+    const { cartonSize: cartonQty, unitTp, cartonTp } = resolveBookerPricing(product);
 
     setCart(prev => {
       const existing = prev.find(item => item.product_id === product.id);
@@ -196,9 +238,7 @@ export default function FieldOrderBooker() {
         }
 
         const totalUnits = (newCartons * cartonQty) + newPieces;
-        // TP is usually per carton or per piece:
-        const unitRate = isCarton ? tpPrice : Math.round(tpPrice / cartonQty);
-        const lineTotal = Math.round((newCartons * tpPrice) + (newPieces * (tpPrice / cartonQty)));
+        const lineTotal = Math.round((newCartons * cartonTp) + (newPieces * unitTp));
 
         return prev.map(item => item.product_id === product.id ? {
           ...item,
@@ -212,7 +252,7 @@ export default function FieldOrderBooker() {
         const newCartons = isCarton ? delta : 0;
         const newPieces = !isCarton ? delta : 0;
         const totalUnits = (newCartons * cartonQty) + newPieces;
-        const lineTotal = Math.round((newCartons * tpPrice) + (newPieces * (tpPrice / cartonQty)));
+        const lineTotal = Math.round((newCartons * cartonTp) + (newPieces * unitTp));
 
         return [...prev, {
           product_id: product.id,
@@ -224,8 +264,9 @@ export default function FieldOrderBooker() {
           qty_cartons: newCartons,
           qty_pieces: newPieces,
           total_units: totalUnits,
-          unit_tp: tpPrice,
-          mrp: product.mrp || product.sale_rate || tpPrice,
+          unit_tp: unitTp,
+          carton_tp: cartonTp,
+          mrp: product.mrp || product.sale_rate || unitTp,
           discount_percent: 0,
           scheme_free_units: 0,
           scheme: product.scheme || '',
@@ -436,7 +477,7 @@ export default function FieldOrderBooker() {
 
   // Target Metrics
   const achievedSales = useMemo(() => {
-    return bookerOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
+    return bookerOrders.reduce((sum, o) => sum + calcOrderTotal(o), 0);
   }, [bookerOrders]);
 
   const targetPercentage = useMemo(() => {
@@ -834,9 +875,8 @@ export default function FieldOrderBooker() {
                 const cartItem = cart.find(it => it.product_id === product.id);
                 const cartonsInCart = cartItem?.qty_cartons || 0;
                 const piecesInCart = cartItem?.qty_pieces || 0;
-                const cartonSize = resolvePackSize(product);
-                const tpPrice = Number(product.trade_price) || Number(product.sale_rate) || 1000;
-                const mrpPrice = Number(product.mrp) || Number(product.sale_rate) || tpPrice;
+                const { cartonSize, unitTp, cartonTp: tpPrice } = resolveBookerPricing(product);
+                const mrpPrice = Number(product.mrp) || Number(product.sale_rate) || unitTp;
 
                 return (
                   <div

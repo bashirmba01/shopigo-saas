@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { api, productsApi, uploadsApi, importApi, assetUrl, fmtRs } from '../api';
 import { useLang } from '../lang';
 import { useToast } from '../toast';
@@ -138,6 +139,8 @@ export default function Products() {
   const [category, setCategory] = useState('');
   const [stockFilter, setStockFilter] = useState('all');
   const [pack, setPack] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
+  const { search: routerSearch } = useLocation();
+  const isBarcodeAction = useMemo(() => new URLSearchParams(routerSearch || '').get('action') === 'barcodes', [routerSearch]);
   const [storeScope, setStoreScope] = useState('current');
 
   // Category Manager State
@@ -504,7 +507,7 @@ export default function Products() {
             <span className={fontCls}>{lang === 'ur' ? 'زمرہ جات (Categories)' : 'Manage Categories'}</span>
           </Button>
           <Button
-            variant="secondary"
+            variant={isBarcodeAction ? 'primary' : 'secondary'}
             onClick={() => {
               const makeBarsSvg = (code) => {
                 const s = String(code || 'ITEM');

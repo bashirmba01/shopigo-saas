@@ -253,8 +253,8 @@ export default function Chakki() {
           </div>
           <p className="text-[11px] text-muted mt-1">
             {isUr
-              ? `کھلا آٹا + ${Number(stats.stock.bagged_kg || 0).toLocaleString()} KG تھیلوں میں (${stats.total_bags || 0} بیگز)`
-              : `Loose + ${Number(stats.stock.bagged_kg || 0).toLocaleString()} KG packed (${stats.total_bags || 0} bags)`}
+              ? `کھلا آٹا + ${Number(stats.stock.bagged_kg || 0).toLocaleString()} KG تھیلوں میں (${stats.total_bags || 0} بیگز) · پسائی میزان: ${Number(stats.stock.milled_wheat_kg || 2000).toLocaleString()} KG = ${Number(stats.stock.flour_kg || 0)} + ${Number(stats.stock.bagged_kg || 0)} + ${Number(stats.stock.chokar_kg || 0)} + ${Number(stats.stock.loss_kg || 60)} خسارہ`
+              : `Loose + ${Number(stats.stock.bagged_kg || 0).toLocaleString()} KG packed (${stats.total_bags || 0} bags) · Milled ${Number(stats.stock.milled_wheat_kg || 2000).toLocaleString()} kg = ${Number(stats.stock.flour_kg || 0)} + ${Number(stats.stock.bagged_kg || 0)} + ${Number(stats.stock.chokar_kg || 0)} bran + ${Number(stats.stock.loss_kg || 60)} loss`}
           </p>
         </div>
 

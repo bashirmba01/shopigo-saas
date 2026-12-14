@@ -13,6 +13,24 @@ import {
 import GeoCameraModal from '../components/GeoCameraModal';
 import { toWaNumber } from '../utils/waUtils';
 
+const calcDistOrderTotal = (o) => {
+  if (Array.isArray(o?.items) && o.items.length > 0) {
+    return Math.round(
+      o.items.reduce(
+        (sum, it) =>
+          sum +
+          Number(
+            it.line_total ??
+              it.amount ??
+              ((Number(it.qty ?? it.total_units ?? 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))
+          ),
+        0
+      ) * 100
+    ) / 100;
+  }
+  return Math.round(Number(o?.total || 0) * 100) / 100;
+};
+
 export default function DistributionManager() {
   const { user } = useAuth();
   const { t, lang } = useLang();
@@ -578,7 +596,7 @@ export default function DistributionManager() {
             {order.phone && (
               <a
                 href={`https://wa.me/${toWaNumber(order.phone)}?text=${encodeURIComponent(
-                  `*DISTRIBUTION DELIVERY CHALLAN*\nOrder: ${order.order_no}\nShop: ${order.shop_name}\nRoute: ${order.route_area || 'Route'}\nTotal: ${fmtRs(order.total)}\nStatus: ${order.status.toUpperCase()}\nVehicle: ${order.vehicle_no || order.delivery_van || 'Assigned'}\nBooker: ${order.booker_name}\n\nDelivery is arriving today. Please check cartons and sign the delivery slip.`
+                  `*DISTRIBUTION DELIVERY CHALLAN*\nOrder: ${order.order_no}\nShop: ${order.shop_name}\nRoute: ${order.route_area || 'Route'}\nTotal: ${fmtRs(calcDistOrderTotal(order))}\nStatus: ${order.status.toUpperCase()}\nVehicle: ${order.vehicle_no || order.delivery_van || 'Assigned'}\nBooker: ${order.booker_name}\n\nDelivery is arriving today. Please check cartons and sign the delivery slip.`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -930,7 +948,7 @@ export default function DistributionManager() {
                     </span>
                   </div>
                   <span className="font-mono text-sm font-black text-amber-400">
-                    {fmtRs(routeOrderList.reduce((s, o) => s + Number(o.total || 0), 0))}
+                    {fmtRs(routeOrderList.reduce((s, o) => s + calcDistOrderTotal(o), 0))}
                   </span>
                 </div>
 

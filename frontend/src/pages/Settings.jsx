@@ -613,8 +613,9 @@ export default function Settings() {
   const [businessModel, setBusinessModel] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_business_model') || localStorage.getItem('shopigo_active_pack') || 'grocery'));
   const [storeName, setStoreName] = useState('');
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
-  const [storeAddress, setStoreAddress] = useState('');
-  const [storePhone, setStorePhone] = useState('');
+  const [storeAddress, setStoreAddress] = useState(() => localStorage.getItem('shopigo_store_address') || '');
+  const [storePhone, setStorePhone] = useState(() => localStorage.getItem('shopigo_store_phone') || '');
+  const [storeWhatsapp, setStoreWhatsapp] = useState(() => localStorage.getItem('shopigo_store_whatsapp') || '');
   const [currency, setCurrency] = useState(() => localStorage.getItem('shopigo_currency') || 'PKR');
   const [cardTerminalId, setCardTerminalId] = useState(() => localStorage.getItem('shopigo_card_terminal_id') || 'POS-01');
   const [cardSurcharge, setCardSurcharge] = useState(() => localStorage.getItem('shopigo_card_surcharge') || '0');
@@ -703,8 +704,12 @@ export default function Settings() {
         const s = await settingsApi.get();
         if (!alive) return;
         setStoreName(s?.store_name || '');
-        setStoreAddress(s?.store_address || '');
-        setStorePhone(s?.store_phone || '');
+        setStoreAddress(s?.store_address || localStorage.getItem('shopigo_store_address') || '');
+        setStorePhone(s?.store_phone || localStorage.getItem('shopigo_store_phone') || '');
+        setStoreWhatsapp(s?.store_whatsapp || localStorage.getItem('shopigo_store_whatsapp') || s?.store_phone || '');
+        if (s?.store_address) localStorage.setItem('shopigo_store_address', s.store_address);
+        if (s?.store_phone) localStorage.setItem('shopigo_store_phone', s.store_phone);
+        if (s?.store_whatsapp) localStorage.setItem('shopigo_store_whatsapp', s.store_whatsapp);
         const curr = s?.currency || localStorage.getItem('shopigo_currency') || 'PKR';
         setCurrency(curr);
         localStorage.setItem('shopigo_currency', curr);
@@ -856,6 +861,9 @@ export default function Settings() {
     localStorage.setItem('shopigo_business_model', businessModel);
     localStorage.setItem('shopigo_active_pack', targetPack);
     localStorage.setItem('shopigo_store_name', storeName.trim());
+    localStorage.setItem('shopigo_store_address', storeAddress.trim());
+    localStorage.setItem('shopigo_store_phone', storePhone.trim());
+    localStorage.setItem('shopigo_store_whatsapp', storeWhatsapp.trim());
     localStorage.setItem('shopigo_store_logo', storeLogo || '');
     localStorage.setItem('shopigo_currency', currency.trim() || 'PKR');
     localStorage.setItem('shopigo_card_terminal_id', cardTerminalId.trim());
@@ -867,6 +875,7 @@ export default function Settings() {
       store_name: storeName.trim(),
       store_address: storeAddress.trim(),
       store_phone: storePhone.trim(),
+      store_whatsapp: storeWhatsapp.trim(),
       currency: currency.trim() || 'PKR',
       logo_url: storeLogo || '',
       store_logo: storeLogo || '',
@@ -1215,7 +1224,9 @@ export default function Settings() {
             <span>{lang === 'ur' ? 'سسٹم سیٹنگز ماڈیولز (Settings Modules)' : 'System Settings & Modules'}</span>
           </span>
           <span className="text-xs font-mono font-bold text-muted bg-gray-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-full">
-            {TABS.findIndex((t) => t.id === tab) + 1} / {TABS.length} Active
+            {lang === 'ur'
+              ? `مرحلہ ${TABS.findIndex((t) => t.id === tab) + 1} از ${TABS.length}`
+              : `Step ${TABS.findIndex((t) => t.id === tab) + 1} of ${TABS.length}`}
           </span>
         </div>
 
@@ -1865,9 +1876,19 @@ export default function Settings() {
             <Field label={t('cfg.address')}>
               <Input value={storeAddress} onChange={(e) => setStoreAddress(e.target.value)} placeholder="e.g. Main Bazar, Shop #12, Lahore, Pakistan" />
             </Field>
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid sm:grid-cols-3 gap-4">
               <Field label={t('cfg.phone')}>
                 <Input value={storePhone} onChange={(e) => setStorePhone(e.target.value)} inputMode="tel" className="font-mono" dir="ltr" placeholder="0300-1234567" />
+              </Field>
+              <Field label={lang === 'ur' ? 'واٹس ایپ بزنس نمبر' : 'WhatsApp Number'}>
+                <Input
+                  value={storeWhatsapp}
+                  onChange={(e) => setStoreWhatsapp(e.target.value)}
+                  inputMode="tel"
+                  className="font-mono"
+                  dir="ltr"
+                  placeholder="923001234567"
+                />
               </Field>
               {/* Currency Selector with Quick Presets */}
               <Field label={t('set.currency')} hint={lang === 'ur' ? 'سافٹ ویئر کی کرنسی کا ماڈل' : 'System-wide currency symbol'}>
@@ -2826,8 +2847,10 @@ export default function Settings() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={requestPackChange} disabled={packBusy}>
-              {packPick === pack ? (lang === 'ur' ? 'یہ پیک فعال ہے ✓' : 'Apply Selected Pack') : t('cfg.changePack')}
+            <Button onClick={requestPackChange} disabled={packBusy || packPick === pack}>
+              {packPick === pack
+                ? (lang === 'ur' ? 'یہ پیک فعال ہے ✓' : 'Currently Active ✓')
+                : (lang === 'ur' ? 'منتخب پیک لاگو کریں' : 'Apply Selected Pack')}
             </Button>
             {packPick === pack && (
               <span className="text-xs text-muted">

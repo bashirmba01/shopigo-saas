@@ -28,7 +28,9 @@ export function AuthProvider({ children }) {
         try { return localStorage.getItem('shopigo_admin_custom_pwd') || ''; } catch { return ''; }
       })();
       let cloudMatched = false;
-      if (u && p && (!customPwd || p !== customPwd)) {
+      let cloudRejected = false;
+      let cloudProfile = null;
+      if (u && p) {
         try {
           const res = await fetch('https://api.mbasofthub.com/api/saas/verify-tenant-login', {
             method: 'POST',
@@ -38,27 +40,49 @@ export function AuthProvider({ children }) {
           const d = await res.json().catch(() => null);
           if (res.ok && d?.authenticated) {
             cloudMatched = true;
-            try { localStorage.setItem('shopigo_admin_custom_pwd', p); } catch {}
+            cloudProfile = d;
+            if (u === 'admin' || u === 'owner') {
+              try { localStorage.setItem('shopigo_admin_custom_pwd', p); } catch {}
+            }
+            if (d?.clientName) {
+              try { localStorage.setItem('shopigo_store_name', d.clientName); } catch {}
+            }
+            if (d?.tenant?.phone) {
+              try {
+                localStorage.setItem('shopigo_store_phone', d.tenant.phone);
+                if (!localStorage.getItem('shopigo_store_whatsapp')) {
+                  localStorage.setItem('shopigo_store_whatsapp', d.tenant.phone);
+                }
+              } catch {}
+            }
+            if (d?.tenant?.city) {
+              try { localStorage.setItem('shopigo_store_address', d.tenant.city); } catch {}
+            }
+          } else if (res.status === 401 || res.status === 403 || d?.rejected) {
+            cloudRejected = true;
           }
         } catch {}
       }
+      if (cloudRejected) {
+        throw err;
+      }
       const isCustomAdmin = u === 'admin' && customPwd && p === customPwd;
-      const isMasterAdmin = u === 'admin' && !customPwd && (p === 'admin123' || p === 'admin');
-      const isOwner = u === 'owner' && (p === 'owner123' || p === 'admin123');
-      const isCashier = u === 'cashier' && (p === 'cashier123' || p === 'admin123');
-      const isBooker = (u === 'booker' || u === 'order_booker') && (p === 'booker123' || p === 'admin123');
-      const isManager = u === 'manager' && (p === 'manager123' || p === 'admin123');
+      const isMasterAdmin = u === 'admin' && !customPwd && p === 'admin123';
+      const isOwner = u === 'owner' && p === 'owner123';
+      const isCashier = u === 'cashier' && p === 'cashier123';
+      const isBooker = (u === 'booker' || u === 'order_booker') && p === 'booker123';
+      const isManager = u === 'manager' && p === 'manager123';
       if (cloudMatched || isCustomAdmin || isMasterAdmin || isOwner || isCashier || isBooker || isManager) {
-        const role = isCashier ? 'cashier' : isBooker ? 'order_booker' : isManager ? 'manager' : 'admin';
+        const role = cloudProfile?.role || (isCashier ? 'cashier' : isBooker ? 'order_booker' : isManager ? 'manager' : 'admin');
         data = {
           token: `shopigo_cloud_jwt_${u}_${Date.now()}`,
           user: {
             id: `usr_${u || 'admin'}`,
-            username: username.trim(),
+            username: cloudProfile?.username || username.trim(),
             role,
-            tenant_id: 'ten_demo',
+            tenant_id: getShopigoTenantDomain(),
             branch_id: 'br_main',
-            phone: '+92 303 7700067',
+            phone: cloudProfile?.tenant?.phone || '+92 303 7700067',
           },
         };
       } else {

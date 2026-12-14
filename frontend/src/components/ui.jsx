@@ -159,33 +159,10 @@ export function EmptyState({ icon, title, message, actionLabel, onAction }) {
   );
 }
 
-// ---------- Animated counter ----------
+// ---------- Instant figure renderer (no intermediate count-up numbers on monetary values) ----------
 export function AnimatedCounter({ value, format }) {
-  const [display, setDisplay] = useState(0);
   const target = Number(value) || 0;
-  const prevRef = useRef(0);
-
-  useEffect(() => {
-    const from = prevRef.current;
-    const to = target;
-    const start = performance.now();
-    const dur = 700;
-    let raf;
-    const tick = (now) => {
-      const p = Math.min(1, (now - start) / dur);
-      const e = 1 - Math.pow(1 - p, 3);
-      setDisplay(from + (to - from) * e);
-      if (p < 1) {
-        raf = requestAnimationFrame(tick);
-      } else {
-        prevRef.current = to;
-      }
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [target]);
-
-  return <span className="tabular-nums">{format ? format(display) : Math.round(display).toLocaleString('en-PK')}</span>;
+  return <span className="tabular-nums">{format ? format(target) : Math.round(target).toLocaleString('en-PK')}</span>;
 }
 
 // ---------- Stat card ----------
