@@ -13,6 +13,13 @@ import {
   IconTrend, IconReceipt, IconCash, IconAlert, IconBox, IconPOS, IconUsers, IconTruck,
 } from '../components/icons';
 import { getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
+import { loadDemoData, clearDemoData, isDemoLoaded } from '../offline/cloudFallback';
+
+function fmtDayLabel(iso) {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
 
 const PIE_COLORS_DARK = ['#10B981', '#60A5FA', '#F59E0B', '#A78BFA', '#94A3B8'];
 const PIE_COLORS_LIGHT = ['#047857', '#2563EB', '#B45309', '#7C3AED', '#64748B'];
@@ -53,6 +60,23 @@ export default function Dashboard() {
   const [trendRange, setTrendRange] = useState(7); // 7 | 30 days
   const [chartVisual, setChartVisual] = useState('capsules'); // 'capsules' | 'spline'
   const [hoveredPointIndex, setHoveredPointIndex] = useState(null);
+  const [demoLoaded, setDemoLoaded] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  useEffect(() => { isDemoLoaded().then(setDemoLoaded).catch(() => {}); }, [productsList.length]);
+  const handleDemo = async (loadIt) => {
+    setDemoBusy(true);
+    try {
+      if (loadIt) { await loadDemoData(); toast.success(lang === 'ur-roman' ? 'Demo data load ho gaya — ye sirf demo hai, asal sale nahi' : 'Demo data loaded — sample only, not real sales'); }
+      else { await clearDemoData(); toast.success(lang === 'ur-roman' ? 'Demo data saaf ho gaya' : 'Demo data cleared'); }
+      setDemoLoaded(loadIt);
+      await load(true);
+      // Demo rows sync to the cloud snapshot async — refresh once more
+      // after the push lands so server-backed lists catch up.
+      setTimeout(() => load(true), 2200);
+    } catch (err) {
+      toast.error(err.message);
+    } finally { setDemoBusy(false); }
+  };
   const [recentEvents, setRecentEvents] = useState([
     { id: '1', type: 'SYSTEM_ONLINE', desc: 'Live sync engine connected', time: 'Just now' },
   ]);
@@ -211,68 +235,60 @@ export default function Dashboard() {
     return Math.round((todaySales - todayCogs - todayExp) * 100) / 100;
   }, [stats]);
 
-  // 1. 7-Day Sales Trend Data (Live Sales Only — Zero Fabricated Fallback)
+  // 1. Sales Trend Data (Live Sales Only — Zero Fabricated Fallback).
+  // Labels are real calendar dates ("19 Dec") on both ranges.
   const trendData = useMemo(() => {
     const raw = trendRange === 30 ? (stats?.trend30 || stats?.trend || []) : (stats?.trend || []);
     if (raw.length > 0) {
       return raw.map((d, i) => {
         const rev = Number(d.total) || 0;
         const ords = Number(d.count ?? d.transactions ?? 0);
-        const rawDate = d.date || d.day || d.label || '';
-        const safeLabel = String(rawDate || `Day ${i + 1}`);
+        const iso = String(d.isoDate || d.date || '');
+        const isIso = /^\d{4}-\d{2}-\d{2}/.test(iso);
         return {
           id: i,
-          label: safeLabel,
-          fullLabel: d.isoDate || safeLabel,
+          label: isIso ? fmtDayLabel(iso.slice(0, 10)) : String(d.date || d.day || d.label || `Day ${i + 1}`),
+          fullLabel: isIso ? fmtDayLabel(iso.slice(0, 10)) : String(d.date || ''),
           revenue: rev,
           orders: ords,
           avgBill: ords > 0 ? Math.round(rev / ords) : 0,
         };
       });
     }
-    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'];
-    return days.map((day, i) => ({
-      id: i,
-      label: day,
-      fullLabel: `${day} Record`,
-      revenue: 0,
-      orders: 0,
-      avgBill: 0,
-    }));
+    // No stats yet: real last-N calendar dates at zero (honest empty).
+    const n = trendRange === 30 ? 30 : 7;
+    return Array.from({ length: n }, (_, i) => {
+      const dt = new Date();
+      dt.setDate(dt.getDate() - (n - 1 - i));
+      const iso = dt.toISOString().slice(0, 10);
+      return { id: i, label: fmtDayLabel(iso), fullLabel: fmtDayLabel(iso), revenue: 0, orders: 0, avgBill: 0 };
+    });
   }, [stats, trendRange]);
 
-  // 2. Today Hourly Customer Rush Data (Live Sales Only — Zero Fabricated Numbers)
+  // 2. Today Hourly Customer Rush — REAL sale timestamps from the
+  // stats endpoint (stats.hourly). Hours without sales stay zero;
+  // nothing is distributed or estimated.
   const hourlyData = useMemo(() => {
-    const baseRev = Number(stats?.todaySales) || 0;
-    const baseBills = Number(stats?.transactions) || 0;
-    const hours = [
-      { hour: '9 AM', pctRev: 0.03, peak: null },
-      { hour: '10 AM', pctRev: 0.05, peak: null },
-      { hour: '11 AM', pctRev: 0.09, peak: 'Morning Rush' },
-      { hour: '12 PM', pctRev: 0.11, peak: null },
-      { hour: '1 PM', pctRev: 0.14, peak: 'Midday Rush 🔥' },
-      { hour: '2 PM', pctRev: 0.08, peak: null },
-      { hour: '3 PM', pctRev: 0.05, peak: null },
-      { hour: '4 PM', pctRev: 0.06, peak: null },
-      { hour: '5 PM', pctRev: 0.08, peak: null },
-      { hour: '6 PM', pctRev: 0.13, peak: 'Evening Traffic' },
-      { hour: '7 PM', pctRev: 0.17, peak: 'Peak Shopping ⚡' },
-      { hour: '8 PM', pctRev: 0.18, peak: 'Night Peak ⭐' },
-      { hour: '9 PM', pctRev: 0.13, peak: 'Late Hours' },
-      { hour: '10 PM', pctRev: 0.06, peak: null },
-      { hour: '11 PM', pctRev: 0.02, peak: null },
-    ];
-    return hours.map((h, i) => {
-      const rev = Math.round(baseRev * h.pctRev);
-      const ords = baseBills > 0 ? Math.round(baseBills * h.pctRev) : 0;
+    const byHour = new Map((stats?.hourly || []).map((h) => [Number(h.hour), h]));
+    const fmtHour = (h) => {
+      const suffix = h >= 12 ? 'PM' : 'AM';
+      const hr = h % 12 === 0 ? 12 : h % 12;
+      return `${hr} ${suffix}`;
+    };
+    // Shop window 6 AM – 11 PM.
+    return Array.from({ length: 18 }, (_, i) => {
+      const h = i + 6;
+      const row = byHour.get(h) || {};
+      const rev = Math.round((Number(row.total) || 0) * 100) / 100;
+      const ords = Number(row.count) || 0;
       return {
         id: i,
-        label: h.hour,
-        fullLabel: `${h.hour} Today`,
+        label: fmtHour(h),
+        fullLabel: `${fmtHour(h)} Today`,
         revenue: rev,
         orders: ords,
         avgBill: ords > 0 ? Math.round(rev / ords) : 0,
-        peak: h.peak,
+        peak: null,
       };
     });
   }, [stats]);
@@ -293,10 +309,13 @@ export default function Dashboard() {
   const plotW = chartW - padL - padR;
   const plotH = chartH - padT - padB;
 
+  const hasChartData = activeData.some((d) => d.revenue > 0);
   const points = activeData.map((d, i) => {
     const x = padL + (activeData.length > 1 ? (i / (activeData.length - 1)) * plotW : plotW / 2);
     const y = padT + plotH - (d.revenue / maxRevenue) * plotH;
-    const isPeak = d.peak || (i === maxIdx ? (chartMode === 'trend' ? 'Highest Sales 🔥' : 'Peak Traffic ⚡') : null);
+    const isPeak = hasChartData && d.revenue > 0 && i === maxIdx
+      ? (chartMode === 'trend' ? 'Highest Sales 🔥' : 'Peak Traffic ⚡')
+      : null;
     return { x, y, ...d, isPeak };
   });
 
@@ -342,6 +361,10 @@ export default function Dashboard() {
     }))
     .filter((p) => p.total > 0);
   const chartPaymentSplit = liveSplit;
+  // Cash/Bank liquidity from the real payment split (backend stats has
+  // no cashInHand field; offline stats does — paymentSplit covers both).
+  const walletCash = liveSplit.filter((p) => p.method === 'cash').reduce((sum, p) => sum + p.total, 0);
+  const walletBank = liveSplit.filter((p) => ['card', 'bank'].includes(p.method)).reduce((sum, p) => sum + p.total, 0);
   const liveTop = (stats?.topProducts || [])
     .map((p) => ({
       name: p.name || p.product || p.product_name || 'Item',
@@ -351,9 +374,8 @@ export default function Dashboard() {
   const suiteProductsList = productsList.filter((p) => packMatches(getProductPack(p), pack));
   const suiteNameSet = new Set(suiteProductsList.map((p) => String(p.name || '').trim().toLowerCase()));
   const filteredLiveTop = liveTop.filter((item) => pack === 'all' || suiteNameSet.size === 0 || suiteNameSet.has(String(item.name || '').trim().toLowerCase()));
-  const chartTopProducts = filteredLiveTop.length > 0
-    ? filteredLiveTop
-    : suiteProductsList.slice(0, 5).map((p) => ({ name: p.name, qty: 0 }));
+  // Zero sales -> empty state, never zero-height "top" bars.
+  const chartTopProducts = filteredLiveTop;
 
   return (
     <div className={cx('space-y-6 transition-opacity duration-300', refreshing && 'opacity-80')}>
@@ -497,7 +519,7 @@ export default function Dashboard() {
               {fmtRs(totalReceivables)}
             </div>
             <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-1.5 flex items-center gap-1 group-hover:underline truncate">
-              <span>{customerList.filter(c => Number(c.balance || c.current_balance) > 0).length} {t('dash.debtors')}</span>
+              <span>{`${customerList.filter(c => Number(c.balance || c.current_balance) > 0).length} ${t('dash.debtors')}`}</span>
             </p>
           </div>
         </Link>
@@ -521,7 +543,7 @@ export default function Dashboard() {
               {fmtRs(totalPayables)}
             </div>
             <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium mt-1.5 flex items-center gap-1 group-hover:underline truncate">
-              <span>{supplierList.filter(s => Number(s.balance || s.payable) > 0).length} {t('dash.vendors')}</span>
+              <span>{`${supplierList.filter(s => Number(s.balance || s.payable) > 0).length} ${t('dash.vendors')}`}</span>
             </p>
           </div>
         </Link>
@@ -542,10 +564,10 @@ export default function Dashboard() {
           </div>
           <div>
             <div className="text-2xl font-black text-purple-600 dark:text-purple-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
-              {fmtRs((s.cashInHand || 0) + (s.bankTotal || 0))}
+              {fmtRs(walletCash + walletBank)}
             </div>
             <div className="flex items-center justify-between text-[11px] text-muted font-medium mt-1.5">
-              <span className="truncate">{`${t('dash.cashLabel')}: ${fmtRs(s.cashInHand || 0)}`}</span>
+              <span className="truncate">{`${t('dash.cashLabel')}: ${fmtRs(walletCash)}`}</span>
               <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 shrink-0">
                 {t('dash.dayCloseLink')}
               </span>
@@ -736,23 +758,52 @@ export default function Dashboard() {
         </div>
       {/* ── COMMERCIAL VISUAL ANALYTICS & DASHBOARD GRAPHS ── */}
         <div className="space-y-6">
-          {isEmpty && (
+          {(isEmpty || demoLoaded) && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-gradient-to-r from-emerald-500/12 via-lime-400/10 to-teal-500/10 border border-emerald-500/25 shadow-2xs">
               <div className="flex items-center gap-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                 <span>
-                  {lang === 'ur'
-                    ? 'اسٹور تیار ہے — اپنا پہلا POS بل بنائیں (نیچے گراف اور والٹ کا لائیو بیس لائن پریویو فعال ہے)'
-                    : 'Live Store Ready — baseline revenue curve & liquidity wallet preview active until your first POS sale'}
+                  {demoLoaded
+                    ? (lang === 'ur-roman'
+                      ? 'Demo data chal raha hai — ye sample products aur khata hai, asal sale nahi. Asal dukaan shuru karne se pehle saaf kar dein.'
+                      : 'Demo data is loaded — sample products and khata, not real sales. Clear it before running the real shop.')
+                    : productsList.length === 0
+                      ? (lang === 'ur-roman'
+                        ? 'Dukaan khaali hai — pehla product add karo, ya sirf dekhne ke liye demo data load karo.'
+                        : 'Your shop is empty — add your first product, or load demo data just to explore.')
+                      : (lang === 'ur-roman'
+                        ? 'Store tayyar hai — pehli POS sale banao, graph aur wallet asal hisaab se bhar jayenge.'
+                        : 'Store ready — make the first POS sale and the charts fill from real bills.')}
                 </span>
               </div>
-              <Link
-                to="/pos"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-lime-400 text-white dark:text-slate-950 text-xs font-black shadow-xs hover:opacity-90 transition shrink-0"
-              >
-                <IconPOS className="w-3.5 h-3.5" />
-                <span>{t('dash.makeFirstSale')}</span>
-              </Link>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                {demoLoaded ? (
+                  <button
+                    type="button"
+                    disabled={demoBusy}
+                    onClick={() => handleDemo(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-black shadow-xs hover:bg-rose-500 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {demoBusy ? '…' : (lang === 'ur-roman' ? 'Demo data saaf karo' : 'Clear demo data')}
+                  </button>
+                ) : productsList.length === 0 && (
+                  <button
+                    type="button"
+                    disabled={demoBusy}
+                    onClick={() => handleDemo(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-white/10 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-xs font-black shadow-xs hover:bg-emerald-500/10 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {demoBusy ? '…' : (lang === 'ur-roman' ? 'Demo data load karo' : 'Load demo data')}
+                  </button>
+                )}
+                <Link
+                  to="/pos"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-lime-400 text-white dark:text-slate-950 text-xs font-black shadow-xs hover:opacity-90 transition"
+                >
+                  <IconPOS className="w-3.5 h-3.5" />
+                  <span>{t('dash.makeFirstSale')}</span>
+                </Link>
+              </div>
             </div>
           )}
           {/* Top Analytics Row: Restaurant ERP Style Area Curve + Payment Donut */}
@@ -919,7 +970,9 @@ export default function Dashboard() {
                       {points.map((pt, idx, arr) => {
                         const capW = Math.max(12, Math.min(28, (plotW / Math.max(1, arr.length)) * 0.56));
                         const rx = pt.x - capW / 2;
-                        const fillH = Math.max(capW, padT + plotH - pt.y);
+                        // Zero revenue = zero fill (track only). A
+                        // minimum-height block would fake a sale.
+                        const fillH = pt.revenue > 0 ? Math.max(capW, padT + plotH - pt.y) : 0;
                         return (
                           <g
                             key={`sh-cap-${idx}`}
@@ -1000,8 +1053,8 @@ export default function Dashboard() {
                           />
                         )}
 
-                        {/* X-Axis Labels (thinned on 30-day range) */}
-                        {(trendRange !== 30 || chartMode !== 'trend' || idx % 5 === 0 || isHovered) && (
+                        {/* X-Axis Labels: real dates, thinned on 30-day range */}
+                        {(trendRange !== 30 || chartMode !== 'trend' || idx % 5 === 0 || idx === points.length - 1 || isHovered) && (
                         <text
                           x={pt.x}
                           y={padT + plotH + 18}
@@ -1011,13 +1064,27 @@ export default function Dashboard() {
                           fontWeight={isHovered || isPeak ? 'bold' : 'normal'}
                           textAnchor="middle"
                         >
-                          {trendRange === 30 && chartMode === 'trend' ? String(pt.label).slice(5) : pt.label}
+                          {pt.label}
                         </text>
                         )}
                       </g>
                     );
                   })}
                 </svg>
+
+                {/* Honest empty plot: axes + dates stay, no fake curve */}
+                {!hasChartData && (
+                  <div className="absolute inset-0 grid place-items-center pointer-events-none">
+                    <div className="text-center px-4">
+                      <div className="text-2xl mb-1">📉</div>
+                      <p className="text-xs font-bold text-muted">
+                        {chartMode === 'trend'
+                          ? (lang === 'ur-roman' ? 'Is muddat me abhi koi sale nahi — pehli sale par graph yahan bane ga' : 'No sales in this period yet — the curve appears after the first sale')
+                          : (lang === 'ur-roman' ? 'Aaj abhi koi sale nahi — rush asal billon ke waqt se bane ga' : 'No sales today yet — rush is built from real bill times')}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Floating Glassmorphism Tooltip */}
                 {hoveredPointIndex !== null && points[hoveredPointIndex] && (
@@ -1064,7 +1131,7 @@ export default function Dashboard() {
                   </span>
                   <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono text-xs flex items-center gap-1 mt-0.5 truncate">
                     <span>🔥</span>
-                    <span>{peakPoint?.label || 'N/A'} ({fmtRs(peakPoint?.revenue || 0)})</span>
+                    <span>{hasChartData ? `${peakPoint?.label || '—'} (${fmtRs(peakPoint?.revenue || 0)})` : '—'}</span>
                   </span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-line dark:border-white/10">
@@ -1119,23 +1186,48 @@ export default function Dashboard() {
                     {fmtRs(Number(stats?.todaySales || totalPeriodRevenue || 0))}
                   </div>
                   <p className="text-[11px] opacity-85 mt-0.5 font-mono">
-                    {totalPeriodOrders} Bills · Avg {fmtRs(avgPeriodBill)}
+                    {`${totalPeriodOrders} Bills · Avg ${fmtRs(avgPeriodBill)}`}
                   </p>
                 </div>
 
-                {/* 24-Bar Segmented Sales Pace Tick Meter */}
-                <div className="grid gap-1 h-5 items-end" style={{ gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }}>
-                  {Array.from({ length: 24 }).map((_, i) => {
-                    const healthyPct = Math.max(18, Math.min(100, Math.round(((productsList.length - lowStock.length) / Math.max(1, productsList.length)) * 100)));
-                    const lit = i < Math.round((healthyPct / 100) * 24);
+                {/* Real wallet summary: where today's money sits */}
+                {(() => {
+                  const cashAmt = liveSplit.filter((p) => p.method === 'cash').reduce((s2, p) => s2 + p.total, 0);
+                  const bankAmt = liveSplit.filter((p) => ['card', 'bank'].includes(p.method)).reduce((s2, p) => s2 + p.total, 0);
+                  const khataAmt = liveSplit.filter((p) => ['credit', 'khata'].includes(p.method)).reduce((s2, p) => s2 + p.total, 0);
+                  const walletTotal = cashAmt + bankAmt + khataAmt;
+                  const rows = [
+                    { label: lang === 'ur-roman' ? 'Cash (naqd)' : 'Cash in hand', amt: cashAmt, bar: 'bg-emerald-500' },
+                    { label: lang === 'ur-roman' ? 'Bank / Card' : 'Bank / Card', amt: bankAmt, bar: 'bg-sky-500' },
+                    { label: lang === 'ur-roman' ? 'Khata (udhar)' : 'On khata (credit)', amt: khataAmt, bar: 'bg-amber-500' },
+                  ];
+                  if (!walletTotal) {
                     return (
-                      <div
-                        key={i}
-                        className={`h-full rounded-sm transition-all duration-300 ${lit ? 'bg-current opacity-95' : 'bg-current opacity-20'}`}
-                      />
+                      <p className="text-[11px] opacity-80 font-semibold">
+                        {lang === 'ur-roman' ? 'Abhi koi wasooli nahi — pehli sale ke baad cash, bank aur khata ka hisaab yahan ayega' : 'No collections yet — cash, bank and khata split appears after the first sale'}
+                      </p>
                     );
-                  })}
-                </div>
+                  }
+                  return (
+                    <div className="space-y-2">
+                      {rows.map((r) => (
+                        <div key={r.label}>
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span>{r.label}</span>
+                            <span className="font-mono">{fmtRs(r.amt)}</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-black/15 dark:bg-white/15 overflow-hidden mt-0.5">
+                            <div className={`h-full rounded-full ${r.bar}`} style={{ width: `${Math.round((r.amt / walletTotal) * 100)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                      <div className="flex items-center justify-between text-[11px] font-bold pt-1 border-t border-black/10 dark:border-white/15">
+                        <span>{lang === 'ur-roman' ? 'Khata lena hai (kul)' : 'Khata receivable (total)'}</span>
+                        <span className="font-mono">{fmtRs(totalReceivables)}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="flex items-center gap-2 pt-0.5">
                   <Link
@@ -1244,6 +1336,21 @@ export default function Dashboard() {
                   const ageing = stats?.khataAgeing || [];
                   const totalAge = ageing.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
                   if (!totalAge) {
+                    // Never contradict the KPI: if receivables exist
+                    // but ageing detail is missing, say so honestly.
+                    if (totalReceivables > 0) {
+                      return (
+                        <div className="py-8 text-center">
+                          <div className="text-3xl mb-2">📒</div>
+                          <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
+                            {lang === 'ur-roman' ? `Khata baqaya ${fmtRs(totalReceivables)} hai — umar ki tafseel load nahi hui` : `Khata outstanding is ${fmtRs(totalReceivables)} — ageing detail did not load`}
+                          </p>
+                          <Link to="/customers" className="inline-block mt-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline">
+                            {lang === 'ur-roman' ? 'Khata kholo ←' : 'Open khata →'}
+                          </Link>
+                        </div>
+                      );
+                    }
                     return (
                       <div className="py-8 text-center">
                         <div className="text-3xl mb-2">✅</div>
@@ -1304,6 +1411,19 @@ export default function Dashboard() {
                   {lang === 'ur' ? 'سب سے زیادہ فروخت ہونے والے آئٹمز اور مقدار' : 'Highest volume products and sold units'}
                 </p>
               </div>
+              {chartTopProducts.length === 0 ? (
+                <div className="h-64 grid place-items-center text-center px-4">
+                  <div>
+                    <div className="text-3xl mb-2">⭐</div>
+                    <p className="text-xs text-muted">
+                      {lang === 'ur-roman' ? 'Abhi koi sale nahi — sab se zyada bikne wale items pehli sales ke baad yahan ayenge' : 'No sales yet — top sellers appear here after the first sales'}
+                    </p>
+                    <Link to="/pos" className="inline-block mt-3 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-black hover:bg-emerald-500 transition">
+                      {t('dash.makeFirstSale')}
+                    </Link>
+                  </div>
+                </div>
+              ) : (
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={chartTopProducts} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 8 }}>
@@ -1323,6 +1443,7 @@ export default function Dashboard() {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+              )}
             </div>
 
             {/* Low Stock Alert Widget */}
