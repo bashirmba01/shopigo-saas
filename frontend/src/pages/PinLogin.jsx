@@ -203,7 +203,7 @@ export default function PinLogin() {
           <div className="mt-6 text-center">
             <Link
               to="/login"
-              className={cx('text-sm font-semibold text-[#e3c565] hover:underline', fontCls)}
+              className={cx('text-sm font-semibold text-amber-700 dark:text-[#e3c565] hover:underline', fontCls)}
             >
               {t('pin.back')}
             </Link>
