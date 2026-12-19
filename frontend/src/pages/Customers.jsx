@@ -122,7 +122,7 @@ function StatementDoc({ customer, ledger, t }) {
   const balance = rows.length ? rows[rows.length - 1].running : Number(customer?.balance ?? 0);
 
   return (
-    <div id="receipt-print-area" className="print-doc bg-white text-black p-6 rounded-[8px]">
+    <div id="receipt-print-area" className="print-doc bg-white text-black p-4 sm:p-6 rounded-[8px]">
       <div className="text-center border-b border-black/20 pb-4 mb-4">
         <h2 className="text-xl font-extrabold">{t('cust.statement')}</h2>
         <p className="font-bold mt-1">{customer?.name}</p>
@@ -131,7 +131,8 @@ function StatementDoc({ customer, ledger, t }) {
           {t('cust.generatedOn')}: {fmtDateTime(new Date().toISOString())}
         </p>
       </div>
-      <table className="w-full text-sm">
+      <div className="overflow-x-auto print:overflow-visible">
+      <table className="w-full min-w-[520px] print:min-w-0 text-sm">
         <thead>
           <tr className="border-b border-black/20 text-start">
             <th className="text-start py-2 font-bold">{t('cust.date')}</th>
@@ -153,6 +154,7 @@ function StatementDoc({ customer, ledger, t }) {
           ))}
         </tbody>
       </table>
+      </div>
       <div className="flex justify-end mt-4">
         <div className="text-sm space-y-1 min-w-[220px]">
           <div className="flex justify-between"><span>{t('cust.totalDebit')}</span><strong className="font-mono">{fmtRs(totalDebit)}</strong></div>
