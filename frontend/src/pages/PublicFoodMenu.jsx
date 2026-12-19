@@ -257,7 +257,7 @@ export default function PublicFoodMenu() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white font-sans selection:bg-amber-500 selection:text-black">
+    <div className="preserve-dark min-h-screen bg-slate-950 text-white font-sans selection:bg-amber-500 selection:text-black">
       {/* 1. TOP HERO & RESTAURANT BANNER */}
       <header className="relative bg-gradient-to-b from-slate-900 via-slate-900/90 to-slate-950 border-b border-slate-800/80 pb-6 pt-5 px-4 sm:px-8">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
