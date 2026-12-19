@@ -14,7 +14,8 @@ import {
 } from '../components/icons';
 import { getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 
-const PIE_COLORS = ['#0E9F6E', '#3B82F6', '#D97706', '#8B5CF6', '#6B7280'];
+const PIE_COLORS_DARK = ['#10B981', '#60A5FA', '#F59E0B', '#A78BFA', '#94A3B8'];
+const PIE_COLORS_LIGHT = ['#047857', '#2563EB', '#B45309', '#7C3AED', '#64748B'];
 const REFRESH_MS = 30000;
 
 // Tiny inline sparkline for KPI cards (real trend data only — flat line
@@ -368,7 +369,7 @@ export default function Dashboard() {
              pack === 'distribution' ? (lang === 'ur' ? 'ڈسٹری بیوشن و ہول سیل ڈیش بورڈ' : 'Distribution & Wholesale Dashboard') :
              t('dash.title')}
           </h1>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-accent-dark dark:text-accent bg-accent-light dark:bg-accent/15 border border-accent/25 rounded-full px-2.5 py-1">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-accent-dark dark:text-accent-strong bg-accent-light dark:bg-accent/15 border border-accent/25 rounded-full px-2.5 py-1">
             <span className="live-dot" aria-hidden />
             {t('dash.live')}
           </span>
@@ -814,7 +815,7 @@ export default function Dashboard() {
                         role="tab"
                         aria-selected={trendRange === r}
                         onClick={() => setTrendRange(r)}
-                        className={cx('tab-pill px-2.5 py-1 rounded-lg text-[11px] font-black', trendRange === r ? 'bg-emerald-500 text-white shadow-xs' : 'text-muted hover:text-gray-900 dark:hover:text-gray-100')}
+                        className={cx('tab-pill px-2.5 py-1 rounded-lg text-[11px] font-black', trendRange === r ? 'bg-emerald-700 text-white shadow-xs' : 'text-muted hover:text-gray-900 dark:hover:text-gray-100')}
                       >
                         {r} {lang === 'ur-roman' ? 'Din' : 'Days'}
                       </button>
@@ -828,7 +829,7 @@ export default function Dashboard() {
                       className={cx(
                         'px-3 py-1 rounded-lg transition text-xs flex items-center gap-1.5',
                         chartMode === 'trend'
-                          ? 'bg-emerald-500 text-white shadow-xs font-bold'
+                          ? 'bg-emerald-700 text-white shadow-xs font-bold'
                           : 'text-muted hover:text-gray-900 dark:hover:text-gray-100 font-medium'
                       )}
                     >
@@ -841,7 +842,7 @@ export default function Dashboard() {
                       className={cx(
                         'px-3 py-1 rounded-lg transition text-xs flex items-center gap-1.5',
                         chartMode === 'hourly'
-                          ? 'bg-emerald-500 text-white shadow-xs font-bold'
+                          ? 'bg-emerald-700 text-white shadow-xs font-bold'
                           : 'text-muted hover:text-gray-900 dark:hover:text-gray-100 font-medium'
                       )}
                     >
@@ -857,9 +858,9 @@ export default function Dashboard() {
                 <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-56 sm:h-64 overflow-visible">
                   <defs>
                     <linearGradient id="shopigoCurveGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#10B981" stopOpacity="0.45" />
-                      <stop offset="60%" stopColor="#10B981" stopOpacity="0.12" />
-                      <stop offset="100%" stopColor="#10B981" stopOpacity="0.01" />
+                      <stop offset="0%" stopColor={dark ? '#10B981' : '#059669'} stopOpacity="0.45" />
+                      <stop offset="60%" stopColor={dark ? '#10B981' : '#059669'} stopOpacity="0.12" />
+                      <stop offset="100%" stopColor={dark ? '#10B981' : '#059669'} stopOpacity="0.01" />
                     </linearGradient>
                   </defs>
 
@@ -880,7 +881,7 @@ export default function Dashboard() {
                         <text
                           x={padL - 8}
                           y={y + 3}
-                          fill={dark ? '#9ca3af' : '#6b7280'}
+                          fill={dark ? '#9ca3af' : '#475569'}
                           fontSize="10"
                           fontFamily="monospace"
                           textAnchor="end"
@@ -901,7 +902,7 @@ export default function Dashboard() {
                         <path
                           d={pathD}
                           fill="none"
-                          stroke="#10B981"
+                          stroke={dark ? '#10B981' : '#059669'}
                           strokeWidth="3.2"
                           strokeLinecap="round"
                         />
@@ -911,8 +912,8 @@ export default function Dashboard() {
                     <g>
                       <defs>
                         <linearGradient id="shopCapGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#bdf246" />
-                          <stop offset="100%" stopColor="#10b981" />
+                          <stop offset="0%" stopColor={dark ? '#bdf246' : '#65a30d'} />
+                          <stop offset="100%" stopColor={dark ? '#10b981' : '#059669'} />
                         </linearGradient>
                       </defs>
                       {points.map((pt, idx, arr) => {
@@ -967,7 +968,7 @@ export default function Dashboard() {
                             y1={padT}
                             x2={pt.x}
                             y2={padT + plotH}
-                            stroke="#10B981"
+                            stroke={dark ? '#10B981' : '#059669'}
                             strokeWidth="1.5"
                             strokeDasharray="3 3"
                             opacity="0.9"
@@ -992,7 +993,7 @@ export default function Dashboard() {
                             cy={pt.y}
                             r="8"
                             fill="none"
-                            stroke="#10B981"
+                            stroke={dark ? '#10B981' : '#059669'}
                             strokeWidth="1"
                             opacity="0.5"
                             className="animate-ping"
@@ -1004,7 +1005,7 @@ export default function Dashboard() {
                         <text
                           x={pt.x}
                           y={padT + plotH + 18}
-                          fill={isHovered ? '#10B981' : dark ? '#9ca3af' : '#6b7280'}
+                          fill={isHovered ? (dark ? '#10B981' : '#047857') : dark ? '#9ca3af' : '#475569'}
                           fontSize={isHovered ? '11' : '10'}
                           fontFamily="monospace"
                           fontWeight={isHovered || isPeak ? 'bold' : 'normal'}
@@ -1199,7 +1200,7 @@ export default function Dashboard() {
                       animationEasing="ease-out"
                     >
                       {chartPaymentSplit.map((_, i) => (
-                        <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                        <Cell key={i} fill={(dark ? PIE_COLORS_DARK : PIE_COLORS_LIGHT)[i % PIE_COLORS_DARK.length]} />
                       ))}
                     </Pie>
                     <Tooltip
@@ -1221,7 +1222,7 @@ export default function Dashboard() {
                     key={p.method}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700 dark:text-gray-300 px-2 py-1 rounded-lg bg-gray-50 dark:bg-white/[0.04] border border-line dark:border-white/10"
                   >
-                    <span className="w-2.5 h-2.5 rounded-full" style={{ background: PIE_COLORS[i % PIE_COLORS.length] }} />
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ background: (dark ? PIE_COLORS_DARK : PIE_COLORS_LIGHT)[i % PIE_COLORS_DARK.length] }} />
                     <span className="font-mono">{String(p.method).toUpperCase()}: {fmtRs(p.total)}</span>
                   </span>
                 ))}
@@ -1265,7 +1266,7 @@ export default function Dashboard() {
                               <text x={x + 22} y={94 - h} textAnchor="middle" fontSize="10" fontFamily="monospace" fontWeight="bold" fill={dark ? '#e5e7eb' : '#111827'}>
                                 {amt >= 1000 ? `${Math.round(amt / 1000)}k` : Math.round(amt)}
                               </text>
-                              <text x={x + 22} y={114} textAnchor="middle" fontSize="9" fill={dark ? '#9ca3af' : '#6b7280'}>{b.label}</text>
+                              <text x={x + 22} y={114} textAnchor="middle" fontSize="9" fill={dark ? '#9ca3af' : '#475569'}>{b.label}</text>
                             </g>
                           );
                         })}
@@ -1308,7 +1309,7 @@ export default function Dashboard() {
                   <BarChart data={chartTopProducts} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 8 }}>
                     <defs>
                       <linearGradient id="barFill" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor="#10B981" stopOpacity={0.7} />
+                        <stop offset="0%" stopColor={dark ? '#10B981' : '#059669'} stopOpacity={0.7} />
                         <stop offset="100%" stopColor="#059669" stopOpacity={1} />
                       </linearGradient>
                     </defs>
@@ -1336,7 +1337,7 @@ export default function Dashboard() {
                     {lang === 'ur' ? 'وہ اشیاء جو کم از کم حد تک پہنچ چکی ہیں' : 'Items that need immediate reordering'}
                   </p>
                 </div>
-                <Link to="/products" className="text-xs font-bold text-accent hover:underline">
+                <Link to="/products" className="text-xs font-bold text-accent-strong hover:underline">
                   {t('dash.viewProducts')} →
                 </Link>
               </div>
