@@ -183,7 +183,7 @@ export default function KDS() {
   const total = filteredOrders.length;
 
   return (
-    <div className="bg-neutral-950 text-white rounded-[14px] p-4 sm:p-5 min-h-[calc(100vh-8.5rem)] flex flex-col font-sans select-none">
+    <div className="bg-neutral-950 text-white rounded-[14px] p-4 sm:p-5 min-h-[calc(100dvh-8.5rem)] flex flex-col font-sans select-none">
       {/* Top Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-neutral-800">
         <div className="flex items-center gap-3">
@@ -422,7 +422,7 @@ export default function KDS() {
       {/* Dispatch Rider Modal */}
       {dispatchOrder && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
+          <div className="bg-neutral-900 border border-neutral-800 rounded-3xl max-w-md w-full max-h-[92dvh] overflow-y-auto p-5 space-y-4 shadow-2xl animate-in fade-in zoom-in-95">
             <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center text-lg">
