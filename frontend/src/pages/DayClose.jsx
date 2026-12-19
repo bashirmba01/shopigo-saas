@@ -291,10 +291,21 @@ export default function DayClose() {
             </div>
           </div>
 
-          <div className="rounded-[12px] border-2 border-accent p-4">
+          <div className={cx(
+            'rounded-[12px] border-2 p-4',
+            expected < 0 ? 'border-rose-400 dark:border-rose-500/60 bg-rose-50 dark:bg-rose-500/10' : 'border-accent'
+          )}>
             <p className={cx('text-sm text-muted mb-1', fontCls)}>{t('dc.expected')}</p>
-            <p className="text-3xl font-extrabold font-mono text-accent-dark dark:text-accent-strong">{fmtRs(expected)}</p>
+            <p className={cx(
+              'text-3xl font-extrabold font-mono',
+              expected < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-accent-dark dark:text-accent-strong'
+            )}>{fmtRs(expected)}</p>
             <p className={cx('text-xs text-muted mt-1', fontCls)}>{t('dc.expectedHint')}</p>
+            {expected < 0 && (
+              <p className={cx('text-xs font-bold text-rose-600 dark:text-rose-400 mt-1', fontCls)}>
+                {lang === 'ur' ? 'اخراجات نقد فروخت سے زیادہ ہیں — دراز میں رقم منفی ہے' : lang === 'ur-roman' ? 'Kharcha naqd sale se zyada hai — drawer minus me hai' : 'Expenses exceed cash sales — the drawer is negative'}
+              </p>
+            )}
           </div>
 
           <Field label={t('dc.counted')}>
@@ -314,10 +325,12 @@ export default function DayClose() {
               'flex items-center justify-between p-4 rounded-[12px] border',
               diff === 0
                 ? 'border-green-200 dark:border-green-500/30 bg-green-50 dark:bg-green-500/10'
-                : 'border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10'
+                : diff < 0
+                  ? 'border-rose-200 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/10'
+                  : 'border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10'
             )}>
               <span className={cx('font-bold text-[#111418] dark:text-gray-100', fontCls)}>{t('dc.difference')}</span>
-              <Badge tone={diff === 0 ? 'green' : 'amber'}>{diffLabel}</Badge>
+              <Badge tone={diff === 0 ? 'green' : diff < 0 ? 'red' : 'amber'}>{diffLabel}</Badge>
             </div>
           )}
 
