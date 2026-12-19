@@ -96,6 +96,14 @@ router.post('/signup', signupLimiter, async (req, res) => {
       [tenantId, planId, nowIso(), trialEnds]
     );
 
+    // Seed the store-name setting from the signup business name so the
+    // tenant's first login already shows its own name (never blank).
+    await client.query(
+      `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'store_name', $2)
+       ON CONFLICT (tenant_id, key) DO NOTHING`,
+      [tenantId, business_name]
+    );
+
     await client.query('COMMIT');
     res.status(201).json({ ok: true, message: 'Tenant created — sign in at /login' });
   } catch (err) {
