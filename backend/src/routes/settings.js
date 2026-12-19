@@ -9,6 +9,7 @@ import { query } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireRole, requireTenant } from '../auth.js';
 import { maskSettingsObject, isReservedSettingKey } from '../secrets.js';
+import { isGenericStoreName } from '../storeName.js';
 
 const router = newRouter();
 
@@ -16,9 +17,11 @@ router.get('/', requireAuth, requireTenant, async (req, res) => {
   const r = await query('SELECT key, value FROM settings WHERE tenant_id = $1', [req.user.tenantId]);
   const out = {};
   for (const row of r.rows) out[row.key] = row.value;
-  // Fresh tenants have no store_name setting yet: the shop's own
-  // business name (from signup) is the store name, never a generic one.
-  if (!String(out.store_name || '').trim()) {
+  // Fresh tenants have no store_name setting yet — and older seeds wrote a
+  // generic product default ("Shopigo Enterprise POS" etc.) into the row.
+  // Both count as unset: the shop's own business name (from signup) is the
+  // store name, never a generic one.
+  if (!String(out.store_name || '').trim() || isGenericStoreName(out.store_name)) {
     const tr = await query('SELECT business_name FROM tenants WHERE id = $1', [req.user.tenantId]).catch(() => ({ rows: [] }));
     const biz = tr.rows[0]?.business_name;
     if (biz) out.store_name = biz;
