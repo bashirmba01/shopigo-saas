@@ -89,7 +89,7 @@ export default function LiveOrderTracker() {
     : null;
 
   return (
-    <div className="preserve-dark min-h-screen bg-slate-950 text-white font-sans selection:bg-amber-500 selection:text-black pb-24">
+    <div className="preserve-dark min-h-dvh bg-slate-950 text-white font-sans selection:bg-amber-500 selection:text-black pb-24">
       {/* 1. TOP HEADER */}
       <header className="bg-slate-900 border-b border-slate-800 p-4 sticky top-0 z-30 shadow-xl">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
