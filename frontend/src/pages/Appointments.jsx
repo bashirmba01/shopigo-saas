@@ -286,7 +286,7 @@ function ApptInner() {
                       ))}
                       <button
                         onClick={() => openForm(m)}
-                        className="w-full text-start p-2 rounded-[8px] border border-dashed border-line dark:border-white/15 text-xs text-muted hover:border-accent hover:text-accent transition"
+                        className="w-full text-start p-2 rounded-[8px] border border-dashed border-line dark:border-white/15 text-xs text-muted hover:border-accent hover:text-accent-strong transition"
                       >
                         + {t('appt.freeSlot')}
                       </button>
