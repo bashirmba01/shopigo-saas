@@ -265,7 +265,7 @@ export default function DayClose() {
       <div className="print:hidden">
         <div className="flex items-center justify-between mb-2">
           {STEPS.map((key, i) => (
-            <span key={key} className={cx('text-xs font-bold', i <= step ? 'text-accent' : 'text-muted')}>
+            <span key={key} className={cx('text-xs font-bold', i <= step ? 'text-accent-strong' : 'text-muted')}>
               <span className={fontCls}>{t(key)}</span>
             </span>
           ))}
@@ -293,7 +293,7 @@ export default function DayClose() {
 
           <div className="rounded-[12px] border-2 border-accent p-4">
             <p className={cx('text-sm text-muted mb-1', fontCls)}>{t('dc.expected')}</p>
-            <p className="text-3xl font-extrabold font-mono text-accent-dark dark:text-accent">{fmtRs(expected)}</p>
+            <p className="text-3xl font-extrabold font-mono text-accent-dark dark:text-accent-strong">{fmtRs(expected)}</p>
             <p className={cx('text-xs text-muted mt-1', fontCls)}>{t('dc.expectedHint')}</p>
           </div>
 
@@ -368,7 +368,7 @@ export default function DayClose() {
                       onClick={() => window.open(`/print/voucher/expense/${e.id}`, '_blank', 'noopener')}
                       aria-label={t('dc.printVoucher')}
                       title={t('dc.printVoucher')}
-                      className="w-9 h-9 grid place-items-center rounded-[8px] text-muted hover:text-accent hover:bg-blue-50 dark:hover:bg-blue-500/10"
+                      className="w-9 h-9 grid place-items-center rounded-[8px] text-muted hover:text-accent-strong hover:bg-blue-50 dark:hover:bg-blue-500/10"
                     >
                       <IconPrint className="w-4 h-4" />
                     </button>
