@@ -16,6 +16,13 @@ router.get('/', requireAuth, requireTenant, async (req, res) => {
   const r = await query('SELECT key, value FROM settings WHERE tenant_id = $1', [req.user.tenantId]);
   const out = {};
   for (const row of r.rows) out[row.key] = row.value;
+  // Fresh tenants have no store_name setting yet: the shop's own
+  // business name (from signup) is the store name, never a generic one.
+  if (!String(out.store_name || '').trim()) {
+    const tr = await query('SELECT business_name FROM tenants WHERE id = $1', [req.user.tenantId]).catch(() => ({ rows: [] }));
+    const biz = tr.rows[0]?.business_name;
+    if (biz) out.store_name = biz;
+  }
   res.json(maskSettingsObject(out));
 });
 

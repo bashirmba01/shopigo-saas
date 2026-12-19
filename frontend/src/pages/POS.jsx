@@ -5,7 +5,7 @@ import { useLang } from '../lang';
 import { useToast } from '../toast';
 import { api, productsApi, salesApi, fmtRs, assetUrl } from '../api';
 import { Link, useLocation } from 'react-router-dom';
-import { useGlobalSearch, BUSINESS_SUITES } from '../components/Shell';
+import { BUSINESS_SUITES } from '../components/Shell';
 import Receipt from '../components/Receipt';
 import { waLink } from '../utils/waUtils';
 import { db, nextLocalInvoiceNo } from '../offline/db';
@@ -405,7 +405,9 @@ export default function POS() {
   const { t, lang } = useLang();
   const toast = useToast();
   const { user } = useAuth();
-  const { q, setQ } = useGlobalSearch();
+  // POS product search is LOCAL to this screen (Round 11): it must
+  // never inherit the topbar global-search query from another screen.
+  const [q, setQ] = useState('');
   // Connectivity: drives Dexie-first catalog + offline sale capture.
   const { online } = useOffline();
 
@@ -1747,7 +1749,7 @@ export default function POS() {
             🧾 {lang === 'ur' ? 'مٹیریل کوٹیشن موڈ: اشیاء کارٹ میں شامل کر کے "کوٹیشن" بٹن پر کلک کریں۔' : 'Quotation & Estimate Mode: Add items to the cart, select customer if needed, then click "Quote" to print or export an official estimate.'}
           </span>
           <span className="font-mono font-black text-amber-700 dark:text-amber-300">
-            {cart.length} items · {fmtRs(total)}
+            {`${cart.length} items · ${fmtRs(total)}`}
           </span>
         </div>
       )}
@@ -1884,7 +1886,7 @@ export default function POS() {
               ['Enter', lang === 'ur-roman' ? 'Item add' : 'Add item'],
             ].map(([key, label]) => (
               <span key={key} className="inline-flex items-center gap-1 text-[10px] font-bold text-muted">
-                <kbd className="px-1.5 py-0.5 rounded-md bg-slate-900 dark:bg-white/10 text-white dark:text-slate-100 font-mono text-[10px] border border-slate-700 dark:border-white/20 shadow-sm">{key}</kbd>
+                <kbd className="kbd-badge">{key}</kbd>
                 {label}
               </span>
             ))}
@@ -1994,7 +1996,7 @@ export default function POS() {
             </div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-mono font-black text-xs">
-                {cart.length} {cart.length === 1 ? 'item' : 'items'}
+                {`${cart.length} ${cart.length === 1 ? 'item' : 'items'}`}
               </span>
             </div>
           </div>
@@ -2045,7 +2047,7 @@ export default function POS() {
                   const bal = Number(c.balance) || 0;
                   return (
                     <option key={c.id} value={c.id}>
-                      {c.name} {c.phone ? `(${c.phone})` : ''} {bal > 0 ? `· Udhar: Rs ${bal.toLocaleString('en-PK')}` : ''}
+                      {`${c.name}${c.phone ? ` (${c.phone})` : ''}${bal > 0 ? ` · Udhar: Rs ${bal.toLocaleString('en-PK')}` : ''}`}
                     </option>
                   );
                 })}
@@ -2075,7 +2077,7 @@ export default function POS() {
                       <span className="text-sm">🪙</span>
                       <div>
                         <span className="font-bold text-amber-900 dark:text-amber-200 text-[11px]">
-                          {custLoyaltyPoints} {lang === 'ur' ? 'پوائنٹس' : 'Points'} ({fmtRs(custLoyaltyPoints)})
+                          {`${custLoyaltyPoints} ${lang === 'ur' ? 'پوائنٹس' : 'Points'} (${fmtRs(custLoyaltyPoints)})`}
                         </span>
                       </div>
                     </div>
@@ -2140,7 +2142,7 @@ export default function POS() {
                     {suiteMeta.icon}
                   </div>
                   <p className={cx('font-black text-gray-800 dark:text-gray-200 text-sm', fontCls)}>
-                    {lang === 'ur' ? suiteMeta.cartTitleUr : suiteMeta.cartTitleEn} {lang === 'ur' ? 'خالی ہے' : 'is empty'}
+                    {`${lang === 'ur' ? suiteMeta.cartTitleUr : suiteMeta.cartTitleEn} ${lang === 'ur' ? 'خالی ہے' : 'is empty'}`}
                   </p>
                   <p className={cx('text-xs text-muted mt-1 max-w-[240px] mx-auto leading-relaxed', fontCls)}>
                     {lang === 'ur' ? suiteMeta.emptyHintUr : suiteMeta.emptyHintEn}
@@ -2340,16 +2342,36 @@ export default function POS() {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-                <Button className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('cash')} disabled={!cart.length}>
-                  <IconCash className="w-4 h-4" /> {t('pos.cash')}
-                </Button>
-                <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('card')} disabled={!cart.length}>
-                  <IconCard className="w-4 h-4" /> {t('pos.card')}
-                </Button>
-                <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('split')} disabled={!cart.length}>
-                  <IconSplit className="w-4 h-4" /> {t('pos.split')}
-                </Button>
+              <div className="space-y-1.5 pt-0.5">
+                <div className="grid grid-cols-3 gap-1.5">
+                  <Button className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('cash')} disabled={!cart.length}>
+                    <IconCash className="w-4 h-4" /> {t('pos.cash')}
+                  </Button>
+                  <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('card')} disabled={!cart.length}>
+                    <IconCard className="w-4 h-4" /> {t('pos.card')}
+                  </Button>
+                  <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('split')} disabled={!cart.length}>
+                    <IconSplit className="w-4 h-4" /> {t('pos.split')}
+                  </Button>
+                </div>
+                {selectedCustomer && (
+                  <Button
+                    variant="secondary"
+                    className="w-full !min-h-[44px] !text-sm font-black !bg-amber-500/15 !border-amber-500/50 text-amber-700 dark:text-amber-300 hover:!bg-amber-500/25"
+                    onClick={() => openPay('credit')}
+                    disabled={!cart.length}
+                  >
+                    <IconReceipt className="w-4 h-4" />
+                    <span className="truncate">
+                      {lang === 'ur'
+                        ? `ادھار کھاتہ — ${selectedCustomer.name}`
+                        : lang === 'ur-roman'
+                          ? `Khata / Udhar — ${selectedCustomer.name}`
+                          : `Khata (Credit) — ${selectedCustomer.name}`}
+                    </span>
+                    <span className="font-mono text-xs shrink-0">{fmtRs(total)}</span>
+                  </Button>
+                )}
               </div>
             )}
             <div className="grid grid-cols-4 gap-1.5 pt-0.5">
@@ -2457,8 +2479,8 @@ export default function POS() {
           <div>
             <div className="flex items-center justify-between mb-2">
               <div className="text-sm text-muted">{t('pos.total')}</div>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-black text-xs">
-                {cart.length} items
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono font-black text-xs">
+                {`${cart.length} ${cart.length === 1 ? 'item' : 'items'}`}
               </span>
             </div>
             <div className="font-mono font-extrabold text-4xl text-[#111418] dark:text-gray-100 mb-3">
@@ -2490,8 +2512,8 @@ export default function POS() {
                 <div className="flex items-center gap-2">
                   <span className="text-lg">🪙</span>
                   <div>
-                    <span className="font-extrabold text-amber-300">
-                      {custLoyaltyPoints} {lang === 'ur' ? 'لائلٹی پوائنٹس دستیاب ہیں' : 'Loyalty Points Available'}
+                    <span className="font-extrabold text-amber-700 dark:text-amber-300">
+                      {`${custLoyaltyPoints} ${lang === 'ur' ? 'لائلٹی پوائنٹس دستیاب ہیں' : 'Loyalty Points Available'}`}
                     </span>
                     <span className="text-[10px] text-slate-400 block">
                       {lang === 'ur' ? 'رعایت مالیت' : 'Discount value'}: {fmtRs(maxLoyaltyDisc)}
@@ -2563,7 +2585,7 @@ export default function POS() {
                       setPaidInput(exactAmt);
                       setTendered(exactAmt);
                     }}
-                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 cursor-pointer"
+                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/30 cursor-pointer"
                   >
                     {lang === 'ur' ? 'مکمل وصول' : 'Full Paid'}
                   </button>
@@ -2573,7 +2595,7 @@ export default function POS() {
                       setPaidInput('0');
                       setTendered('0');
                     }}
-                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 hover:bg-rose-500/30 cursor-pointer"
+                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 hover:bg-rose-500/30 cursor-pointer"
                   >
                     {lang === 'ur' ? 'مکمل ادھار (Rs 0)' : 'Full Udhar'}
                   </button>
@@ -2591,7 +2613,7 @@ export default function POS() {
                     setTendered(e.target.value);
                   }}
                   placeholder="0"
-                  className="input !min-h-[40px] text-lg font-mono font-black text-end flex-1 text-emerald-400"
+                  className="input !min-h-[40px] text-lg font-mono font-black text-end flex-1 text-emerald-700 dark:text-emerald-300"
                 />
                 <span className="text-xs font-mono font-bold text-muted">/ {fmtRs(total)}</span>
               </div>
@@ -2600,16 +2622,16 @@ export default function POS() {
               {dueAmount > 0 ? (
                 <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 space-y-2">
                   <div className="flex justify-between items-center text-xs">
-                    <span className="font-bold text-rose-400">
+                    <span className="font-bold text-rose-700 dark:text-rose-300">
                       {lang === 'ur' ? 'باقی ادھار رقم (Remaining Due):' : 'Remaining Due (Khata):'}
                     </span>
-                    <span className="font-mono font-black text-base text-rose-300">
+                    <span className="font-mono font-black text-base text-rose-700 dark:text-rose-200">
                       {fmtRs(dueAmount)}
                     </span>
                   </div>
 
                   {!hasCustomer && (
-                    <p className="text-[11px] text-rose-300 font-bold">
+                    <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
                       ⚠ {lang === 'ur' ? 'ادھار درج کرنے کے لیے گاہک منتخب کریں یا نام درج کریں!' : 'Please select or enter customer name for Khata due!'}
                     </p>
                   )}
@@ -2626,8 +2648,8 @@ export default function POS() {
                     </div>
                     {selectedCustomer && (
                       <div className="text-end">
-                        <span className="text-[10px] text-rose-300 block">{lang === 'ur' ? 'نیا کل ادھار' : 'New Balance'}</span>
-                        <span className="font-mono font-black text-sm text-rose-200">
+                        <span className="text-[10px] text-rose-700 dark:text-rose-300 block font-bold">{lang === 'ur' ? 'نیا کل ادھار' : 'New Balance'}</span>
+                        <span className="font-mono font-black text-sm text-rose-700 dark:text-rose-100">
                           {fmtRs((Number(selectedCustomer.balance) || 0) + dueAmount)}
                         </span>
                       </div>
@@ -2635,7 +2657,7 @@ export default function POS() {
                   </div>
                 </div>
               ) : (
-                <div className="text-[11px] text-emerald-400 font-bold flex items-center justify-between">
+                <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold flex items-center justify-between">
                   <span>✓ {lang === 'ur' ? 'مکمل ادائیگی وصول' : 'Paid in Full'}</span>
                   <span className="text-muted">{lang === 'ur' ? 'کوئی ادھار باقی نہیں' : 'No remaining due'}</span>
                 </div>
@@ -2657,7 +2679,7 @@ export default function POS() {
                       onClick={() => setCardNetwork(net)}
                       className={cx(
                         'px-2 py-0.5 rounded text-[10px] font-bold font-mono transition',
-                        cardNetwork === net ? 'bg-blue-600 text-white' : 'bg-white/10 text-muted'
+                        cardNetwork === net ? 'bg-blue-600 text-white' : 'bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-300'
                       )}
                     >
                       {net}

@@ -202,6 +202,7 @@ import { IconPlus, IconGear, IconUser } from '../components/icons';
 import { autoBackupService } from '../services/autoBackupService';
 import CashMemoInvoice, { CASHMEMO_PRESETS } from '../components/CashMemoInvoice';
 import { normalizeShopigoPack } from '../utils/packFilter';
+import { loadDemoData, clearDemoData, isDemoLoaded } from '../offline/cloudFallback';
 
 const TABS = [
   { id: 'business', labelKey: 'cfg.tab.business', icon: '🏢', desc: 'Business Model, Store Name & Address' },
@@ -596,6 +597,19 @@ export default function Settings() {
   const toast = useToast();
   const { user } = useAuth();
   const [tab, setTab] = useState('business');
+  const [demoLoaded, setDemoLoaded] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  useEffect(() => { isDemoLoaded().then(setDemoLoaded).catch(() => {}); }, []);
+  const handleDemo = async (loadIt) => {
+    setDemoBusy(true);
+    try {
+      if (loadIt) { await loadDemoData(); toast.success(lang === 'ur-roman' ? 'Demo data load ho gaya' : 'Demo data loaded'); }
+      else { await clearDemoData(); toast.success(lang === 'ur-roman' ? 'Demo data saaf ho gaya' : 'Demo data cleared'); }
+      setDemoLoaded(loadIt);
+    } catch (err) {
+      toast.error(err.message);
+    } finally { setDemoBusy(false); }
+  };
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -1000,7 +1014,7 @@ export default function Settings() {
     setFormUsername(u.username || '');
     setFormPassword('');
     setFormRole(u.role || 'cashier');
-    setFormPin(u.pin || '');
+    setFormPin(''); // never pre-fill a PIN; blank = keep existing
     setFormPhone(u.phone || '');
     setFormRoute(u.assigned_route || '');
     setFormVehicleType(u.vehicle_type || 'Suzuki Ravi');
@@ -1583,7 +1597,7 @@ export default function Settings() {
                 </p>
               </div>
               <Badge tone="accent" className="self-start sm:self-auto font-mono text-xs uppercase px-3 py-1">
-                {businessModel} ({pack})
+                {businessModel === pack ? businessModel : `${businessModel} · ${pack}`}
               </Badge>
             </div>
 
@@ -2036,6 +2050,34 @@ export default function Settings() {
                   />
                 </Field>
               </div>
+            </div>
+          </div>
+
+          {/* Demo data (explicit opt-in; fresh shops start empty) */}
+          <div className="space-y-4 pb-6 border-b border-line dark:border-white/10">
+            <SectionTitle fontCls={fontCls}>
+              {lang === 'ur' ? 'ڈیمو ڈیٹا' : lang === 'ur-roman' ? 'Demo Data' : 'Demo Data'}
+            </SectionTitle>
+            <p className="text-xs text-muted leading-relaxed">
+              {lang === 'ur-roman'
+                ? 'Nayi dukaan bilkul khaali shuru hoti hai. Demo data sirf system dekhne ke liye hai — sample products, grahak aur khata. Asal dukaan chalane se pehle demo data saaf kar dein; aap ka asal data kabhi nahi urta.'
+                : 'A new shop starts completely empty. Demo data is only for exploring — sample products, customers and khata. Clear it before running the real shop; your real data is never touched.'}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {demoLoaded ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-[11px] font-black">
+                    ● {lang === 'ur-roman' ? 'Demo data load hai' : 'Demo data loaded'}
+                  </span>
+                  <Button type="button" variant="danger" disabled={demoBusy} onClick={() => handleDemo(false)} className="!min-h-[40px] !text-xs">
+                    {demoBusy ? '…' : (lang === 'ur-roman' ? 'Demo data saaf karo' : 'Clear demo data')}
+                  </Button>
+                </>
+              ) : (
+                <Button type="button" variant="secondary" disabled={demoBusy} onClick={() => handleDemo(true)} className="!min-h-[40px] !text-xs">
+                  {demoBusy ? '…' : (lang === 'ur-roman' ? 'Demo data load karo' : 'Load demo data')}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -2921,6 +2963,8 @@ export default function Settings() {
             </Field>
             <Field label={t('cfg.pin')}>
               <Input
+                type="password"
+                autoComplete="new-password"
                 value={formPin}
                 onChange={(e) => setFormPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                 inputMode="numeric"
