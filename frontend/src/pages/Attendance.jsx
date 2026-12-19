@@ -468,7 +468,7 @@ export default function Attendance() {
                               ? 'bg-red-600 text-white font-bold shadow-sm'
                               : 'text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/30 hover:bg-red-100',
                             Late: active
-                              ? 'bg-amber-500 text-white font-bold shadow-sm'
+                              ? 'bg-amber-600 text-white font-bold shadow-sm'
                               : 'text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100',
                             Leave: active
                               ? 'bg-blue-600 text-white font-bold shadow-sm'
