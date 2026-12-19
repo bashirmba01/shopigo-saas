@@ -345,7 +345,7 @@ function GrnScreen({ po, items, onDone, onBack, t, toast }) {
 
   return (
     <div className="space-y-4">
-      <button onClick={onBack} className="inline-flex items-center gap-1 min-h-[44px] text-sm font-bold text-accent hover:underline">
+      <button onClick={onBack} className="inline-flex items-center gap-1 min-h-[44px] text-sm font-bold text-accent-strong hover:underline">
         <IconChevronLeft className="w-4 h-4" /> {t('po.backToPO')}
       </button>
       <p className="text-sm text-muted">{t('po.receiveHint')}</p>
@@ -550,7 +550,7 @@ export default function PurchaseOrders() {
                     </td>
                     <td className="td text-end">
                       <button onClick={(e) => { e.stopPropagation(); loadDetail(p.id); }}
-                        className="min-h-[40px] px-3 text-sm font-bold text-accent hover:underline">
+                        className="min-h-[40px] px-3 text-sm font-bold text-accent-strong hover:underline">
                         {t('po.view')}
                       </button>
                     </td>
