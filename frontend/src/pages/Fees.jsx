@@ -372,7 +372,8 @@ export default function Fees() {
                 No fee challans generated for this month. Click "+ Generate Class Challans".
               </div>
             ) : (
-              <table className="w-full text-left text-sm">
+              <div className="table-scroll">
+          <table className="w-full min-w-[720px] text-left text-sm table-sticky-first">
                 <thead className="bg-gray-50 dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-700 text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase">
                   <tr>
                     <th className="p-3.5">Challan No</th>
@@ -446,6 +447,7 @@ export default function Fees() {
                   })}
                 </tbody>
               </table>
+          </div>
             )}
           </div>
         </>
@@ -491,7 +493,8 @@ export default function Fees() {
                 🎉 زبردست! اس وقت کوئی فیس نادہندہ طالب علم نہیں ہے۔ تمام بقایا جات کلیئر ہیں۔
               </div>
             ) : (
-              <table className="w-full text-left text-sm">
+              <div className="table-scroll">
+          <table className="w-full min-w-[720px] text-left text-sm table-sticky-first">
                 <thead className="bg-gray-50 dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-700 text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase">
                   <tr>
                     <th className="p-3.5">Student / Adm No</th>
@@ -558,6 +561,7 @@ export default function Fees() {
                   ))}
                 </tbody>
               </table>
+          </div>
             )}
           </div>
         </div>
