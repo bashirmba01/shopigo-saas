@@ -7,6 +7,7 @@ import { query, getClient, nowIso } from '../db.js';
 import { newRouter } from '../http.js';
 import { notify } from '../notify.js';
 import { prepareSale, insertSaleTx } from '../saleService.js';
+import { resolveStoreName } from '../storeName.js';
 
 const router = newRouter();
 
@@ -68,6 +69,14 @@ router.post('/signup', signupLimiter, async (req, res) => {
       [business_name, business_type, business_type, phone || null, nowIso()]
     );
     const tenantId = tenantR.rows[0].id;
+
+    // The shop's own name is its store name from day one — never a generic
+    // product default.
+    await client.query(
+      `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'store_name', $2)
+       ON CONFLICT (tenant_id, key) DO UPDATE SET value = excluded.value`,
+      [tenantId, business_name]
+    );
 
     const branchR = await client.query(
       'INSERT INTO branches (tenant_id, name) VALUES ($1, $2) RETURNING id',
@@ -155,7 +164,7 @@ router.get('/restaurant/menu', async (req, res) => {
     const tenant = tenantRes.rows[0] || {};
     const store = {
       tenant_id: tid,
-      name: settingsMap.store_name || tenant.business_name || 'Food Palace & Hotel',
+      name: resolveStoreName(settingsMap.store_name, tenant.business_name) || 'Food Palace & Hotel',
       address: settingsMap.store_address || 'Central Boulevard, City Center',
       phone: settingsMap.store_phone || tenant.contact || '0300-1234567',
       logo: settingsMap.logo_url || settingsMap.school_logo || '',
@@ -382,7 +391,7 @@ router.get('/restaurant/track/:token', async (req, res) => {
     }
 
     const store = {
-      name: settingsMap.store_name || order.business_name || 'Restaurant & Hotel',
+      name: resolveStoreName(settingsMap.store_name, order.business_name) || 'Restaurant & Hotel',
       address: settingsMap.store_address || 'Central Boulevard, City Center',
       phone: settingsMap.store_phone || order.store_phone || '0300-1234567',
       lat: Number(settingsMap.restaurant_lat) || 33.7167,

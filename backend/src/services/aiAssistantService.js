@@ -1,4 +1,5 @@
 import { query } from '../db.js';
+import { resolveStoreName } from '../storeName.js';
 
 // Format currency
 function formatMoney(amount, currency = 'Rs.') {
@@ -130,7 +131,7 @@ export async function gatherTenantContext(tenantId) {
 
   return {
     tenant_id: tenantId,
-    business_name: settingsMap.store_name || tenant.business_name || 'My Business',
+    business_name: resolveStoreName(settingsMap.store_name, tenant.business_name) || 'My Business',
     business_pack: settingsMap.business_pack || tenant.pack || 'retail',
     currency: settingsMap.currency || 'PKR',
     today: todayStr,

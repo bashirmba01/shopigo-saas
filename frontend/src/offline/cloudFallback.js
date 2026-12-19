@@ -458,6 +458,17 @@ async function getSettingsMap() {
     }
   }
   if (!map.subscription_expiry) map.subscription_expiry = defaultExp;
+  // Generic product defaults from old seeds are not the shop's name: treat
+  // them as unset so the tenant's real business name (synced into
+  // shopigo_store_name at login/settings fetch) is what shows.
+  const GENERIC_STORE_NAMES = new Set([
+    'shopigo', 'shopigo erp', 'shopigo pos', 'shopigo store',
+    'shopigo demo store', 'shopigo enterprise pos',
+    'shopigo commercial pos', 'shopigo commercial erp',
+  ]);
+  if (GENERIC_STORE_NAMES.has(String(map.store_name || '').trim().toLowerCase())) {
+    map.store_name = '';
+  }
   return map;
 }
 

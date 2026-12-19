@@ -487,6 +487,9 @@ export default function POS() {
     return d.toISOString().slice(0, 10);
   });
   const [paidInput, setPaidInput] = useState('');
+  // Explicit khata choice: when tendered < total, the remainder goes on
+  // khata ONLY if the cashier ticks this (or picks Khata / Full Udhar).
+  const [khataRemainder, setKhataRemainder] = useState(false);
 
   // Supermarket Weight & Grain Variant State
   const [groceryWeightModal, setGroceryWeightModal] = useState(null);
@@ -1347,6 +1350,7 @@ export default function POS() {
       setPaidInput(exactAmt);
       setTendered(exactAmt);
     }
+    setKhataRemainder(method === 'credit');
     setSplitRows([
       { method: 'cash', amount: '' },
       { method: 'card', amount: '' },
@@ -1355,19 +1359,25 @@ export default function POS() {
     setPayOpen(true);
   };
 
+  // Single sync point: tendered is what the customer handed over; Amount
+  // Received mirrors the part applied to the bill (capped at the total).
+  const applyTendered = (raw) => {
+    const v = String(raw ?? '');
+    setTendered(v);
+    const n = Number(v) || 0;
+    setPaidInput(v === '' ? '' : String(Math.min(n, Math.round(total * 100) / 100)));
+    if (n >= total - 0.005 && total > 0) setKhataRemainder(false);
+  };
+
   const numKey = (k) => {
     if (k === 'C') {
-      setTendered('');
-      setPaidInput('');
+      applyTendered('');
     } else if (k === 'back') {
-      setTendered((s) => s.slice(0, -1));
-      setPaidInput((s) => s.slice(0, -1));
+      applyTendered(tendered.slice(0, -1));
     } else if (k === '.') {
-      setTendered((s) => (s.includes('.') ? s : (s || '0') + '.'));
-      setPaidInput((s) => (s.includes('.') ? s : (s || '0') + '.'));
+      applyTendered(tendered.includes('.') ? tendered : (tendered || '0') + '.');
     } else {
-      setTendered((s) => (s + k).replace(/^0+(?=\d)/, '').slice(0, 10));
-      setPaidInput((s) => (s + k).replace(/^0+(?=\d)/, '').slice(0, 10));
+      applyTendered((tendered + k).replace(/^0+(?=\d)/, '').slice(0, 10));
     }
   };
 
@@ -1379,17 +1389,20 @@ export default function POS() {
     .reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const splitSumAll = Math.round((splitNonCreditTotal + splitCreditTotal) * 100) / 100;
 
+  // Tendered drives everything: Amount Received is the part of the tendered
+  // money applied to the bill (never above the total), change is the
+  // overpay returned, and any shortfall becomes khata only when the
+  // cashier explicitly chooses it.
   const tenderedTotal =
     payMethod === 'split'
       ? splitNonCreditTotal
-      : (tendered !== '' ? Number(tendered) || 0 : (Number(paidInput) || 0));
+      : (Number(tendered) || 0);
 
-  const resolvedPaidAmount =
-    payMethod === 'split'
-      ? Math.max(0, Math.min(total, splitNonCreditTotal))
-      : Math.max(0, Math.min(total, paidInput !== '' ? Number(paidInput) || 0 : (payMethod === 'credit' ? 0 : tenderedTotal)));
+  const resolvedPaidAmount = Math.max(0, Math.min(total, tenderedTotal));
   const dueAmount = Math.max(0, Math.round((total - resolvedPaidAmount) * 100) / 100);
-  const change = Math.max(0, tenderedTotal - resolvedPaidAmount);
+  const change = Math.max(0, Math.round((tenderedTotal - resolvedPaidAmount) * 100) / 100);
+  const paidInFull = total > 0 && dueAmount <= 0.005 && tenderedTotal >= total - 0.005
+    && (payMethod !== 'split' || splitCreditTotal <= 0.005);
 
   const hasCustomer = Boolean(selectedCustomer) || customer.trim().length > 0;
   const canComplete =
@@ -1397,9 +1410,9 @@ export default function POS() {
     !placing &&
     (payMethod === 'split'
       ? splitSumAll > 0 && Math.abs(splitSumAll - total) <= 0.05 && (splitCreditTotal > 0 ? hasCustomer : true)
-      : (dueAmount > 0
-          ? hasCustomer
-          : (payMethod === 'credit' ? hasCustomer : (tenderedTotal >= total || resolvedPaidAmount >= total))));
+      : payMethod === 'credit'
+        ? hasCustomer
+        : (tenderedTotal >= total - 0.005 || (khataRemainder && hasCustomer)));
 
   // ---- Charge to table / room ----
   const openCharge = async (kind) => {
@@ -1598,6 +1611,8 @@ export default function POS() {
       setCustomer('');
       setSelectedCustomer(null);
       setPaidInput('');
+      setTendered('');
+      setKhataRemainder(false);
       setCardAuthCode('');
       setPriceTier('auto');
       toast.success('Saved offline — will sync');
@@ -1724,6 +1739,8 @@ export default function POS() {
       setCustomer('');
       setSelectedCustomer(null);
       setPaidInput('');
+      setTendered('');
+      setKhataRemainder(false);
       setCardAuthCode('');
       setPriceTier('auto');
       toast.success(t('pos.saleDone'));
@@ -2553,9 +2570,15 @@ export default function POS() {
                     if (m.id === 'credit') {
                       setPaidInput('0');
                       setTendered('0');
+                      setKhataRemainder(true);
+                    } else if (m.id === 'split') {
+                      setPaidInput('');
+                      setTendered('');
+                      setKhataRemainder(false);
                     } else {
                       setPaidInput(exactAmt);
                       setTendered(exactAmt);
+                      setKhataRemainder(false);
                     }
                   }}
                   className={cx(
@@ -2578,12 +2601,14 @@ export default function POS() {
                   {lang === 'ur' ? 'وصول رقم (Paid Amount):' : 'Amount Received (Paid):'}
                 </label>
                 <div className="flex gap-1.5">
+                  {payMethod !== 'split' && (<>
                   <button
                     type="button"
                     onClick={() => {
                       const exactAmt = String(Math.round(total * 100) / 100);
                       setPaidInput(exactAmt);
                       setTendered(exactAmt);
+                      setKhataRemainder(false);
                     }}
                     className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/30 cursor-pointer"
                   >
@@ -2594,11 +2619,13 @@ export default function POS() {
                     onClick={() => {
                       setPaidInput('0');
                       setTendered('0');
+                      setKhataRemainder(true);
                     }}
                     className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 hover:bg-rose-500/30 cursor-pointer"
                   >
                     {lang === 'ur' ? 'مکمل ادھار (Rs 0)' : 'Full Udhar'}
                   </button>
+                  </>)}
                 </div>
               </div>
 
@@ -2607,10 +2634,25 @@ export default function POS() {
                   type="number"
                   min="0"
                   max={total}
-                  value={paidInput}
+                  value={payMethod === 'split' ? String(Math.round(Math.min(splitNonCreditTotal, total) * 100) / 100) : paidInput}
+                  disabled={payMethod === 'split'}
+                  title={payMethod === 'split' ? 'Split rows se banta hai — neeche cash/card/credit rows bharein' : undefined}
                   onChange={(e) => {
-                    setPaidInput(e.target.value);
-                    setTendered(e.target.value);
+                    // Received is the part of the tendered money applied to
+                    // the bill: it can never exceed the total. Overpay is
+                    // entered in the Tendered field below (change returns).
+                    const raw = e.target.value;
+                    const n = Number(raw) || 0;
+                    const cap = Math.round(total * 100) / 100;
+                    if (raw !== '' && n > cap) {
+                      setPaidInput(String(cap));
+                      setTendered(String(cap));
+                      setKhataRemainder(false);
+                    } else {
+                      setPaidInput(raw);
+                      setTendered(raw);
+                      if (n >= total - 0.005 && total > 0) setKhataRemainder(false);
+                    }
                   }}
                   placeholder="0"
                   className="input !min-h-[40px] text-lg font-mono font-black text-end flex-1 text-emerald-700 dark:text-emerald-300"
@@ -2630,9 +2672,33 @@ export default function POS() {
                     </span>
                   </div>
 
-                  {!hasCustomer && (
+                  {payMethod !== 'split' && payMethod !== 'credit' && (
+                    <label className="flex items-center gap-2 text-[11px] font-bold text-rose-700 dark:text-rose-200 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={khataRemainder}
+                        onChange={(e) => setKhataRemainder(e.target.checked)}
+                        className="w-4 h-4 accent-rose-600 cursor-pointer"
+                      />
+                      <span>{lang === 'ur' ? 'باقی رقم کھاتے پر درج کریں' : 'Put the remaining amount on Khata'}</span>
+                    </label>
+                  )}
+
+                  {payMethod === 'split' && (
+                    <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
+                      {lang === 'ur' ? 'اسپلٹ کا مجموعہ بل کے برابر کریں (کھاتہ حصہ گاہک کے نام ہوگا)' : 'Make the split rows add up to the bill total (any Khata part needs a customer)'}
+                    </p>
+                  )}
+
+                  {!hasCustomer && (payMethod === 'credit' || khataRemainder || splitCreditTotal > 0) && (
                     <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
                       ⚠ {lang === 'ur' ? 'ادھار درج کرنے کے لیے گاہک منتخب کریں یا نام درج کریں!' : 'Please select or enter customer name for Khata due!'}
+                    </p>
+                  )}
+
+                  {payMethod !== 'split' && payMethod !== 'credit' && !khataRemainder && (
+                    <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
+                      {lang === 'ur' ? 'رقم کم ہے — مکمل رقم لیں یا باقی کھاتے پر درج کرنے کے لیے اوپر ٹک کریں' : 'Tendered is short — take the full amount, or tick above to put the rest on Khata'}
                     </p>
                   )}
 
@@ -2656,12 +2722,12 @@ export default function POS() {
                     )}
                   </div>
                 </div>
-              ) : (
+              ) : paidInFull ? (
                 <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold flex items-center justify-between">
                   <span>✓ {lang === 'ur' ? 'مکمل ادائیگی وصول' : 'Paid in Full'}</span>
                   <span className="text-muted">{lang === 'ur' ? 'کوئی ادھار باقی نہیں' : 'No remaining due'}</span>
                 </div>
-              )}
+              ) : null}
             </div>
 
             {/* If Card Payment: show POS Terminal machine, network and auth code */}
@@ -2743,7 +2809,7 @@ export default function POS() {
                   : (lang === 'ur' ? 'کسٹمر نے کیش دیا (Tendered Note / Amount):' : 'Cash Given by Customer (Tendered):')}>
                   <Input
                     value={tendered}
-                    onChange={(e) => setTendered(e.target.value.replace(/[^\d.]/g, '').slice(0, 10))}
+                    onChange={(e) => applyTendered(e.target.value.replace(/[^\d.]/g, '').slice(0, 10))}
                     inputMode="decimal"
                     className="font-mono text-xl font-bold text-end"
                     autoFocus
@@ -2752,16 +2818,16 @@ export default function POS() {
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   <button
                     type="button"
-                    onClick={() => setTendered(String(Math.round(resolvedPaidAmount * 100) / 100))}
+                    onClick={() => applyTendered(String(Math.round(total * 100) / 100))}
                     className="chip bg-surface dark:bg-[#151b22] border-line dark:border-white/10 text-xs"
                   >
-                    {t('pos.exact')} ({fmtRs(resolvedPaidAmount)})
+                    {t('pos.exact')} ({fmtRs(total)})
                   </button>
                   {[100, 500, 1000, 5000].map((a) => (
                     <button
                       key={a}
                       type="button"
-                      onClick={() => setTendered(String(a))}
+                      onClick={() => applyTendered(String(a))}
                       className="chip bg-surface dark:bg-[#151b22] border-line dark:border-white/10 text-xs font-mono"
                     >
                       Rs {a.toLocaleString('en-PK')}

@@ -817,13 +817,15 @@ export default function Dashboard() {
                     <span className="p-1 rounded-lg bg-emerald-500/15 text-emerald-500 text-xs">⚡</span>
                     <span>
                       {chartMode === 'trend'
-                        ? (lang === 'ur' ? '7 روزہ سیلز گراف و تجزیات (Sales Trend Curve)' : '7-Day Sales Trend & Revenue Curve')
+                        ? (lang === 'ur' ? `${trendRange} روزہ سیلز گراف و تجزیات (Sales Trend Curve)` : `${trendRange}-Day Sales Trend & Revenue Curve`)
                         : (lang === 'ur' ? 'آج کا گھنٹہ وار کسٹمر رش (Hourly Peak Rush)' : 'Hourly Peak Customer Rush & Bill Volume')}
                     </span>
                   </h3>
                   <p className="text-[11px] text-muted mt-0.5">
                     {chartMode === 'trend'
-                      ? (lang === 'ur' ? 'ہفتہ وار یومیہ سیلز اور سب سے زیادہ فروخت کا دن' : '7-day daily turnover with peak revenue day marker')
+                      ? (lang === 'ur'
+                          ? (trendRange === 30 ? 'پچھلے 30 دن کی یومیہ سیلز اور سب سے زیادہ فروخت کا دن' : 'ہفتہ وار یومیہ سیلز اور سب سے زیادہ فروخت کا دن')
+                          : (trendRange === 30 ? 'Daily turnover over the past 30 days with peak revenue day marker' : '7-day daily turnover with peak revenue day marker'))
                       : (lang === 'ur' ? 'صبح تا رات گاہکوں کے رش، کاؤنٹر ٹریفک اور سیلز کا لائیو کرَو' : 'Real-time customer rush curve from morning opening to late night close')}
                   </p>
                 </div>
@@ -885,7 +887,7 @@ export default function Dashboard() {
                       )}
                     >
                       <span>📈</span>
-                      <span>{lang === 'ur' ? '7 روزہ سیلز' : '7-Day Trend'}</span>
+                      <span>{lang === 'ur' ? `${trendRange} روزہ سیلز` : `${trendRange}-Day Trend`}</span>
                     </button>
                     <button
                       type="button"
