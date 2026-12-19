@@ -83,7 +83,7 @@ class AppErrorBoundary extends Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#090d16] text-white flex flex-col items-center justify-center p-6 text-center select-none font-sans">
+        <div className="min-h-dvh bg-[#090d16] text-white flex flex-col items-center justify-center p-6 text-center select-none font-sans">
           <div className="w-20 h-20 rounded-3xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-4xl mb-4 shadow-xl shadow-amber-500/10">
             ⚠️
           </div>
@@ -276,7 +276,7 @@ export default function App() {
           <LangProvider>
             <ThemeProvider>
               <BrowserRouter>
-                <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm text-muted">Loading...</div>}>
+                <Suspense fallback={<div className="min-h-dvh flex items-center justify-center text-sm text-muted">Loading...</div>}>
                 <Routes>
                   <Route path="/login" element={<Login />} />
                   <Route path="/editions" element={<Editions />} />
