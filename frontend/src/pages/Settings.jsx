@@ -41,6 +41,7 @@
     "cfg.vehicleType": "Vehicle Type",
     "cfg.vehicleNo": "Vehicle Plate No (Suzuki/Car/Van)",
     "cfg.pin": "Counter PIN (optional)",
+    "cfg.pinSetHint": "PIN is set — type a new PIN to change it, or leave blank to keep it",
     "cfg.active": "Active",
     "cfg.inactive": "Inactive",
     "cfg.userSaved": "User saved",
@@ -57,6 +58,9 @@
     "cfg.expiry": "Expiry date",
     "cfg.renew": "Renew subscription",
     "cfg.renewed": "Subscription renewed",
+    "cfg.renewMonths": "Renewal period",
+    "cfg.months": "months",
+    "cfg.paymentRef": "Payment reference (optional)",
     "cfg.invoiceNote": "Invoice history is available from your Shopigo billing portal. Contact support if you need a receipt re-sent.",
     "cfg.exportBackup": "Export backup (JSON)",
     "cfg.exporting": "Preparing…",
@@ -134,6 +138,7 @@
     "cfg.vehicleType": "گاڑی کی قسم",
     "cfg.vehicleNo": "گاڑی نمبر (سوزوکی / کار / لوڈر)",
     "cfg.pin": "کاؤنٹر پن (اختیاری)",
+    "cfg.pinSetHint": "PIN set hai — badalne ke liye naya PIN likhein, warna khali chhor dein",
     "cfg.active": "فعال",
     "cfg.inactive": "غیر فعال",
     "cfg.userSaved": "صارف محفوظ ہو گیا",
@@ -150,6 +155,9 @@
     "cfg.expiry": "ختم ہونے کی تاریخ",
     "cfg.renew": "سبسکرپشن تجدید کریں",
     "cfg.renewed": "سبسکرپشن تجدید ہو گئی",
+    "cfg.renewMonths": "تجدید کی مدت",
+    "cfg.months": "ماہ",
+    "cfg.paymentRef": "ادائیگی کا حوالہ (اختیاری)",
     "cfg.invoiceNote": "انوائس کی تفصیل آپ کے شوپیگو بلنگ پورٹل سے دستیاب ہے۔ رسید دوبارہ چاہیے تو سپورٹ سے رابطہ کریں۔",
     "cfg.exportBackup": "بیک اپ ڈاؤن لوڈ کریں (JSON)",
     "cfg.exporting": "تیار ہو رہا ہے…",
@@ -188,7 +196,7 @@
   }
 } */
 import { useEffect, useRef, useState } from 'react';
-import { api, settingsApi, authApi, fmtDate, assetUrl } from '../api';
+import { api, settingsApi, authApi, billingApi, fmtDate, assetUrl } from '../api';
 import { useLang } from '../lang';
 import { useTheme } from '../theme';
 import { useToast } from '../toast';
@@ -201,6 +209,8 @@ import { LicenseCard } from './License';
 import { IconPlus, IconGear, IconUser } from '../components/icons';
 import { autoBackupService } from '../services/autoBackupService';
 import CashMemoInvoice, { CASHMEMO_PRESETS } from '../components/CashMemoInvoice';
+import Receipt from '../components/Receipt';
+import { submitRenewRequest, subscriptionCardState, RENEW_MONTH_OPTIONS } from '../utils/subscriptionRenew.js';
 import { normalizeShopigoPack } from '../utils/packFilter';
 import { clampLogoScale, scaledLogoDims, LOGO_SCALE_STORAGE_KEY } from '../utils/logo.js';
 
@@ -295,6 +305,23 @@ export const BUSINESS_MODELS = [
 ];
 
 const ROLES = ['admin', 'manager', 'cashier', 'order_booker', 'distributor'];
+
+// Fallback labels so the role dropdown/badge never shows a raw i18n key
+// (cfg.role.order_booker) when a translation is missing.
+const ROLE_LABELS = {
+  admin: { en: 'Admin', ur: 'ایڈمن' },
+  manager: { en: 'Manager', ur: 'مینیجر' },
+  cashier: { en: 'Cashier', ur: 'کیشیئر' },
+  order_booker: { en: 'Order Booker (DSR / Sale Booker)', ur: 'آرڈر برکر (سیل برکر)' },
+  distributor: { en: 'Distributor / Delivery Driver', ur: 'ڈسٹری بیوٹر / ڈرائیور' },
+};
+
+function roleLabel(t, lang, role) {
+  const key = `cfg.role.${role}`;
+  const translated = t(key);
+  if (translated && translated !== key) return translated;
+  return ROLE_LABELS[role]?.[lang === 'ur' ? 'ur' : 'en'] || role;
+}
 
 function Toggle({ checked, onChange, label }) {
   return (
@@ -705,7 +732,9 @@ export default function Settings() {
       try {
         const s = await settingsApi.get();
         if (!alive) return;
-        setStoreName(s?.store_name || '');
+        // Fall back to the tenant business name captured at login when the
+        // store_name setting is still blank (fresh cloud tenant).
+        setStoreName(s?.store_name || localStorage.getItem('shopigo_store_name') || '');
         setStoreAddress(s?.store_address || localStorage.getItem('shopigo_store_address') || '');
         setStorePhone(s?.store_phone || localStorage.getItem('shopigo_store_phone') || '');
         setStoreWhatsapp(s?.store_whatsapp || localStorage.getItem('shopigo_store_whatsapp') || s?.store_phone || '');
@@ -783,7 +812,9 @@ export default function Settings() {
     setUsersLoading(true);
     try {
       const data = await api('/api/users');
-      setUsers(Array.isArray(data) ? data : data?.rows || []);
+      const rows = Array.isArray(data) ? data : data?.rows || [];
+      // Normalize: backend returns has_pin; the offline fallback returns pin.
+      setUsers(rows.map((u) => ({ ...u, has_pin: u.has_pin ?? !!u.pin })));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
     } finally {
@@ -1016,7 +1047,9 @@ export default function Settings() {
     setFormUsername(u.username || '');
     setFormPassword('');
     setFormRole(u.role || 'cashier');
-    setFormPin(u.pin || '');
+    // The API never returns the PIN itself, only has_pin. Start blank:
+    // leaving it blank keeps the current PIN, typing sets a new one.
+    setFormPin('');
     setFormPhone(u.phone || '');
     setFormRoute(u.assigned_route || '');
     setFormVehicleType(u.vehicle_type || 'Suzuki Ravi');
@@ -1083,32 +1116,46 @@ export default function Settings() {
 
   // ---- Subscription ----
   const [subBusy, setSubBusy] = useState(false);
-  const [subInfo, setSubInfo] = useState({ plan: '', status: '', expiry: '' });
+  const [subInfo, setSubInfo] = useState({ plan: '', status: '', expiry: '', isActive: false });
+
+  const [renewMonths, setRenewMonths] = useState(1);
+  const [renewRef, setRenewRef] = useState('');
+  const [renewSent, setRenewSent] = useState(false);
 
   useEffect(() => {
     let alive = true;
     (async () => {
+      // Billing status is the source of truth for plan/expiry; legacy
+      // settings keys are only a fallback (installer/offline mode).
+      let billing = null;
       try {
-        const s = await settingsApi.get();
-        if (!alive) return;
-        setSubInfo({
-          plan: s?.subscription_plan || '',
-          status: s?.subscription_status || '',
-          expiry: s?.subscription_expiry || '',
-        });
+        billing = await billingApi.status();
       } catch {
-        /* already toasted on first load */
+        /* fall through to settings fallback */
       }
+      let fallback = null;
+      if (!billing) {
+        try {
+          fallback = await settingsApi.get();
+        } catch {
+          /* already toasted on first load */
+        }
+      }
+      if (!alive) return;
+      setSubInfo(subscriptionCardState(billing, fallback));
     })();
     return () => { alive = false; };
   }, []);
 
-  const renewSub = async () => {
+  // Files a renewal REQUEST. Only the platform owner can extend a
+  // subscription (after confirming payment), so this never changes the
+  // status/expiry shown here and never claims "renewed".
+  const requestRenewal = async () => {
     setSubBusy(true);
     try {
-      await settingsApi.update({ subscription_status: 'active' });
-      setSubInfo((s) => ({ ...s, status: 'active' }));
-      toast.success(t('cfg.renewed'));
+      await submitRenewRequest(billingApi.renewRequest, renewMonths, renewRef);
+      setRenewSent(true);
+      toast.success(t('sub.requestSent'));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
     } finally {
@@ -2422,13 +2469,14 @@ export default function Settings() {
                 </h4>
               </div>
               <span className="px-2.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-[10px] font-mono font-bold">
-                A4 Scaled View
+                {paperSize === 'A4' ? 'A4 Scaled View' : '80mm Thermal View'}
               </span>
             </div>
 
             <div className="p-3 sm:p-4 bg-gray-100 dark:bg-slate-950 rounded-2xl border border-line dark:border-slate-800 overflow-x-auto">
-              <div className="bg-white p-3 sm:p-5 rounded-lg shadow-md max-w-[780px] mx-auto text-black">
-                <CashMemoInvoice
+              <div className={cx('bg-white p-3 sm:p-5 rounded-lg shadow-md mx-auto text-black', paperSize === 'A4' ? 'max-w-[780px]' : 'max-w-[340px]')}>
+                <Receipt
+                  format={paperSize}
                   sale={{
                     invoice_no: 'INV-PREVIEW-01',
                     date: new Date().toLocaleDateString('en-PK'),
@@ -2452,6 +2500,7 @@ export default function Settings() {
                         gross: 900,
                         line_discount: 0,
                         net: 900,
+                        amount: 900,
                       },
                       {
                         name: 'Sample Item B (Preview)',
@@ -2463,11 +2512,15 @@ export default function Settings() {
                         gross: 650,
                         line_discount: 50,
                         net: 600,
+                        amount: 600,
                       },
                     ],
                     subtotal: 1550,
                     discount: 50,
                     total: 1450,
+                    payment_method: 'cash',
+                    paid_amount: 1450,
+                    cashier: 'Counter Staff',
                   }}
                   store={{
                     store_name: storeName || localStorage.getItem('shopigo_store_name') || 'Sample Store',
@@ -2475,6 +2528,9 @@ export default function Settings() {
                     store_phone: storePhone || localStorage.getItem('shopigo_store_phone') || '0300-0000000',
                     store_logo: storeLogo,
                     logo_enabled: logoEnabled,
+                    receipt_header: receiptHeader,
+                    receipt_footer: receiptFooter,
+                    paper_size: paperSize,
                   }}
                   configOverride={{
                     columns: cashmemoCols,
@@ -2484,7 +2540,6 @@ export default function Settings() {
                     deliveryStaffDefault: cashmemoDeliveredBy,
                     channelDefault: cashmemoChannel,
                   }}
-                  isPreview
                 />
               </div>
             </div>
@@ -2600,10 +2655,10 @@ export default function Settings() {
                             u.role === 'distributor' ? 'cyan' :
                             'gray'
                           }>
-                            {t(`cfg.role.${u.role}`) || u.role}
+                            {roleLabel(t, lang, u.role)}
                           </Badge>
                         </td>
-                        <td className="px-4 py-3 font-mono">{u.pin ? '••••' : '—'}</td>
+                        <td className="px-4 py-3 font-mono">{u.has_pin ? '••••' : '—'}</td>
                         <td className="px-4 py-3">
                           <Badge tone={u.is_active !== false ? 'green' : 'red'}>
                             {u.is_active !== false ? t('cfg.active') : t('cfg.inactive')}
@@ -2668,8 +2723,8 @@ export default function Settings() {
             </div>
             <div className="flex items-center justify-between px-4 py-3">
               <span className={cx('text-sm text-muted', fontCls)}>{t('cfg.status')}</span>
-              <Badge tone={subInfo.status === 'active' ? 'green' : 'red'}>
-                {subInfo.status === 'active' ? t('cfg.activeSub') : t('cfg.expiredSub')}
+              <Badge tone={subInfo.isActive ? 'green' : 'red'}>
+                {subInfo.isActive ? t('cfg.activeSub') : t('cfg.expiredSub')}
               </Badge>
             </div>
             <div className="flex items-center justify-between px-4 py-3">
@@ -2696,9 +2751,34 @@ export default function Settings() {
               <div className="text-xs text-muted">One-Time Payment · Zero Monthly Fee</div>
             </div>
           </div>
-          <Button onClick={renewSub} disabled={subBusy}>
-            {subBusy ? '…' : t('cfg.renew')}
-          </Button>
+          <div className="rounded-[12px] border border-[#E5E7EB] dark:border-white/15 p-4 space-y-3">
+            <p className={cx('text-sm text-muted', fontCls)}>{t('sub.renewHint')}</p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label={t('cfg.renewMonths')}>
+                <Select value={renewMonths} onChange={(e) => setRenewMonths(Number(e.target.value))}>
+                  {RENEW_MONTH_OPTIONS.map((m) => (
+                    <option key={m} value={m}>{m} {t('cfg.months')}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={t('cfg.paymentRef')}>
+                <Input
+                  value={renewRef}
+                  onChange={(e) => setRenewRef(e.target.value)}
+                  placeholder="JazzCash / Easypaisa ref"
+                  className="font-mono"
+                  dir="ltr"
+                />
+              </Field>
+            </div>
+            {renewSent ? (
+              <AlertInline>{t('sub.requestSent')}</AlertInline>
+            ) : (
+              <Button onClick={requestRenewal} disabled={subBusy}>
+                {subBusy ? t('sub.sending') : t('sub.requestRenewal')}
+              </Button>
+            )}
+          </div>
           <p className={cx('text-sm text-muted', fontCls)}>{t('cfg.invoiceNote')}</p>
         </div>
       )}
@@ -2971,15 +3051,19 @@ export default function Settings() {
             <Field label={t('cfg.role')}>
               <Select value={formRole} onChange={(e) => setFormRole(e.target.value)}>
                 {ROLES.map((r) => (
-                  <option key={r} value={r}>{t(`cfg.role.${r}`)}</option>
+                  <option key={r} value={r}>{roleLabel(t, lang, r)}</option>
                 ))}
               </Select>
             </Field>
-            <Field label={t('cfg.pin')}>
+            <Field
+              label={t('cfg.pin')}
+              hint={userModal !== 'add' && userModal?.has_pin ? t('cfg.pinSetHint') : undefined}
+            >
               <Input
                 value={formPin}
                 onChange={(e) => setFormPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                 inputMode="numeric"
+                type="password"
                 className="font-mono" dir="ltr" placeholder="••••"
               />
             </Field>
