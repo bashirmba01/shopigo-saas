@@ -133,22 +133,9 @@ function getAccentClasses(accent) {
   return map[accent] || map.emerald;
 }
 
-const MASTER_SALT = 'MBA_SEC_2026_MASTER_SALT_9874';
-
-function computeLicenseSignature(productCode, expHex, limitsHex, hwidHex) {
-  const raw = `${productCode.toUpperCase()}|${expHex.toUpperCase()}|${limitsHex.toUpperCase()}|${hwidHex.toUpperCase()}|${MASTER_SALT}`;
-  let h1 = 0xdeadbeef ^ raw.length;
-  let h2 = 0x41c6ce57 ^ raw.length;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  const combined = 4294967296 * (2097151 & h2) + (h1 >>> 0);
-  return (combined % 0xffffff).toString(16).toUpperCase().padStart(6, '0');
-}
+// License verification is server-side only (Ed25519 MBA2 keys verified by
+// the backend against the vendor public key). The client never holds a
+// signing secret and never activates a key by itself.
 
 export function getStableMachineHwid() {
   try {
@@ -262,7 +249,9 @@ export default function Editions() {
   };
 
   const handleActivateLicense = async () => {
-    const rawKey = licenseKey.trim().toUpperCase();
+    // MBA2 keys are case-sensitive (base64url); legacy MBA- keys are hex.
+    const trimmed = licenseKey.trim();
+    const rawKey = trimmed.startsWith('MBA2.') ? trimmed : trimmed.toUpperCase();
     if (!rawKey) {
       toast.error(isUr ? 'براہِ کرم لائسنس کی درج کریں' : 'Please enter license key');
       return;
@@ -270,124 +259,46 @@ export default function Editions() {
     setActivating(true);
 
     try {
-      // 1. Check if it's an MBA Cryptographic License Key
-      const parts = rawKey.split('-');
-      if (parts.length === 6 && parts[0] === 'MBA') {
-        const prodCode = parts[1];
-        const expHex = parts[2];
-        const limitsHex = parts[3];
-        const keyHwid = parts[4];
-        const keySig = parts[5];
-
-        // Verify Signature
-        const expectedSig = computeLicenseSignature(prodCode, expHex, limitsHex, keyHwid);
-        if (keySig !== expectedSig) {
-          toast.error(isUr ? 'لائسنس کی درست نہیں ہے (Cryptographic Signature Failed)' : 'Invalid license key signature.');
-          setActivating(false);
-          return;
-        }
-
-        // Check Expiry
-        let expiryDateStr = 'lifetime';
-        if (expHex !== 'FFFF') {
-          const expEpoch = parseInt(expHex, 16);
-          const expiryDateObj = new Date(expEpoch * 86400 * 1000);
-          expiryDateStr = expiryDateObj.toISOString().split('T')[0];
-          if (expiryDateObj.getTime() < Date.now()) {
-            toast.error(isUr ? `اس لائسنس کی معیاد ${expiryDateStr} کو ختم ہو چکی ہے۔` : `License expired on ${expiryDateStr}.`);
-            setActivating(false);
-            return;
-          }
-        }
-
-        // Map product code to 4 master edition packs
-        const CODE_MAP = {
-          PHM: 'pharmacy',
-          SCH: 'academic',
-          HOS: 'hospitality',
-          SHP: 'shopigo',
-          // backward compatibility
-          CHK: 'shopigo',
-          MAD: 'academic',
-          GAR: 'shopigo',
-          GRO: 'shopigo',
-          RET: 'shopigo',
-          RES: 'hospitality',
-          HOT: 'hospitality',
-          SRV: 'shopigo',
-          ALL: 'shopigo'
-        };
-        const detectedPack = CODE_MAP[prodCode] || selectedPack;
-
-        // Save local activation
-        localStorage.setItem('shopigo_active_pack', detectedPack);
+      // Activation is decided by the server (Ed25519 verification). The
+      // client stores only the server-confirmed result for offline use.
+      const res = await api('/api/license/activate', { method: 'POST', body: { key: rawKey, device_id: deviceId } });
+      if (res && res.ok) {
+        const pack = res.pack || selectedPack;
+        localStorage.setItem('shopigo_active_pack', pack);
         localStorage.setItem('shopigo_offline_license', JSON.stringify({
           licenseKey: rawKey,
-          productCode: prodCode,
-          pack: detectedPack,
-          hwid: keyHwid,
-          expiryDate: expiryDateStr,
+          pack,
+          hwid: cleanHwid,
+          expiryDate: res.expires_at || 'lifetime',
           isActivated: true,
-          activatedAt: new Date().toISOString()
+          activatedAt: new Date().toISOString(),
         }));
-
-        // Also if Pharmigo, save directly to pharmigo_offline_license
-        if (prodCode === 'PHM' || detectedPack === 'pharmacy') {
-          const limits = parseInt(limitsHex, 16);
-          const maxBranches = Math.max(1, (limits >> 8) & 0xff);
-          const maxCounters = Math.max(1, limits & 0xff);
-          const pharmLic = {
+        if (pack === 'pharmacy') {
+          localStorage.setItem('pharmigo_offline_license', JSON.stringify({
             licenseKey: rawKey,
             machineFingerprint: `PHARM-HWID-${cleanHwid}`,
             issuedTo: 'Main Pharmacy Store',
             issuedAt: new Date().toISOString().split('T')[0],
-            expiryDate: expiryDateStr,
-            tier: maxBranches > 1 ? 'partner_enterprise' : (maxCounters > 1 ? 'single_shop_cloud' : 'single_pc'),
-            maxBranches,
-            maxCounters,
+            expiryDate: res.expires_at || 'lifetime',
             isActivated: true,
             isRevoked: false,
             highestMonotonicTimestamp: Date.now(),
-            clockTampered: false
-          };
-          localStorage.setItem('pharmigo_offline_license', JSON.stringify(pharmLic));
-
+            clockTampered: false,
+          }));
           toast.success(isUr ? '🎉 مبارک ہو! فارمیگو لائسنس کامیابی سے ایکٹیویٹ ہو گیا!' : '🎉 Pharmigo License Activated Successfully!');
-          toast.success(isUr ? 'فارمیگو کلاؤڈ ای آر پی اوپن ہو رہا ہے...' : 'Opening Pharmigo Cloud ERP...');
           setTimeout(() => {
             window.location.href = `${window.location.protocol}//${window.location.hostname}:5174`;
           }, 1000);
           return;
         }
-
-        // Background sync to backend if online
-        try {
-          await api('/api/license/activate', { method: 'POST', body: { key: rawKey, device_id: deviceId } });
-        } catch {
-          // Backend offline: ignored because offline license is already saved locally
-        }
-
-        toast.success(isUr ? `🎉 لائسنس کامیابی سے ایکٹیویٹ ہو گیا!` : `🎉 License activated for ${detectedPack.toUpperCase()}!`);
-        setTimeout(() => navigate('/login'), 1000);
-        return;
-      }
-
-      // If not MBA format, try backend API
-      const res = await api('/api/license/activate', { method: 'POST', body: { key: rawKey, device_id: deviceId } });
-      if (res && res.ok) {
-        toast.success(isUr ? `لائسنس کامیابی سے ایکٹیویٹ ہو گیا!` : `License activated!`);
-        localStorage.setItem('shopigo_active_pack', res.pack);
-        if (res.pack === 'pharmacy' || res.pack === 'phm' || selectedPack === 'pharmacy' || rawKey.includes('-PHM-')) {
-          setTimeout(() => { window.location.href = `${window.location.protocol}//${window.location.hostname}:5174`; }, 1000);
-          return;
-        }
+        toast.success(isUr ? `🎉 لائسنس کامیابی سے ایکٹیویٹ ہو گیا!` : `🎉 License activated for ${String(pack).toUpperCase()}!`);
         setTimeout(() => navigate('/login'), 1000);
       }
     } catch (err) {
       if (err.message === 'NETWORK_ERROR') {
-        toast.error(isUr 
-          ? 'بیک اینڈ سرور آف لائن ہے۔ اگر آپ نے نیا لائسنس کوڈ بنایا ہے تو براہِ کرم درست MBA کوڈ درج کریں یا START_BACKEND_SERVER.bat چلائیں۔'
-          : 'Backend server is offline. Please ensure license key is in valid MBA format or run START_BACKEND_SERVER.bat.');
+        toast.error(isUr
+          ? 'بیک اینڈ سرور آف لائن ہے۔ لائسنس ایکٹیویشن کے لیے سرور چلانا ضروری ہے (START_BACKEND_SERVER.bat)۔'
+          : 'Backend server is offline. License activation needs the server running (START_BACKEND_SERVER.bat).');
       } else {
         toast.error(err.message || 'License activation failed');
       }
