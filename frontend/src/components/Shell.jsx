@@ -128,7 +128,19 @@ export default function Shell() {
   const { t, lang, setLang } = useLang();
   const { theme, setTheme, dark, toggle } = useTheme();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+
+  // Single source of truth for nav active state: the router location only.
+  // Items with a query string (e.g. /pos?mode=quotation) match exactly;
+  // plain items match their path (prefix for nested routes) with no query,
+  // so /pos and Quotations can never highlight at the same time.
+  const isNavActive = (item) => {
+    const [targetPath, targetSearch = ''] = item.to.split('?');
+    const curSearch = (search || '').replace(/^\?/, '');
+    if (targetSearch) return pathname === targetPath && curSearch === targetSearch;
+    if (curSearch !== '') return false;
+    return item.end ? pathname === targetPath : pathname === targetPath || pathname.startsWith(targetPath + '/');
+  };
   const [q, setQ] = useState('');
   const [pack, setPack] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery'));
   const [storeName, setStoreName] = useState(() => localStorage.getItem('shopigo_store_name') || '');
@@ -294,12 +306,7 @@ export default function Shell() {
                   </div>
                   <div className="space-y-1">
                     {visible.map((item) => {
-                      const [targetPath, targetSearch = ''] = item.to.split('?');
-                      const curPath = location.pathname;
-                      const curSearch = (location.search || '').replace(/^\?/, '');
-                      const isExactActive = targetSearch
-                        ? curPath === targetPath && curSearch === targetSearch
-                        : (item.end ? curPath === targetPath : curPath === targetPath || curPath.startsWith(targetPath + '/')) && curSearch === '';
+                      const isExactActive = isNavActive(item);
                       return (
                       <NavLink
                         key={item.to}
@@ -310,7 +317,7 @@ export default function Shell() {
                             'sidebar-tab-item group relative flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-bold cursor-pointer border',
                             isExactActive
                               ? 'sidebar-tab-active font-black border-emerald-500 shadow-md shadow-emerald-600/30'
-                              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 border-transparent hover:border-slate-200 dark:hover:border-slate-700'
+                              : 'nav-item-inactive border-transparent'
                           )
                         }
                       >
@@ -320,9 +327,13 @@ export default function Shell() {
                             <div className="flex items-center gap-3 min-w-0 ps-1.5">
                               <item.icon className={cx(
                                 'w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110',
-                                isExactActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-500 dark:group-hover:text-emerald-400'
+                                isExactActive ? 'text-white' : 'text-slate-500 dark:text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400'
                               )} />
-                              <span className={cx('truncate font-bold', lang === 'ur' ? 'font-urdu text-sm' : '')}>
+                              <span className={cx(
+                                'truncate font-bold',
+                                isExactActive ? 'text-white' : 'text-slate-700 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white',
+                                lang === 'ur' ? 'font-urdu text-sm' : ''
+                              )}>
                                 {lang === 'ur' && item.labelUr ? item.labelUr : (item.labelEn || t(item.label))}
                               </span>
                             </div>
@@ -446,29 +457,36 @@ export default function Shell() {
                         <span>{lang === 'ur' ? group.titleUr : group.titleEn}</span>
                       </div>
                       <div className="space-y-1">
-                        {visible.map((item) => (
+                        {visible.map((item) => {
+                          const isExactActive = isNavActive(item);
+                          return (
                           <NavLink
                             key={item.to}
                             to={item.to}
                             end={item.end}
                             onClick={() => setMobileMenuOpen(false)}
-                            className={({ isActive }) =>
+                            className={() =>
                               cx(
                                 'sidebar-tab-item flex items-center justify-between px-3 py-2.5 rounded-2xl text-[13px] font-bold border',
-                                isActive
+                                isExactActive
                                   ? 'sidebar-tab-active font-black border-emerald-500'
-                                  : 'text-slate-700 dark:text-slate-300 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                                  : 'nav-item-inactive border-transparent'
                               )
                             }
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <item.icon className="w-5 h-5 shrink-0" />
-                              <span className={cx('truncate', lang === 'ur' ? 'font-urdu text-sm' : '')}>
+                              <item.icon className={cx('w-5 h-5 shrink-0', isExactActive ? 'text-white' : 'text-slate-500 dark:text-slate-400')} />
+                              <span className={cx(
+                                'truncate',
+                                isExactActive ? 'text-white' : 'text-slate-700 dark:text-slate-300',
+                                lang === 'ur' ? 'font-urdu text-sm' : ''
+                              )}>
                                 {lang === 'ur' && item.labelUr ? item.labelUr : (item.labelEn || t(item.label))}
                               </span>
                             </div>
                           </NavLink>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   );
