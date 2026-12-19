@@ -263,7 +263,7 @@ export default function DayClose() {
 
       {/* Progress */}
       <div className="print:hidden">
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center justify-between gap-2 mb-2">
           {STEPS.map((key, i) => (
             <span key={key} className={cx('text-xs font-bold', i <= step ? 'text-accent-strong' : 'text-muted')}>
               <span className={fontCls}>{t(key)}</span>
@@ -511,7 +511,7 @@ export default function DayClose() {
           <Field label={t('dc.note')}>
             <Input value={expNote} onChange={(e) => setExpNote(e.target.value)} />
           </Field>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label={t('dc.paymentMode')}>
               <Select value={expMode} onChange={(e) => setExpMode(e.target.value)}>
                 <option value="cash">{t('vch.cash')}</option>
