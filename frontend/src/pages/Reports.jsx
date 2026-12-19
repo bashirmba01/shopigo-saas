@@ -422,9 +422,9 @@ export default function Reports() {
               ) : (
                 <>
                   {chartData.length > 0 && (
-                    <div className="h-[260px] mb-5" dir="ltr">
+                    <div className="h-[260px] mb-5 overflow-hidden" dir="ltr">
                       <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={chartData} margin={{ top: 8, right: 8, left: 8, bottom: 8 }}>
+                        <BarChart data={chartData} margin={{ top: 8, right: 16, left: 8, bottom: 16 }} barCategoryGap="30%">
                           <defs>
                             <linearGradient id="shopRepCapGrad" x1="0" y1="0" x2="0" y2="1">
                               <stop offset="0%" stopColor="#bdf246" />
@@ -432,10 +432,10 @@ export default function Reports() {
                             </linearGradient>
                           </defs>
                           <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.12} />
-                          <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-20} height={50} />
-                          <YAxis tick={{ fontSize: 11 }} width={70} />
+                          <XAxis dataKey="name" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={32} angle={-30} textAnchor="end" height={64} tickMargin={8} />
+                          <YAxis tick={{ fontSize: 11 }} width={52} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${Math.round(v / 100) / 10}k` : v)} />
                           <Tooltip content={<ChartTooltip format={(v) => fmtRs(v)} />} />
-                          <Bar dataKey="value" fill="url(#shopRepCapGrad)" radius={[10, 10, 4, 4]} animationDuration={800} animationEasing="ease-out" />
+                          <Bar dataKey="value" fill="url(#shopRepCapGrad)" radius={[10, 10, 4, 4]} maxBarSize={48} animationDuration={800} animationEasing="ease-out" />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
