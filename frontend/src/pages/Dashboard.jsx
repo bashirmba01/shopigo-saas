@@ -49,6 +49,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [chartMode, setChartMode] = useState('trend'); // 'trend' | 'hourly'
+  const [trendRange, setTrendRange] = useState(7); // 7 | 30 days
   const [chartVisual, setChartVisual] = useState('capsules'); // 'capsules' | 'spline'
   const [hoveredPointIndex, setHoveredPointIndex] = useState(null);
   const [recentEvents, setRecentEvents] = useState([
@@ -211,7 +212,7 @@ export default function Dashboard() {
 
   // 1. 7-Day Sales Trend Data (Live Sales Only — Zero Fabricated Fallback)
   const trendData = useMemo(() => {
-    const raw = stats?.trend || [];
+    const raw = trendRange === 30 ? (stats?.trend30 || stats?.trend || []) : (stats?.trend || []);
     if (raw.length > 0) {
       return raw.map((d, i) => {
         const rev = Number(d.total) || 0;
@@ -237,7 +238,7 @@ export default function Dashboard() {
       orders: 0,
       avgBill: 0,
     }));
-  }, [stats]);
+  }, [stats, trendRange]);
 
   // 2. Today Hourly Customer Rush Data (Live Sales Only — Zero Fabricated Numbers)
   const hourlyData = useMemo(() => {
@@ -384,7 +385,7 @@ export default function Dashboard() {
         {/* Card 1: Gross Sales / Today Revenue */}
         <Link
           to="/reports"
-          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-emerald-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-emerald card-rise card-rise-1 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-emerald-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-emerald-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -414,7 +415,7 @@ export default function Dashboard() {
         {/* Card 2: Net Profit & Loss */}
         <Link
           to="/reports"
-          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-cyan-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-cyan card-rise card-rise-2 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-cyan-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-cyan-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -445,13 +446,14 @@ export default function Dashboard() {
                 {t('dash.plReport')}
               </span>
             </div>
+            <KpiSparkline values={trendData.map((d) => d.revenue)} />
           </div>
         </Link>
 
         {/* Card 3: Stock Asset Value */}
         <Link
           to="/products"
-          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-blue-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-blue card-rise card-rise-3 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-blue-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-blue-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -478,7 +480,7 @@ export default function Dashboard() {
         {/* Card 4: Customer Khata Receivables (پیسے لینے ہیں) */}
         <Link
           to="/customers"
-          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-[#d4af37]/60 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-gold card-rise card-rise-4 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-[#d4af37]/60 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-amber-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -502,7 +504,7 @@ export default function Dashboard() {
         {/* Card 5: Supplier Payables (پیسے دینے ہیں) */}
         <Link
           to="/suppliers"
-          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-rose-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-rose card-rise card-rise-5 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-rose-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-rose-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -526,7 +528,7 @@ export default function Dashboard() {
         {/* Card 6: Counter Cash & Bank Liquidity */}
         <Link
           to="/day-close"
-          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-purple-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-violet card-rise card-rise-6 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-purple-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-purple-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -547,6 +549,7 @@ export default function Dashboard() {
                 {t('dash.dayCloseLink')}
               </span>
             </div>
+            <KpiSparkline values={trendData.reduce((acc, d) => { acc.push((acc[acc.length - 1] || 0) + d.revenue); return acc; }, [])} />
           </div>
         </Link>
       </div>
@@ -802,6 +805,22 @@ export default function Dashboard() {
                     </button>
                   </div>
 
+                  {chartMode === 'trend' && (
+                  <div className="flex items-center p-0.5 bg-gray-100 dark:bg-white/[0.06] rounded-xl border border-line dark:border-white/10 text-xs" role="tablist" aria-label="Trend range">
+                    {[7, 30].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        role="tab"
+                        aria-selected={trendRange === r}
+                        onClick={() => setTrendRange(r)}
+                        className={cx('tab-pill px-2.5 py-1 rounded-lg text-[11px] font-black', trendRange === r ? 'bg-emerald-500 text-white shadow-xs' : 'text-muted hover:text-gray-900 dark:hover:text-gray-100')}
+                      >
+                        {r} {lang === 'ur-roman' ? 'Din' : 'Days'}
+                      </button>
+                    ))}
+                  </div>
+                  )}
                   <div className="flex items-center p-0.5 bg-gray-100 dark:bg-white/[0.06] rounded-xl border border-line dark:border-white/10 text-xs">
                     <button
                       type="button"
@@ -980,7 +999,8 @@ export default function Dashboard() {
                           />
                         )}
 
-                        {/* X-Axis Labels */}
+                        {/* X-Axis Labels (thinned on 30-day range) */}
+                        {(trendRange !== 30 || chartMode !== 'trend' || idx % 5 === 0 || isHovered) && (
                         <text
                           x={pt.x}
                           y={padT + plotH + 18}
@@ -990,8 +1010,9 @@ export default function Dashboard() {
                           fontWeight={isHovered || isPeak ? 'bold' : 'normal'}
                           textAnchor="middle"
                         >
-                          {pt.label}
+                          {trendRange === 30 && chartMode === 'trend' ? String(pt.label).slice(5) : pt.label}
                         </text>
+                        )}
                       </g>
                     );
                   })}
@@ -1048,7 +1069,7 @@ export default function Dashboard() {
                 <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-line dark:border-white/10">
                   <span className="text-[10px] text-muted block">
                     {chartMode === 'trend'
-                      ? (lang === 'ur' ? 'ہفتے کی کل سیل' : '7-Day Total Sales')
+                      ? (lang === 'ur' ? 'مدت کی کل سیل' : `${trendRange}-Day Total Sales`)
                       : (lang === 'ur' ? 'آج کی کل سیل' : 'Period Total Sales')}
                   </span>
                   <span className="font-bold text-gray-900 dark:text-gray-100 font-mono text-xs block mt-0.5">
@@ -1155,6 +1176,14 @@ export default function Dashboard() {
                 </p>
               </div>
 
+              {chartPaymentSplit.length === 0 ? (
+                <div className="h-56 grid place-items-center text-center px-4">
+                  <div>
+                    <div className="text-3xl mb-2">💳</div>
+                    <p className="text-xs text-muted">{lang === 'ur-roman' ? 'Abhi koi payment nahi — pehli sale par cash/card/khata ka hisaab yahan ayega' : 'No payments yet — cash/card/credit split appears after the first sale'}</p>
+                  </div>
+                </div>
+              ) : (
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
@@ -1184,6 +1213,7 @@ export default function Dashboard() {
                   </PieChart>
                 </ResponsiveContainer>
               </div>
+              )}
 
               <div className="flex flex-wrap gap-2 justify-center pt-2 border-t border-line dark:border-white/10">
                 {chartPaymentSplit.map((p, i) => (
@@ -1197,6 +1227,66 @@ export default function Dashboard() {
                 ))}
               </div>
             </div>
+
+              {/* Khata Ageing (real FIFO buckets from backend) */}
+              <div className="p-5 rounded-2xl bg-surface dark:bg-[#12181f] border border-line dark:border-white/10 shadow-sm space-y-4">
+                <div className="border-b border-line dark:border-white/10 pb-3">
+                  <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
+                    <span className="p-1 rounded-lg bg-amber-500/15 text-amber-500 text-xs">📒</span>
+                    <span>{lang === 'ur-roman' ? 'Khata Ageing — Udhar Kitna Purana' : 'Khata Ageing — How Old Is The Credit'}</span>
+                  </h3>
+                  <p className="text-[11px] text-muted mt-0.5">
+                    {lang === 'ur-roman' ? 'Sab se purani baqi entry se hisaab — 60+ din wala pehle wasool karo' : 'Aged from the oldest outstanding entry — chase 60+ days first'}
+                  </p>
+                </div>
+                {(() => {
+                  const ageing = stats?.khataAgeing || [];
+                  const totalAge = ageing.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
+                  if (!totalAge) {
+                    return (
+                      <div className="py-8 text-center">
+                        <div className="text-3xl mb-2">✅</div>
+                        <p className="text-xs text-muted">{lang === 'ur-roman' ? 'Koi baqaya khata nahi — sab hisaab saaf hai' : 'No outstanding khata — all clear'}</p>
+                      </div>
+                    );
+                  }
+                  const maxAmt = Math.max(...ageing.map((b) => Number(b.amount) || 0), 1);
+                  const colors = ['#10b981', '#84cc16', '#f59e0b', '#f43f5e'];
+                  return (
+                    <div className="space-y-3">
+                      <svg viewBox="0 0 320 120" className="w-full h-28" role="img" aria-label="Khata ageing chart">
+                        {ageing.map((b, i) => {
+                          const amt = Number(b.amount) || 0;
+                          const h = Math.max(3, (amt / maxAmt) * 84);
+                          const x = 18 + i * 78;
+                          return (
+                            <g key={b.bucket}>
+                              <rect x={x} y={100 - h} width="44" height={h} rx="8" fill={colors[i]} className="bar-grow" style={{ animationDelay: `${i * 90}ms` }} />
+                              <text x={x + 22} y={94 - h} textAnchor="middle" fontSize="10" fontFamily="monospace" fontWeight="bold" fill={dark ? '#e5e7eb' : '#111827'}>
+                                {amt >= 1000 ? `${Math.round(amt / 1000)}k` : Math.round(amt)}
+                              </text>
+                              <text x={x + 22} y={114} textAnchor="middle" fontSize="9" fill={dark ? '#9ca3af' : '#6b7280'}>{b.label}</text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+                      <div className="grid grid-cols-2 gap-2">
+                        {ageing.map((b, i) => (
+                          <div key={b.bucket} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-gray-50 dark:bg-white/[0.04] border border-line dark:border-white/10 text-[11px]">
+                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: colors[i] }} />
+                            <span className="font-bold">{b.label}</span>
+                            <span className="ms-auto font-mono">{fmtRs(b.amount)}</span>
+                            <span className="text-muted">· {b.customers}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <Link to="/customers" className="block text-center text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline">
+                        {lang === 'ur-roman' ? 'Khata kholo aur wasooli karo ←' : 'Open khata and collect →'}
+                      </Link>
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
           </div>
 
