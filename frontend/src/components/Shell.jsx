@@ -9,7 +9,7 @@ import AIAssistantWidget from './AIAssistantWidget';
 import SyncBadge from './SyncBadge';
 import NotificationBell from './NotificationBell';
 import { cx } from './ui';
-import { api, assetUrl } from '../api';
+import { api, assetUrl, productsApi, salesApi, fmtRs } from '../api';
 import { normalizeShopigoPack } from '../utils/packFilter';
 import {
   IconDashboard, IconPOS, IconBox, IconReceipt, IconGear, IconSearch,
@@ -99,9 +99,9 @@ export const NAV_GROUPS = [
   },
 ];
 
-function Logo({ storeName, storeLogo, currentSuite, lang }) {
+function Logo({ storeName, storeLogo, currentSuite, lang, collapsed = false }) {
   return (
-    <div className="flex items-center gap-3 px-4 h-16 border-b border-line dark:border-slate-800/80 bg-white/50 dark:bg-slate-900/40">
+    <div className={cx('flex items-center gap-3 h-16 border-b border-line dark:border-slate-800/80 bg-white/50 dark:bg-slate-900/40', collapsed ? 'justify-center px-1' : 'px-4')}>
       {storeLogo ? (
         <img
           src={assetUrl(storeLogo)}
@@ -113,6 +113,7 @@ function Logo({ storeName, storeLogo, currentSuite, lang }) {
           {currentSuite?.icon || '⚡'}
         </div>
       )}
+      {!collapsed && (
       <div className="min-w-0">
         <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white block truncate leading-tight">
           {storeName || 'Shopigo Enterprise'}
@@ -121,6 +122,7 @@ function Logo({ storeName, storeLogo, currentSuite, lang }) {
           {currentSuite ? (lang === 'ur' ? currentSuite.titleUr : currentSuite.titleEn) : 'Cloud & Local POS'}
         </span>
       </div>
+      )}
     </div>
   );
 }
@@ -139,6 +141,52 @@ export default function Shell() {
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showSuiteMenu, setShowSuiteMenu] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('shopigo_sidebar_collapsed') === '1');
+  const toggleCollapsed = () => setCollapsed((c) => {
+    localStorage.setItem('shopigo_sidebar_collapsed', c ? '0' : '1');
+    return !c;
+  });
+  // Global search dropdown (products / customers / invoices)
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchResults, setSearchResults] = useState({ products: [], customers: [], invoices: [] });
+  const [searchIdx, setSearchIdx] = useState(0);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const searchTimer = useRef(null);
+  useEffect(() => {
+    const needle = q.trim().toLowerCase();
+    if (needle.length < 2) { setSearchOpen(false); return; }
+    setSearchOpen(true);
+    setSearchBusy(true);
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(async () => {
+      try {
+        const [prods, custs, sales] = await Promise.all([
+          productsApi.list({ q: needle }).catch(() => []),
+          api('/api/customers').catch(() => []),
+          salesApi.list({ page: 1, limit: 50 }).catch(() => []),
+        ]);
+        const pList = (Array.isArray(prods) ? prods : prods?.data || []).slice(0, 5);
+        const cList = (Array.isArray(custs) ? custs : custs?.data || [])
+          .filter((c) => String(c.name || '').toLowerCase().includes(needle) || String(c.phone || '').includes(needle)).slice(0, 4);
+        const sRows = Array.isArray(sales) ? sales : sales?.data || sales?.rows || [];
+        const sList = sRows.filter((x) => String(x.invoice_no || x.id || '').toLowerCase().includes(needle)
+          || String(x.customer_name || '').toLowerCase().includes(needle)).slice(0, 4);
+        setSearchResults({ products: pList, customers: cList, invoices: sList });
+        setSearchIdx(0);
+      } finally { setSearchBusy(false); }
+    }, 250);
+    return () => clearTimeout(searchTimer.current);
+  }, [q]);
+  const flatResults = [
+    ...searchResults.products.map((p) => ({ kind: 'product', label: p.name, sub: p.barcode || p.category || '', to: '/products' })),
+    ...searchResults.customers.map((c) => ({ kind: 'customer', label: c.name, sub: c.phone || '', to: '/customers' })),
+    ...searchResults.invoices.map((x) => ({ kind: 'invoice', label: `Invoice ${x.invoice_no || x.id}`, sub: fmtRs(x.total || 0), to: '/sales' })),
+  ];
+  const goSearch = (item) => {
+    if (!item) return;
+    setSearchOpen(false);
+    navigate(item.to);
+  };
   const [syncStatus, setSyncStatus] = useState('connected');
   // Sliding gold indicator for the desktop sidebar: one bar that glides
   // to the active item (transform transition in CSS; reduced-motion safe).
@@ -174,7 +222,7 @@ export default function Shell() {
     const raf = requestAnimationFrame(measure);
     window.addEventListener('resize', measure);
     return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', measure); };
-  }, [pathname, search, pack, lang]);
+  }, [pathname, search, pack, lang, collapsed]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -306,8 +354,8 @@ export default function Shell() {
     <SearchCtx.Provider value={{ q, setQ }}>
       <div className="flex h-screen overflow-hidden bg-bg dark:bg-[#0c1116] text-[#111418] dark:text-gray-100">
         {/* Desktop Sidebar */}
-        <aside className="glass-sidebar hidden md:flex w-56 lg:w-64 shrink-0 flex-col select-none transition-colors shadow-sm">
-          <Logo storeName={storeName} storeLogo={storeLogo} currentSuite={currentSuite} lang={lang} />
+        <aside className={cx('glass-sidebar sidebar-rail hidden md:flex shrink-0 flex-col select-none shadow-sm', collapsed ? 'w-[68px]' : 'w-56 lg:w-64')}>
+          <Logo storeName={storeName} storeLogo={storeLogo} currentSuite={currentSuite} lang={lang} collapsed={collapsed} />
           <nav ref={navRef} className="relative flex-1 px-3 py-2.5 space-y-3 overflow-y-auto custom-scrollbar">
             <div
               aria-hidden
@@ -328,10 +376,14 @@ export default function Shell() {
               if (!visible.length) return null;
               return (
                 <div key={gi} className="space-y-1">
+                  {collapsed ? (
+                    <div className="mx-3 my-1 border-t border-slate-200/70 dark:border-white/10" aria-hidden />
+                  ) : (
                   <div className="px-3 text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono mb-1.5 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_#10b981]" />
                     <span>{lang === 'ur' ? group.titleUr : lang === 'ur-roman' ? (group.titleRoman || group.titleEn) : group.titleEn}</span>
                   </div>
+                  )}
                   <div className="space-y-1">
                     {visible.map((item) => {
                       const [targetPath, targetSearch = ''] = item.to.split('?');
@@ -345,13 +397,16 @@ export default function Shell() {
                         key={item.to}
                         to={item.to}
                         end={item.end}
+                        data-tip={collapsed ? (lang === 'ur' && item.labelUr ? item.labelUr : lang === 'ur-roman' ? (item.labelRoman || t(item.label)) : (item.labelEn || t(item.label))) : undefined}
+                        aria-label={lang === 'ur' && item.labelUr ? item.labelUr : lang === 'ur-roman' ? (item.labelRoman || t(item.label)) : (item.labelEn || t(item.label))}
                         ref={(el) => {
                           if (el) itemRefs.current.set(item.to, el);
                           else itemRefs.current.delete(item.to);
                         }}
                         className={() =>
                           cx(
-                            'sidebar-tab-item group relative flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-bold cursor-pointer border',
+                            'sidebar-tab-item group relative flex items-center rounded-xl text-[13px] font-bold cursor-pointer border',
+                            collapsed ? 'rail-tip justify-center px-0 py-2.5' : 'justify-between px-3 py-2',
                             isExactActive
                               ? 'sidebar-tab-active font-black border-emerald-500 shadow-md shadow-emerald-600/30'
                               : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 border-transparent hover:border-slate-200 dark:hover:border-slate-700'
@@ -360,16 +415,18 @@ export default function Shell() {
                       >
                         {() => (
                           <>
-                            <div className="flex items-center gap-3 min-w-0 ps-1.5">
+                            <div className={cx('flex items-center min-w-0', collapsed ? 'justify-center' : 'gap-3 ps-1.5')}>
                               <item.icon className={cx(
                                 'w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110',
                                 isExactActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-500 dark:group-hover:text-emerald-400'
                               )} />
+                              {!collapsed && (
                               <span className={cx('truncate font-bold', lang === 'ur' ? 'font-urdu text-sm' : '')}>
                                 {lang === 'ur' && item.labelUr ? item.labelUr : lang === 'ur-roman' ? (item.labelRoman || t(item.label)) : (item.labelEn || t(item.label))}
                               </span>
+                              )}
                             </div>
-                            {isExactActive && (
+                            {!collapsed && isExactActive && (
                               <span className="w-2 h-2 rounded-full bg-white animate-ping shrink-0 ms-2" />
                             )}
                           </>
@@ -385,6 +442,7 @@ export default function Shell() {
 
           {/* Footer Profile & MBA Software Hub Watermark */}
           <div className="border-t border-slate-200 dark:border-slate-800/80 p-3 bg-slate-50/70 dark:bg-slate-900/40 space-y-2.5">
+            {!collapsed && (
             <NavLink
               to="/reports"
               className="preserve-dark block p-3 rounded-2xl bg-gradient-to-br from-[#0e1b16] to-[#08100d] border border-lime-400/25 text-white hover:border-lime-400/55 transition-all shadow-lg"
@@ -403,7 +461,9 @@ export default function Shell() {
                 <div className="h-full rounded-full bg-gradient-to-r from-lime-400 to-emerald-400 w-5/6" />
               </div>
             </NavLink>
+            )}
 
+            {!collapsed && (
             <NavLink
               to="/editions"
               className="flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 transition shadow-xs"
@@ -414,16 +474,19 @@ export default function Shell() {
               </span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-600 dark:text-amber-300">4 Editions</span>
             </NavLink>
+            )}
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-xs font-black text-slate-950 shadow shrink-0">
                   {(user?.username || 'SH').substring(0, 2).toUpperCase()}
                 </div>
+                {!collapsed && (
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{user?.username || '—'}</div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-mono">{user?.role || ''}</div>
                 </div>
+                )}
               </div>
               <button
                 onClick={doLogout}
@@ -436,6 +499,7 @@ export default function Shell() {
             </div>
 
             {/* MBA Software Hub Branding Watermark */}
+            {!collapsed && (
             <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800/60 flex items-center justify-between text-[9.5px] text-slate-400 dark:text-slate-500 font-mono">
               <span className="flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-400">
                 <span className="text-emerald-500">⚡</span>
@@ -450,6 +514,7 @@ export default function Shell() {
                 mbasofthub.com
               </a>
             </div>
+            )}
           </div>
         </aside>
 
@@ -557,15 +622,67 @@ export default function Shell() {
               </svg>
             </button>
 
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={collapsed ? 'Sidebar kholo' : 'Sidebar chhota karo'}
+              className="hidden md:inline-flex p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
+            >
+              <svg viewBox="0 0 24 24" className={cx('w-5 h-5 transition-transform duration-300', collapsed && 'rotate-180')} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <line x1="9" y1="4" x2="9" y2="20" />
+                <polyline points="16 9 13.5 12 16 15" />
+              </svg>
+            </button>
+
             <div className="relative flex-1 min-w-[110px] sm:min-w-[180px] max-w-sm">
               <IconSearch className="w-4 h-4 sm:w-5 sm:h-5 absolute start-2.5 sm:start-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
               <input
                 id="global-search"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
+                onFocus={() => { if (q.trim().length >= 2) setSearchOpen(true); }}
+                onBlur={() => setTimeout(() => setSearchOpen(false), 180)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') { e.preventDefault(); setSearchIdx((i) => Math.min(i + 1, flatResults.length - 1)); }
+                  else if (e.key === 'ArrowUp') { e.preventDefault(); setSearchIdx((i) => Math.max(i - 1, 0)); }
+                  else if (e.key === 'Enter' && searchOpen) { e.preventDefault(); goSearch(flatResults[searchIdx]); }
+                  else if (e.key === 'Escape') { setSearchOpen(false); }
+                }}
                 placeholder={`${t('common.search')} (⌘K)`}
                 className="input !min-h-[38px] sm:!min-h-[42px] ps-8 sm:ps-10 pe-2.5 text-xs sm:text-sm"
+                role="combobox"
+                aria-expanded={searchOpen}
+                aria-controls="global-search-results"
               />
+              {searchOpen && (
+                <div id="global-search-results" role="listbox" className="search-drop absolute start-0 top-full mt-2 w-[min(92vw,380px)] rounded-2xl bg-white dark:bg-[#151b22] border border-line dark:border-white/15 shadow-2xl p-2 z-[80] max-h-[70vh] overflow-y-auto custom-scrollbar">
+                  {searchBusy && <div className="px-3 py-2.5 space-y-2"><div className="skel h-4" /><div className="skel h-4 w-2/3" /></div>}
+                  {!searchBusy && flatResults.length === 0 && (
+                    <p className="px-3 py-3 text-xs text-muted">{lang === 'ur-roman' ? 'Kuch nahi mila — product, grahak ya invoice number likho' : 'No results — try a product, customer or invoice number'}</p>
+                  )}
+                  {!searchBusy && flatResults.map((item, i) => (
+                    <button
+                      key={`${item.kind}-${i}`}
+                      type="button"
+                      role="option"
+                      aria-selected={i === searchIdx}
+                      onMouseEnter={() => setSearchIdx(i)}
+                      onMouseDown={(e) => { e.preventDefault(); goSearch(item); }}
+                      className={cx('w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-start cursor-pointer', i === searchIdx && 'search-item-active')}
+                    >
+                      <span className="text-sm shrink-0">{item.kind === 'product' ? '📦' : item.kind === 'customer' ? '👤' : '🧾'}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-xs font-bold truncate">{item.label}</span>
+                        {item.sub && <span className="block text-[10px] text-muted truncate">{item.sub}</span>}
+                      </span>
+                      <span className="text-[9px] font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400 shrink-0">{item.kind}</span>
+                    </button>
+                  ))}
+                  <p className="px-3 pt-2 pb-1 text-[10px] text-muted border-t border-line dark:border-white/10 mt-1">↑↓ {lang === 'ur-roman' ? 'chuno' : 'navigate'} · Enter {lang === 'ur-roman' ? 'kholo' : 'open'} · Esc</p>
+                </div>
+              )}
             </div>
 
             <div className="ms-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
