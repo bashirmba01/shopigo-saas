@@ -345,7 +345,7 @@ export default function Expiry() {
             </Field>
             <div className="flex justify-between items-center text-lg">
               <span className="font-semibold text-muted">{t('expiry.newRate')}</span>
-              <span className="font-mono font-extrabold text-accent-dark dark:text-accent">
+              <span className="font-mono font-extrabold text-accent-dark dark:text-accent-strong">
                 {fmtRs(Math.round((Number(discountFor.currentRate) || 0) * (1 - (Math.min(90, Math.max(0, Number(discountPct) || 0))) / 100)))}
               </span>
             </div>
