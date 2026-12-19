@@ -135,7 +135,7 @@ export default function NotificationBell() {
         <div className="absolute end-0 mt-2 w-[340px] max-w-[90vw] card shadow-2xl z-[150] overflow-hidden page-enter">
           <div className="flex items-center justify-between px-4 py-3 border-b border-line dark:border-white/10">
             <span className="font-bold">{t('notif.title')}</span>
-            <button onClick={markAll} className="text-xs font-bold text-accent-dark dark:text-accent hover:underline">
+            <button onClick={markAll} className="text-xs font-bold text-accent-dark dark:text-accent-strong hover:underline">
               {t('notif.markAllRead')}
             </button>
           </div>
