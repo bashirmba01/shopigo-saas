@@ -359,7 +359,7 @@ export default function Sales() {
             ) : (
               <>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[780px]">
+                  <table className="w-full min-w-[780px] table-sticky-first">
                     <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
                       <tr>
                         <th className="th">{t('sales.invoice')}</th>
