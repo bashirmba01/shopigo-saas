@@ -105,7 +105,7 @@ export default function PinLogin() {
   };
 
   return (
-    <div className="min-h-screen grid place-items-center bg-bg text-ink px-4 py-10 relative overflow-hidden">
+    <div className="min-h-dvh grid place-items-center bg-bg text-ink px-4 py-10 relative overflow-hidden">
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="absolute -top-32 start-1/4 w-96 h-96 rounded-full bg-emerald-500/15 blur-3xl" />
         <div className="absolute -bottom-40 end-1/5 w-96 h-96 rounded-full bg-[#d4af37]/10 blur-3xl" />
