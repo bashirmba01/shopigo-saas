@@ -471,7 +471,7 @@ export default function Login() {
               <button
                 type="button"
                 onClick={() => setMode('password')}
-                className={`text-xs font-bold text-[#e3c565] hover:underline cursor-pointer ${fontCls}`}
+                className={`text-xs font-bold text-amber-700 dark:text-[#e3c565] hover:underline cursor-pointer ${fontCls}`}
               >
                 {t('login.otherUser')}
               </button>
