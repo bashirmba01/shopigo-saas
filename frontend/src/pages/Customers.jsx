@@ -662,7 +662,7 @@ export default function Customers() {
       />
 
       {/* Detail drawer */}
-      <Modal open={!!detail || detailLoading} onClose={() => setDetail(null)} title={customer ? customer.name : t('cust.title')} wide>
+      <Modal open={!!detail || detailLoading} onClose={() => setDetail(null)} title={customer ? customer.name : t('cust.title')} xl>
         {detailLoading || !detail ? (
           <div className="space-y-3">
             <Skeleton className="h-8" /><Skeleton className="h-24" /><Skeleton className="h-24" />
@@ -729,7 +729,7 @@ export default function Customers() {
               <p className="text-sm text-muted py-6 text-center">{t('cust.noLedger')}</p>
             ) : (
               <div className="overflow-x-auto card">
-                <table className="w-full min-w-[640px]">
+                <table className="w-full min-w-[560px]">
                   <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
                     <tr>
                       <th className="th">{t('cust.date')}</th>
@@ -748,9 +748,9 @@ export default function Customers() {
                           <div className="font-semibold">{r.description || '—'}</div>
                           {r.ref && <div className="text-xs text-muted font-mono">{r.ref}</div>}
                         </td>
-                        <td className="td text-end font-mono">{r.debit ? fmtRs(r.debit) : '—'}</td>
-                        <td className="td text-end font-mono text-success">{r.credit ? fmtRs(r.credit) : '—'}</td>
-                        <td className="td text-end font-mono font-bold">{fmtRs(r.running)}</td>
+                        <td className="td text-end font-mono whitespace-nowrap">{r.debit ? fmtRs(r.debit) : '—'}</td>
+                        <td className="td text-end font-mono text-success whitespace-nowrap">{r.credit ? fmtRs(r.credit) : '—'}</td>
+                        <td className="td text-end font-mono font-bold whitespace-nowrap">{fmtRs(r.running)}</td>
                         <td className="td text-end whitespace-nowrap">
                           {r.proof_url ? (
                             <button
@@ -838,7 +838,7 @@ export default function Customers() {
                 type="file"
                 accept="image/jpeg,image/png,image/webp,application/pdf"
                 onChange={(e) => pickProof(e.target.files?.[0], setProofFile, setProofPreview)}
-                className="input !py-2 text-sm"
+                className="input file-input !py-2 text-sm"
               />
               <p className="text-xs text-muted">{t('cust.proofHint')}</p>
               {proofPreview && (
@@ -885,7 +885,7 @@ export default function Customers() {
                 type="file"
                 accept="image/jpeg,image/png,image/webp,application/pdf"
                 onChange={(e) => pickProof(e.target.files?.[0], setAttachFile, null)}
-                className="input !py-2 text-sm"
+                className="input file-input !py-2 text-sm"
               />
               <p className="text-xs text-muted">{t('cust.proofHint')}</p>
               {attachFile && <p className="text-xs font-mono text-muted truncate">{attachFile.name}</p>}
