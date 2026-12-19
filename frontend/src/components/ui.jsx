@@ -19,10 +19,7 @@ export function Button({ variant = 'primary', className, ...props }) {
   return (
     <button
       className={cx(
-        'inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-[8px] transition active:scale-[0.97] text-[15px]',
-        // Disabled must LOOK disabled: faded, desaturated, flat, no
-        // hover/press feedback (Round 11 QA: disabled looked enabled).
-        'disabled:opacity-40 disabled:saturate-50 disabled:shadow-none disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:bg-inherit',
+        'inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-[8px] transition active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed text-[15px]',
         styles[variant],
         className
       )}
@@ -57,7 +54,7 @@ export function Select({ className, children, ...props }) {
 }
 
 // ---------- Modal ----------
-export function Modal({ open, onClose, title, children, wide = false, xl = false, footer }) {
+export function Modal({ open, onClose, title, children, wide = false, footer }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => e.key === 'Escape' && onClose?.();
@@ -78,7 +75,7 @@ export function Modal({ open, onClose, title, children, wide = false, xl = false
         aria-modal="true"
         className={cx(
           'relative my-auto w-full bg-white dark:bg-[#151b22] rounded-[12px] border border-[#E5E7EB] dark:border-white/10 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden',
-          xl ? 'max-w-5xl' : wide ? 'max-w-3xl' : 'max-w-lg'
+          wide ? 'max-w-3xl' : 'max-w-lg'
         )}
       >
         {title && (
@@ -148,7 +145,7 @@ export function CardSkeleton({ className }) {
 export function EmptyState({ icon, title, message, actionLabel, onAction }) {
   return (
     <div className="card p-10 flex flex-col items-center text-center gap-3">
-      <div className="w-14 h-14 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent-strong">
+      <div className="w-14 h-14 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent">
         {icon}
       </div>
       <h3 className="text-lg font-bold text-[#111418] dark:text-gray-100">{title}</h3>
@@ -171,7 +168,7 @@ export function AnimatedCounter({ value, format }) {
 // ---------- Stat card ----------
 export function StatCard({ title, value, format, sub, icon, tone = 'accent' }) {
   const tones = {
-    accent: 'bg-accent-light dark:bg-accent/15 text-accent-strong',
+    accent: 'bg-accent-light dark:bg-accent/15 text-accent',
     blue: 'bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400',
     amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400',
     red: 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400',
@@ -282,7 +279,7 @@ export function Badge({ tone = 'gray', children, className }) {
     green: 'bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400',
     amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400',
     red: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400',
-    accent: 'bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent-strong',
+    accent: 'bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent',
   };
   return (
     <span className={cx('inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold', tones[tone], className)}>
@@ -314,6 +311,9 @@ export function ImageUpload({
   shape = 'square', // 'square' | 'circle' | 'rect'
   className = '',
   disabled = false,
+  // Logo mode: accept large originals (up to 10MB), downscale client-side to
+  // max 1024px, and hand back a data URL instead of a server upload.
+  downscale = false,
 }) {
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -324,6 +324,18 @@ export function ImageUpload({
   const uploadFile = async (file) => {
     if (!file || disabled) return;
     setErr('');
+    if (downscale) {
+      setUploading(true);
+      try {
+        const { downscaleLogoFile } = await import('../utils/logo.js');
+        onChange(await downscaleLogoFile(file));
+      } catch (e) {
+        setErr(e.message || 'Upload failed');
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
     if (!IMAGE_TYPES.includes(file.type)) {
       setErr('JPG, PNG, or WEBP only');
       return;
