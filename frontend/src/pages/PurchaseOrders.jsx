@@ -475,7 +475,7 @@ export default function PurchaseOrders() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className={cx('text-2xl font-extrabold text-[#111418] dark:text-gray-100', fontCls)}>{t('po.title')}</h1>
         <Button onClick={() => setFormOpen(true)}>
           <IconPlus className="w-5 h-5" /> {t('po.new')}
@@ -522,7 +522,7 @@ export default function PurchaseOrders() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px]">
+            <table className="w-full min-w-[760px] table-sticky-first">
               <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
                 <tr>
                   <th className="th">{t('po.poNo')}</th>

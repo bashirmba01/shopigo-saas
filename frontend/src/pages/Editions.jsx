@@ -368,7 +368,7 @@ export default function Editions() {
   };
 
   return (
-    <div className="editions-root min-h-screen w-full relative overflow-x-hidden bg-gradient-to-br from-[#0c1e3f] via-[#132c57] to-[#0a1833]">
+    <div className="editions-root preserve-dark min-h-dvh w-full relative overflow-x-hidden bg-gradient-to-br from-[#0c1e3f] via-[#132c57] to-[#0a1833]">
       {/* ── HEADER ─────────────────────────────────────────────────── */}
       <header className="sticky top-0 z-30 bg-[#061533]/95 backdrop-blur-md border-b border-blue-200/15 px-3 sm:px-8 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">

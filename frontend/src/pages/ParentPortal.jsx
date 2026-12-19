@@ -158,7 +158,7 @@ export default function ParentPortal() {
       : '';
 
   return (
-    <div className="min-h-screen bg-bg text-ink p-4 md:p-8 transition-colors duration-200">
+    <div className="min-h-dvh bg-bg text-ink p-4 md:p-8 transition-colors duration-200">
       <div className="max-w-4xl mx-auto space-y-6">
         {/* Header Branding */}
         <div className="text-center space-y-2">

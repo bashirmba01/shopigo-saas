@@ -29,9 +29,9 @@ export function Button({ variant = 'primary', className, ...props }) {
 }
 
 // ---------- Form ----------
-export function Field({ label, children, hint }) {
+export function Field({ label, children, hint, className }) {
   return (
-    <label className="block">
+    <label className={cx('block min-w-0', className)}>
       <span className="block text-sm font-semibold mb-1.5 text-gray-700 dark:text-gray-300">
         {label}
       </span>
@@ -59,7 +59,13 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
     if (!open) return;
     const onKey = (e) => e.key === 'Escape' && onClose?.();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Lock background scroll while the dialog is up (mobile-safe).
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -74,17 +80,17 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
         role="dialog"
         aria-modal="true"
         className={cx(
-          'relative my-auto w-full bg-white dark:bg-[#151b22] rounded-[12px] border border-[#E5E7EB] dark:border-white/10 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden',
-          wide ? 'max-w-3xl' : 'max-w-lg'
+          'relative my-auto w-full max-w-[95vw] bg-white dark:bg-[#151b22] rounded-[12px] border border-[#E5E7EB] dark:border-white/10 shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden',
+          wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'
         )}
       >
         {title && (
-          <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] dark:border-white/10">
-            <h2 className="text-lg font-bold text-[#111418] dark:text-gray-100">{title}</h2>
+          <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#E5E7EB] dark:border-white/10">
+            <h2 className="min-w-0 text-base sm:text-lg font-bold text-[#111418] dark:text-gray-100 break-words">{title}</h2>
             <button
               onClick={onClose}
               aria-label="Close"
-              className="w-10 h-10 grid place-items-center rounded-[8px] text-muted hover:bg-gray-100 dark:hover:bg-white/10"
+              className="w-10 h-10 shrink-0 grid place-items-center rounded-[8px] text-muted hover:bg-gray-100 dark:hover:bg-white/10"
             >
               <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <line x1="18" y1="6" x2="6" y2="18" />
@@ -93,9 +99,9 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
             </button>
           </div>
         )}
-        <div className="px-6 py-5 overflow-y-auto flex-1 min-h-0">{children}</div>
+        <div className="px-4 sm:px-6 py-4 sm:py-5 overflow-y-auto overscroll-contain flex-1 min-h-0">{children}</div>
         {footer && (
-          <div className="shrink-0 px-6 py-4 border-t border-[#E5E7EB] dark:border-white/10 flex flex-wrap justify-end gap-3 bg-white dark:bg-[#151b22]">
+          <div className="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-t border-[#E5E7EB] dark:border-white/10 flex flex-wrap justify-end gap-2.5 sm:gap-3 bg-white dark:bg-[#151b22] [&>*]:flex-1 sm:[&>*]:flex-none">
             {footer}
           </div>
         )}
@@ -174,15 +180,15 @@ export function StatCard({ title, value, format, sub, icon, tone = 'accent' }) {
     red: 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400',
   };
   return (
-    <div className="card lift p-5 flex items-start justify-between gap-4">
-      <div>
-        <p className="text-sm font-medium text-muted">{title}</p>
-        <p className="text-[32px] leading-tight font-extrabold font-mono text-[#111418] dark:text-gray-100 mt-1">
+    <div className="card lift p-4 sm:p-5 flex items-start justify-between gap-3 sm:gap-4 min-w-0">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-muted truncate">{title}</p>
+        <p className="text-[22px] sm:text-[32px] leading-tight font-extrabold font-mono text-[#111418] dark:text-gray-100 mt-1 truncate">
           <AnimatedCounter value={value} format={format} />
         </p>
         {sub && <p className="text-xs text-muted mt-1">{sub}</p>}
       </div>
-      <div className={cx('w-12 h-12 rounded-[12px] grid place-items-center shrink-0', tones[tone])}>
+      <div className={cx('w-10 h-10 sm:w-12 sm:h-12 rounded-[12px] grid place-items-center shrink-0', tones[tone])}>
         {icon}
       </div>
     </div>

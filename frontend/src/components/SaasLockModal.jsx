@@ -63,7 +63,7 @@ export default function SaasLockModal({ cache, onUnlocked }) {
 
   return (
     <div className="preserve-dark fixed inset-0 z-[120] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 text-slate-100">
-      <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-emerald-500/35 p-6 shadow-2xl space-y-4">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl bg-slate-900 border border-emerald-500/35 p-5 sm:p-6 shadow-2xl space-y-4">
         <div>
           <span className="inline-block text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 mb-1.5">
             {isRevoked ? tr('PORTAL REVOKED', 'پورٹل منسوخ') : tr('SUBSCRIPTION REQUIRED', 'سبسکرپشن درکار ہے')}

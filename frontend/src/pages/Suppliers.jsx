@@ -170,12 +170,12 @@ function RateHistory({ purchases, t }) {
         <p className="text-sm font-bold text-[#111418] dark:text-gray-100 mb-3">
           {product} — {t('sup.rateTrend')}
         </p>
-        <div className="h-64" dir="ltr">
+        <div className="h-64 overflow-hidden" dir="ltr">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={series} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.15} />
-              <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-              <YAxis tick={{ fontSize: 12 }} tickFormatter={(v) => `Rs ${v}`} />
+              <XAxis dataKey="date" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={28} angle={-20} textAnchor="end" height={44} />
+              <YAxis tick={{ fontSize: 11 }} width={52} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `Rs ${Math.round(v / 100) / 10}k` : `Rs ${v}`)} />
               <Tooltip
                 formatter={(v) => [fmtRs(v), t('sup.total')]}
                 contentStyle={{ borderRadius: 8 }}
@@ -332,7 +332,7 @@ export default function Suppliers() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className={cx('text-2xl font-extrabold text-[#111418] dark:text-gray-100', fontCls)}>{t('sup.title')}</h1>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={() => setImportOpen(true)}>
@@ -381,7 +381,7 @@ export default function Suppliers() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px]">
+            <table className="w-full min-w-[720px] table-sticky-first">
               <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
                 <tr>
                   <th className="th">{t('sup.name')}</th>

@@ -690,11 +690,11 @@ export default function DistributionManager() {
       </div>
 
       {/* 2. TOP NEON KPI CARDS */}
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="p-4 rounded-3xl bg-slate-900/90 border border-amber-500/40 shadow-xl shadow-amber-500/5 space-y-1">
           <span className="text-[11px] text-slate-400 font-bold block">{t("Today's Bookings", 'آج کے بک شدہ آرڈرز')}</span>
           <div className="flex items-baseline gap-2">
-            <span className="text-xl font-black text-amber-400 font-mono">
+            <span className="text-lg sm:text-xl font-black truncate text-amber-400 font-mono">
               {fmtRs(stats?.today_orders_amount || 0)}
             </span>
           </div>
@@ -706,7 +706,7 @@ export default function DistributionManager() {
         <div className="p-4 rounded-3xl bg-slate-900/90 border border-rose-500/40 shadow-xl shadow-rose-500/5 space-y-1">
           <span className="text-[11px] text-slate-400 font-bold block">{t('Pending Packing', 'پیکنگ کے منتظر')}</span>
           <div className="flex items-baseline gap-2">
-            <span className="text-xl font-black text-rose-400 font-mono">
+            <span className="text-lg sm:text-xl font-black truncate text-rose-400 font-mono">
               {stats?.pending_packing_count || 0}
             </span>
             <span className="text-xs text-rose-300 font-bold">{t('Orders', 'آرڈرز')}</span>
@@ -719,7 +719,7 @@ export default function DistributionManager() {
         <div className="p-4 rounded-3xl bg-slate-900/90 border border-cyan-500/40 shadow-xl shadow-cyan-500/5 space-y-1">
           <span className="text-[11px] text-slate-400 font-bold block">{t('Dispatched on Route', 'گاڑی روانہ (ڈسپیچ)')}</span>
           <div className="flex items-baseline gap-2">
-            <span className="text-xl font-black text-cyan-400 font-mono">
+            <span className="text-lg sm:text-xl font-black truncate text-cyan-400 font-mono">
               {stats?.dispatched_count || 0}
             </span>
             <span className="text-xs text-cyan-300 font-bold">{t('Out for Delivery', 'راستے میں')}</span>
@@ -732,7 +732,7 @@ export default function DistributionManager() {
         <div className="p-4 rounded-3xl bg-slate-900/90 border border-emerald-500/40 shadow-xl shadow-emerald-500/5 space-y-1">
           <span className="text-[11px] text-slate-400 font-bold block">{t('Successfully Delivered', 'کامیاب ڈیلیوری')}</span>
           <div className="flex items-baseline gap-2">
-            <span className="text-xl font-black text-emerald-400 font-mono">
+            <span className="text-lg sm:text-xl font-black truncate text-emerald-400 font-mono">
               {stats?.delivered_count || 0}
             </span>
             <span className="text-xs text-emerald-300 font-bold">{t('Delivered', 'مکمل')}</span>
@@ -745,7 +745,7 @@ export default function DistributionManager() {
         <div className="p-4 rounded-3xl bg-slate-900/90 border border-teal-500/40 shadow-xl shadow-teal-500/5 space-y-1">
           <span className="text-[11px] text-teal-400 font-bold block">📸 {t('Photo Verified Visits', 'تصدیق شدہ وزٹس')}</span>
           <div className="flex items-baseline gap-2">
-            <span className="text-xl font-black text-teal-300 font-mono">
+            <span className="text-lg sm:text-xl font-black truncate text-teal-300 font-mono">
               {stats?.today_photo_verified_visits || 0}
             </span>
             <span className="text-xs text-teal-400 font-bold">{t('Shops', 'دکانیں')}</span>
@@ -758,7 +758,7 @@ export default function DistributionManager() {
         <div className="p-4 rounded-3xl bg-slate-900/90 border border-indigo-500/40 shadow-xl shadow-indigo-500/5 space-y-1">
           <span className="text-[11px] text-indigo-400 font-bold block">🚚 {t('Van Trips & Mileage', 'گاڑی ٹرپس و فاصلہ')}</span>
           <div className="flex items-baseline gap-2">
-            <span className="text-xl font-black text-indigo-300 font-mono">
+            <span className="text-lg sm:text-xl font-black truncate text-indigo-300 font-mono">
               {stats?.today_km_travelled || 0}
             </span>
             <span className="text-xs text-indigo-400 font-bold">km</span>
@@ -1961,7 +1961,7 @@ export default function DistributionManager() {
       {/* ========================================================================= */}
       {dispatchModalOrder && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
-          <div className="w-full max-w-md bg-slate-900 rounded-3xl border border-cyan-500/50 p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-slate-900 rounded-3xl border border-cyan-500/50 p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2">
                 <IconTruck className="h-5 w-5 text-cyan-400" />
@@ -2009,7 +2009,7 @@ export default function DistributionManager() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="text-slate-400 block mb-1 font-bold">
                     {t('2. Vehicle Type (گاڑی کی قسم)', 'گاڑی کی قسم')}
@@ -2057,7 +2057,7 @@ export default function DistributionManager() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="text-slate-400 block mb-1 font-bold">{t('Driver / Distributor Name', 'ڈسٹری بیوٹر یا ڈرائیور کا نام')}</label>
                   <input
@@ -2106,7 +2106,7 @@ export default function DistributionManager() {
       {/* ========================================================================= */}
       {deliverModalOrder && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
-          <div className="w-full max-w-md bg-slate-900 rounded-3xl border border-emerald-500/50 p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-slate-900 rounded-3xl border border-emerald-500/50 p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2">
                 <IconCheck className="h-5 w-5 text-emerald-400" />
@@ -2253,7 +2253,7 @@ export default function DistributionManager() {
       {/* ========================================================================= */}
       {detailModalOrder && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
-          <div className="w-full max-w-2xl bg-slate-900 rounded-3xl border border-amber-500/40 p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+          <div className="w-full max-w-2xl bg-slate-900 rounded-3xl border border-amber-500/40 p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92dvh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800 shrink-0">
               <div>
                 <h3 className="font-black text-base text-white flex items-center gap-2">
@@ -2459,7 +2459,7 @@ export default function DistributionManager() {
                     </select>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="text-slate-400 block mb-1 font-bold">{t('Driver Name', 'ڈرائیور کا نام')}</label>
                       <input
@@ -2484,7 +2484,7 @@ export default function DistributionManager() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="text-slate-400 block mb-1 font-bold">{t('Vehicle Type', 'گاڑی کی قسم')}</label>
                       <select
@@ -2565,7 +2565,7 @@ export default function DistributionManager() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="text-slate-400 block mb-1 font-bold">{t('Fuel Filled (Liters)', 'ڈلوایا گیا فیول (لیٹر)')}</label>
                       <input
@@ -2689,7 +2689,7 @@ export default function DistributionManager() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="text-slate-400 block mb-1 font-bold">{t('Fuel Filled on Route (Liters)', 'روٹ پر فیول (لیٹر)')}</label>
                       <input
@@ -2751,7 +2751,7 @@ export default function DistributionManager() {
       {/* ========================================================================= */}
       {previewPhotoModal && (
         <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
-          <div className="relative max-w-3xl w-full bg-slate-900 border border-amber-500/50 rounded-3xl p-4 sm:p-6 shadow-2xl flex flex-col items-center">
+          <div className="relative max-w-3xl w-full max-h-[92dvh] overflow-y-auto bg-slate-900 border border-amber-500/50 rounded-3xl p-4 sm:p-6 shadow-2xl flex flex-col items-center">
             <div className="w-full flex items-center justify-between pb-3 border-b border-slate-800">
               <div>
                 <h3 className="text-base font-black text-white">{previewPhotoModal.title || t('Field Photo Inspection', 'لائیو فیلڈ تصویر')}</h3>

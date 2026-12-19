@@ -32,7 +32,7 @@ export default function OwnerLogin({ onAuthed }) {
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
   return (
-    <div className="min-h-screen grid place-items-center bg-[#F6F7F9] dark:bg-[#0d1117] px-4">
+    <div className="min-h-dvh grid place-items-center bg-[#F6F7F9] dark:bg-[#0d1117] px-4">
       <div className="w-full max-w-[380px]">
         <div className="card p-8">
           <div className="flex items-center gap-3 mb-6">

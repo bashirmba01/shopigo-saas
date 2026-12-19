@@ -342,14 +342,14 @@ export default function Reports() {
 
       <div className="grid lg:grid-cols-[220px_1fr] gap-6 items-start">
         {/* Left: report list */}
-        <div className="card p-2.5 rounded-2xl space-y-1 print:hidden border border-line dark:border-white/10">
+        <div className="card p-2.5 rounded-2xl print:hidden border border-line dark:border-white/10 flex gap-1.5 overflow-x-auto custom-scrollbar lg:block lg:space-y-1 lg:overflow-visible">
           {REPORTS.map((r) => (
             <button
               key={r.id}
               type="button"
               onClick={() => setActiveId(r.id)}
               className={cx(
-                'w-full text-start px-3.5 py-2.5 rounded-xl text-[14px] transition-all min-h-[42px] flex items-center justify-between cursor-pointer',
+                'w-auto lg:w-full shrink-0 whitespace-nowrap text-start px-3.5 py-2.5 rounded-xl text-[14px] transition-all min-h-[44px] flex items-center justify-between gap-2 cursor-pointer',
                 activeId === r.id
                   ? 'bg-gradient-to-r from-lime-400 to-emerald-400 text-slate-950 font-black shadow-md shadow-emerald-500/20'
                   : 'text-gray-700 dark:text-gray-300 font-semibold hover:bg-gray-100 dark:hover:bg-white/[0.06]'
@@ -367,10 +367,10 @@ export default function Reports() {
           <div className="card p-4 flex flex-wrap items-end gap-3 print:hidden">
             {active.dateRange && (
               <>
-                <Field label={t('rep.from')}>
+                <Field label={t('rep.from')} className="flex-1 min-w-[150px]">
                   <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="font-mono" dir="ltr" />
                 </Field>
-                <Field label={t('rep.to')}>
+                <Field label={t('rep.to')} className="flex-1 min-w-[150px]">
                   <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="font-mono" dir="ltr" />
                 </Field>
               </>
@@ -384,7 +384,7 @@ export default function Reports() {
                 />
               </Field>
             )}
-            <div className="ms-auto flex gap-2">
+            <div className="ms-auto flex gap-2 w-full sm:w-auto [&>*]:flex-1 sm:[&>*]:flex-none">
               <Button variant="secondary" onClick={exportCSV}>
                 {t('rep.export')}
               </Button>
@@ -412,7 +412,7 @@ export default function Reports() {
                 </div>
               ) : activeId === 'profit' && summary ? (
                 <div>
-                  <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-5">
                     <StatCard title={t('rep.revenue')} value={summary.revenue} format={(v) => fmtRs(v)} tone="accent" />
                     <StatCard title={t('rep.cogs')} value={summary.cogs} format={(v) => fmtRs(v)} tone="blue" />
                     <StatCard title={t('rep.expenses')} value={summary.expenses} format={(v) => fmtRs(v)} tone="amber" />
@@ -448,8 +448,8 @@ export default function Reports() {
                       message={t('rep.noDataMsg')}
                     />
                   ) : (
-                    <div className="overflow-x-auto rounded-[10px] border border-[#E5E7EB] dark:border-white/10">
-                      <table className="w-full text-sm">
+                    <div className="table-scroll rounded-[10px] border border-[#E5E7EB] dark:border-white/10">
+                      <table className="w-full min-w-[520px] text-sm table-sticky-first">
                         <thead>
                           <tr className="bg-gray-50 dark:bg-white/5">
                             {columns.map((c) => (

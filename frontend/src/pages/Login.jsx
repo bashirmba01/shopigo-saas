@@ -196,7 +196,7 @@ export default function Login() {
   })();
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-3 sm:p-4 relative overflow-x-hidden bg-bg text-ink">
+    <div className="min-h-dvh w-full flex items-center justify-center p-3 sm:p-4 relative overflow-x-hidden bg-bg text-ink">
       {/* Charcoal backdrop with emerald + gold glows (no heavy 3D — shop PCs) */}
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="absolute inset-0 bg-gradient-to-br from-[#0b0f0e] via-[#0e1713] to-[#0b0f0e]" />
@@ -221,7 +221,7 @@ export default function Login() {
           <button
             type="button"
             onClick={() => setTheme(dark ? 'light' : 'awais')}
-            className="px-2.5 py-1.5 rounded-xl bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 border border-slate-900/10 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 border border-slate-900/10 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
           >
             <span aria-hidden>{dark ? '☀️' : '🌙'}</span>
             <span className={fontCls}>{dark ? t('login.light') : t('login.dark')}</span>
@@ -229,7 +229,7 @@ export default function Login() {
           <button
             type="button"
             onClick={cycleLang}
-            className="px-2.5 py-1.5 rounded-xl bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 border border-slate-900/10 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 border border-slate-900/10 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
           >
             🌐 <span>{LANG_LABEL[lang] || 'English'}</span>
           </button>
@@ -500,7 +500,7 @@ export default function Login() {
       {/* Password & User ID Recovery Modal */}
       {showRecovery && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-surface border border-emerald-500/30 p-5 shadow-2xl space-y-3.5 text-xs text-ink">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl bg-surface border border-emerald-500/30 p-5 shadow-2xl space-y-3.5 text-xs text-ink">
             <div className="flex items-center justify-between border-b border-line pb-2.5">
               <h3 className={`font-black text-sm text-ink ${fontCls}`}>{t('login.recoveryTitle')}</h3>
               <button type="button" onClick={() => setShowRecovery(false)} className="px-2 py-1 rounded-lg text-muted hover:text-ink hover:bg-slate-900/5 dark:hover:bg-white/10 font-bold cursor-pointer" aria-label={t('common.close')}>×</button>

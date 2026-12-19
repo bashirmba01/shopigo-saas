@@ -257,7 +257,7 @@ export default function PublicFoodMenu() {
   };
 
   return (
-    <div className="preserve-dark min-h-screen bg-slate-950 text-white font-sans selection:bg-amber-500 selection:text-black">
+    <div className="preserve-dark min-h-dvh bg-slate-950 text-white font-sans selection:bg-amber-500 selection:text-black">
       {/* 1. TOP HERO & RESTAURANT BANNER */}
       <header className="relative bg-gradient-to-b from-slate-900 via-slate-900/90 to-slate-950 border-b border-slate-800/80 pb-6 pt-5 px-4 sm:px-8">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -884,7 +884,7 @@ export default function PublicFoodMenu() {
       {/* 7. ORDER PLACED SUCCESS MODAL (WITH LIVE TRACKING LINK) */}
       {placedOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 text-center space-y-5 shadow-2xl">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-6 text-center space-y-5 shadow-2xl">
             <div className="w-16 h-16 rounded-3xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center text-3xl mx-auto shadow-lg shadow-emerald-500/20">
               ✓
             </div>

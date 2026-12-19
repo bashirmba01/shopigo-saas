@@ -154,7 +154,21 @@ export default function Shell() {
 
   useEffect(() => {
     setMobileMenuOpen(false);
+    setShowSuiteMenu(false);
+    setShowThemeMenu(false);
   }, [pathname]);
+
+  // Esc closes the mobile drawer and topbar menus.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      setMobileMenuOpen(false);
+      setShowSuiteMenu(false);
+      setShowThemeMenu(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Initialize live sync
   useEffect(() => {
@@ -286,7 +300,7 @@ export default function Shell() {
 
   return (
     <SearchCtx.Provider value={{ q, setQ }}>
-      <div className="flex h-screen overflow-hidden bg-bg dark:bg-[#0c1116] text-[#111418] dark:text-gray-100">
+      <div className="flex h-dvh overflow-hidden bg-bg dark:bg-[#0c1116] text-[#111418] dark:text-gray-100">
         {/* Desktop Sidebar */}
         <aside className="hidden md:flex w-56 lg:w-64 shrink-0 bg-white dark:bg-slate-950 border-e border-slate-200 dark:border-slate-800/80 flex-col select-none transition-colors shadow-sm">
           <Logo storeName={storeName} storeLogo={storeLogo} logoScale={logoScale} currentSuite={currentSuite} lang={lang} />
@@ -437,12 +451,12 @@ export default function Shell() {
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   aria-label="Close Menu"
-                  className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  className="w-10 h-10 grid place-items-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
                   ✕
                 </button>
               </div>
-              <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto custom-scrollbar">
+              <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto overscroll-contain custom-scrollbar">
                 {NAV_GROUPS.map((group, gi) => {
                   const visible = group.items.filter(
                     (item) =>
@@ -523,7 +537,8 @@ export default function Shell() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open Navigation Menu"
-              className="md:hidden p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
+              aria-expanded={mobileMenuOpen}
+              className="md:hidden w-10 h-10 grid place-items-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
             >
               <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                 <line x1="3" y1="6" x2="21" y2="6" />
@@ -532,14 +547,14 @@ export default function Shell() {
               </svg>
             </button>
 
-            <div className="relative flex-1 min-w-[110px] sm:min-w-[180px] max-w-sm">
+            <div className="relative flex-1 min-w-0 sm:min-w-[180px] max-w-sm">
               <IconSearch className="w-4 h-4 sm:w-5 sm:h-5 absolute start-2.5 sm:start-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
               <input
                 id="global-search"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder={`${t('common.search')} (⌘K)`}
-                className="input !min-h-[38px] sm:!min-h-[42px] ps-8 sm:ps-10 pe-2.5 text-xs sm:text-sm"
+                className="input !min-h-[40px] sm:!min-h-[42px] ps-8 sm:ps-10 pe-2.5 text-xs sm:text-sm"
               />
             </div>
 
@@ -549,7 +564,8 @@ export default function Shell() {
                 <button
                   type="button"
                   onClick={() => setShowSuiteMenu((m) => !m)}
-                  className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700/80 border border-slate-300 dark:border-slate-700 text-xs font-bold transition shadow-xs cursor-pointer whitespace-nowrap"
+                  aria-expanded={showSuiteMenu}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700/80 border border-slate-300 dark:border-slate-700 text-xs font-bold transition shadow-xs cursor-pointer whitespace-nowrap"
                   title={lang === 'ur' ? 'کاروباری ماڈل تبدیل کریں' : 'Switch Business Suite'}
                 >
                   <span className="text-base">{currentSuite.icon}</span>
@@ -561,7 +577,7 @@ export default function Shell() {
 
                 {showSuiteMenu && (
                   <div
-                    className="absolute start-0 sm:start-auto sm:end-0 mt-2 w-72 sm:w-80 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-2 z-50 space-y-1.5 animate-modal-pop"
+                    className="absolute end-0 mt-2 w-[calc(100vw-2rem)] max-w-80 sm:w-80 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-2 z-50 space-y-1.5 animate-modal-pop"
                     onMouseLeave={() => setShowSuiteMenu(false)}
                   >
                     <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
@@ -649,18 +665,19 @@ export default function Shell() {
               {/* Language switcher */}
               <button
                 onClick={() => setLang(lang === 'en' ? 'ur' : 'en')}
-                className="min-h-[36px] px-2 rounded-[8px] text-xs font-bold text-muted hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1 border border-transparent hover:border-line dark:hover:border-white/10 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[40px] px-2 rounded-[8px] text-xs font-bold text-muted hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1 border border-transparent hover:border-line dark:hover:border-white/10 cursor-pointer whitespace-nowrap shrink-0"
                 aria-label="Language"
               >
                 <IconGlobe className="w-4 h-4 shrink-0" />
                 <span>{lang === 'en' ? 'اردو' : 'EN'}</span>
               </button>
 
-              {/* 5-Theme Selector Menu */}
-              <div className="relative shrink-0">
+              {/* 5-Theme Selector Menu (secondary: hidden on phones, theme stays in Settings) */}
+              <div className="relative shrink-0 hidden sm:block">
                 <button
                   onClick={() => setShowThemeMenu((m) => !m)}
-                  className="min-h-[36px] px-2 sm:px-2.5 rounded-[8px] text-xs font-bold text-muted hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1.5 border border-line dark:border-white/10 cursor-pointer whitespace-nowrap"
+                  aria-expanded={showThemeMenu}
+                  className="min-h-[40px] px-2 sm:px-2.5 rounded-[8px] text-xs font-bold text-muted hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1.5 border border-line dark:border-white/10 cursor-pointer whitespace-nowrap"
                   aria-label="Select theme"
                   title="Change Theme (5 Themes)"
                 >
@@ -722,28 +739,28 @@ export default function Shell() {
           </main>
 
           {/* Mobile Bottom Navigation Bar */}
-          <nav className="md:hidden h-14 w-full bg-surface dark:bg-[#12181f] border-t border-line dark:border-white/10 grid grid-cols-5 items-center px-1 z-40 shrink-0">
-            <NavLink to="/" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0", isActive ? "text-accent" : "text-muted")}>
+          <nav className="md:hidden min-h-14 pb-[env(safe-area-inset-bottom)] w-full bg-surface dark:bg-[#12181f] border-t border-line dark:border-white/10 grid grid-cols-5 items-center px-1 z-40 shrink-0" aria-label="Mobile">
+            <NavLink to="/" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent" : "text-muted")}>
               <IconDashboard className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-full">{t('nav.dashboard')}</span>
             </NavLink>
-            <NavLink to="/pos" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0", isActive ? "text-accent" : "text-muted")}>
+            <NavLink to="/pos" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent" : "text-muted")}>
               <IconPOS className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-full">{t('nav.pos')}</span>
             </NavLink>
             <button
               type="button"
               onClick={() => setShowScanner(true)}
-              className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 mx-auto px-2.5 rounded-xl text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 -mt-2 shadow-md cursor-pointer"
+              className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 mx-auto px-2.5 rounded-xl min-h-[44px] min-w-[52px] text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 -mt-2 shadow-md cursor-pointer"
             >
               <span className="text-sm leading-none">📷</span>
               <span>{lang === 'ur' ? 'اسکین' : 'Scan'}</span>
             </button>
-            <NavLink to="/sales" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0", isActive ? "text-accent" : "text-muted")}>
+            <NavLink to="/sales" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent" : "text-muted")}>
               <IconReceipt className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-full">{t('nav.sales')}</span>
             </NavLink>
-            <NavLink to="/settings" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0", isActive ? "text-accent" : "text-muted")}>
+            <NavLink to="/settings" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent" : "text-muted")}>
               <IconGear className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-full">{t('nav.settings')}</span>
             </NavLink>

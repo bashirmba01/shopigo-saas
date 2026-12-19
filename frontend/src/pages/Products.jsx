@@ -655,7 +655,7 @@ export default function Products() {
             type="button"
             onClick={() => setProdTab(id)}
             className={cx(
-              'px-4 py-2 rounded-2xl text-xs border transition cursor-pointer',
+              'px-4 py-2 min-h-[40px] rounded-2xl text-xs border transition cursor-pointer',
               prodTab === id
                 ? 'bg-gradient-to-r from-lime-400 to-emerald-400 text-slate-950 border-transparent font-black shadow-md shadow-emerald-500/20'
                 : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 font-bold hover:border-emerald-500'
@@ -720,12 +720,12 @@ export default function Products() {
               </Select>
             </Field>
             <div className="flex gap-2">
-              <Input type="number" min="1" value={trfForm.qty} onChange={(e) => setTrfForm((f) => ({ ...f, qty: e.target.value }))} className="font-mono w-20" placeholder="Qty" />
-              <Button type="submit" disabled={trfBusy}>{trfBusy ? '…' : 'Transfer'}</Button>
+              <Input type="number" min="1" value={trfForm.qty} onChange={(e) => setTrfForm((f) => ({ ...f, qty: e.target.value }))} className="font-mono w-20 shrink-0" placeholder="Qty" />
+              <Button type="submit" disabled={trfBusy} className="flex-1 sm:flex-none">{trfBusy ? '…' : 'Transfer'}</Button>
             </div>
           </form>
           <div className="card overflow-x-auto">
-            <table className="w-full min-w-[560px]">
+            <table className="w-full min-w-[560px] table-sticky-first">
               <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
                 <tr>
                   <th className="th">Product</th>
@@ -791,7 +791,7 @@ export default function Products() {
             <Input value={serialSearch} onChange={(e) => setSerialSearch(e.target.value)} placeholder="Search IMEI, serial number, product, or invoice..." />
           </div>
           <div className="card overflow-x-auto">
-            <table className="w-full min-w-[600px]">
+            <table className="w-full min-w-[600px] table-sticky-first">
               <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
                 <tr>
                   <th className="th">IMEI / Serial</th>
@@ -866,7 +866,7 @@ export default function Products() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px]">
+            <table className="w-full min-w-[760px] table-sticky-first">
               <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
                 <tr>
                   <th className="th">{t('prod.name')}</th>

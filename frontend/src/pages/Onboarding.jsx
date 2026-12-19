@@ -270,7 +270,7 @@ export default function Onboarding() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#0d1117] px-4 py-10">
+    <div className="min-h-dvh bg-[#F6F7F9] dark:bg-[#0d1117] px-4 py-10">
       <div className="max-w-2xl mx-auto">
         <h1 className={cx('text-2xl font-extrabold text-[#111418] dark:text-gray-100 text-center mb-2', fontCls)}>
           {t('ob.title')}
