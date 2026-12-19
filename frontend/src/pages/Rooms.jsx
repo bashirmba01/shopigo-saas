@@ -424,7 +424,7 @@ function RoomsInner() {
                   className={cx(
                     'flex-1 min-h-[48px] rounded-[8px] border font-bold text-sm flex items-center justify-center gap-2',
                     payMethod === m.id
-                      ? 'border-accent bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent'
+                      ? 'border-accent bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent-strong'
                       : 'border-line dark:border-white/10 text-gray-500 dark:text-gray-400'
                   )}
                 >
@@ -460,7 +460,7 @@ function RoomsInner() {
                   className="card p-2.5 text-start hover:border-accent transition active:scale-[.97]"
                 >
                   <div className="text-sm font-bold truncate">{p.name}</div>
-                  <div className="font-mono text-sm text-accent-dark dark:text-accent font-bold">{fmtRs(p.sale_rate)}</div>
+                  <div className="font-mono text-sm text-accent-dark dark:text-accent-strong font-bold">{fmtRs(p.sale_rate)}</div>
                 </button>
               ))}
             </div>
