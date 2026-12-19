@@ -486,7 +486,7 @@ export default function FieldOrderBooker() {
   }, [achievedSales, activeBooker]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-2 sm:p-4 max-w-5xl mx-auto space-y-4 font-sans pb-24 transition-colors">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 p-2 sm:p-4 max-w-5xl mx-auto space-y-4 font-sans pb-24 transition-colors">
       {/* 1. TOP HEADER & ORDER BOOKER IDENTITY BAR */}
       <div className="bg-white dark:bg-gradient-to-r dark:from-slate-900 dark:via-indigo-950 dark:to-slate-900 border border-slate-200 dark:border-indigo-500/30 rounded-3xl p-4 shadow-sm dark:shadow-2xl relative overflow-hidden text-slate-900 dark:text-white">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10">
@@ -1256,7 +1256,7 @@ export default function FieldOrderBooker() {
       {/* ========================================================================= */}
       {cartOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 dark:bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
-          <div className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-amber-500/40 p-5 shadow-2xl space-y-4 max-h-[90vh] flex flex-col text-slate-900 dark:text-white">
+          <div className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-amber-500/40 p-5 shadow-2xl space-y-4 max-h-[92dvh] flex flex-col text-slate-900 dark:text-white">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-2">
                 <IconReceipt className="h-5 w-5 text-amber-500" />
@@ -1264,7 +1264,7 @@ export default function FieldOrderBooker() {
                   {t('Review Distribution Order', 'آرڈر کی تفصیل چیک کریں')}
                 </h3>
               </div>
-              <button onClick={() => setCartOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer">
+              <button onClick={() => setCartOpen(false)} className="w-10 h-10 grid place-items-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer shrink-0">
                 <IconX className="h-5 w-5" />
               </button>
             </div>
@@ -1410,7 +1410,7 @@ export default function FieldOrderBooker() {
       {/* ========================================================================= */}
       {newShopModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
-          <div className="w-full max-w-md bg-slate-900 rounded-3xl border border-amber-500/40 p-5 shadow-2xl space-y-4">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-slate-900 rounded-3xl border border-amber-500/40 p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <div className="flex items-center gap-2">
                 <span className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
@@ -1436,7 +1436,7 @@ export default function FieldOrderBooker() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="text-slate-400 block mb-1">{t('Shopkeeper / Owner Name', 'دکاندار کا نام')}</label>
                   <input
@@ -1508,7 +1508,7 @@ export default function FieldOrderBooker() {
       {/* ========================================================================= */}
       {orderSuccessModal && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in">
-          <div className="w-full max-w-sm bg-slate-900 rounded-3xl border border-emerald-500/50 p-6 shadow-2xl text-center space-y-4">
+          <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto bg-slate-900 rounded-3xl border border-emerald-500/50 p-5 sm:p-6 shadow-2xl text-center space-y-4">
             <div className="h-16 w-16 rounded-3xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20">
               <IconCheck className="h-8 w-8" />
             </div>
@@ -1590,7 +1590,7 @@ export default function FieldOrderBooker() {
       {/* Lightbox Photo Preview Modal */}
       {previewPhotoModal && (
         <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="relative max-w-2xl w-full bg-slate-900 rounded-3xl border border-slate-700 p-3 overflow-hidden shadow-2xl flex flex-col items-center">
+          <div className="relative max-w-2xl w-full max-h-[92dvh] overflow-y-auto bg-slate-900 rounded-3xl border border-slate-700 p-3 shadow-2xl flex flex-col items-center">
             <button
               onClick={() => setPreviewPhotoModal(null)}
               className="absolute top-4 right-4 p-2 rounded-xl bg-black/60 text-white hover:bg-black/90 transition z-10 cursor-pointer"
