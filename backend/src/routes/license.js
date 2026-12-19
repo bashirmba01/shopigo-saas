@@ -15,9 +15,14 @@
 //
 // Vendor operations (renew / suspend / change device cap): PATCH
 // /api/license/admin with a tenant-admin token.
+import rateLimit from 'express-rate-limit';
 import { query, nowIso } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireRole, requireTenant } from '../auth.js';
+import {
+  CODE_TO_PACK, isV2Key, verifyLicenseKeyV2, verifyLegacyKey, legacyEnabled,
+  licenseKeyHash, maskLicenseKey,
+} from '../licenseCrypto.js';
 
 export const GRACE_DAYS = 7;
 
@@ -114,44 +119,46 @@ async function devicesUsed(licenseId) {
   return Number(r.rows[0].c);
 }
 
-export const MASTER_SALT = 'MBA_SEC_2026_MASTER_SALT_9874';
+// License key cryptography lives in ../licenseCrypto.js (Ed25519 v2 keys,
+// verify-only; legacy MBA keys only behind ALLOW_LEGACY_LICENSE_KEYS=1).
+// The old in-repo signing salt is gone from the activation path.
 
-export function computeLicenseSignature(productCode, expHex, limitsHex, hwidHex) {
-  const raw = `${productCode.toUpperCase()}|${expHex.toUpperCase()}|${limitsHex.toUpperCase()}|${hwidHex.toUpperCase()}|${MASTER_SALT}`;
-  let h1 = 0xdeadbeef ^ raw.length;
-  let h2 = 0x41c6ce57 ^ raw.length;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  const combined = 4294967296 * (2097151 & h2) + (h1 >>> 0);
-  return (combined % 0xffffff).toString(16).toUpperCase().padStart(6, '0');
-}
-
-export const CODE_TO_PACK = {
-  CHK: 'chakki',
-  SCH: 'school',
-  MAD: 'madrasa',
-  PHM: 'pharmacy',
-  GAR: 'garments',
-  GRO: 'grocery',
-  RET: 'retail',
-  RES: 'restaurant',
-  HOT: 'hotel',
-  SRV: 'services',
-  ALL: 'all',
-};
+export { CODE_TO_PACK };
 
 // GET /api/license/edition-info — PUBLIC: get active edition, branding, trial and license status
 export const licenseRouter = newRouter();
 const router = licenseRouter;
 
+// SaaS mode: license routes must not read or write tenant state. edition-info
+// answers a minimal mode marker (the login page tolerates missing fields);
+// every state-changing route 404s. Installer mode passes through.
+router.use((req, res, next) => {
+  if (isInstaller()) return next();
+  if (req.path === '/edition-info' && req.method === 'GET') {
+    return res.json({ ok: true, mode: 'saas' });
+  }
+  return res.status(404).json({ error: 'Not applicable in SaaS mode', mode: 'saas' });
+});
+
+// Brute-force guard for the two public write routes.
+const licenseWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many license attempts — try again later' },
+});
+
 router.get('/edition-info', async (req, res) => {
   try {
-    const tid = (await getDefaultTenantId()) || 1;
+    const tid = await getDefaultTenantId();
+    if (tid == null) {
+      return res.json({
+        ok: true, active_pack: 'chakki', store_name: 'Shopigo',
+        is_licensed: false, license_pack: null,
+        trial_active: false, trial_days_left: 0, trial_used: false, trial_pack: null,
+      });
+    }
     const sRes = await query('SELECT key, value FROM settings WHERE tenant_id = $1', [tid]);
     const sMap = {};
     for (const r of sRes.rows) sMap[r.key] = r.value;
@@ -201,10 +208,13 @@ router.get('/edition-info', async (req, res) => {
 });
 
 // POST /api/license/start-trial {pack, device_id} — PUBLIC: 7-day trial per PC once
-router.post('/start-trial', async (req, res) => {
+router.post('/start-trial', licenseWriteLimiter, async (req, res) => {
   const pack = String((req.body || {}).pack || 'chakki').trim().toLowerCase();
   const deviceId = String((req.body || {}).device_id || '').trim();
-  const tid = (await getDefaultTenantId()) || 1;
+  const tid = await getDefaultTenantId();
+  if (tid == null) {
+    return res.status(409).json({ error: 'No tenant is configured on this box yet', reason: 'no_tenant' });
+  }
 
   const sRes = await query('SELECT key, value FROM settings WHERE tenant_id = $1', [tid]);
   const sMap = {};
@@ -249,76 +259,75 @@ router.post('/start-trial', async (req, res) => {
 // POST /api/license/activate {key, device_id} — PUBLIC. Binds this device to
 // a license key. Must NOT require auth: a blocked box has no usable login,
 // and the box's very first activation happens before anyone can sign in.
-router.post('/activate', async (req, res) => {
+router.post('/activate', licenseWriteLimiter, async (req, res) => {
   const key = String((req.body || {}).key || '').trim();
   const deviceId = String((req.body || {}).device_id || '').trim();
   if (!key || !deviceId) {
     return res.status(400).json({ error: 'key and device_id are required' });
   }
 
-  const cleanDeviceId = deviceId.replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase();
-  const parts = key.split('-');
-
-  // --- CRYPTOGRAPHIC MBA MASTER KEY VERIFICATION ---
-  if (parts.length === 6 && parts[0].toUpperCase() === 'MBA') {
-    const [, prodCodeRaw, expHexRaw, limitsHexRaw, hwidRaw, sigRaw] = parts;
-    const prodCode = prodCodeRaw.toUpperCase();
-    const expHex = expHexRaw.toUpperCase();
-    const limitsHex = limitsHexRaw.toUpperCase();
-    const hwid = hwidRaw.toUpperCase();
-    const sig = sigRaw.toUpperCase();
-
-    const expectedSig = computeLicenseSignature(prodCode, expHex, limitsHex, hwid);
-    if (sig !== expectedSig) {
-      return res.status(400).json({
-        error: 'Invalid license key signature (tampered or invalid key)',
-        reason: 'invalid_signature',
-      });
-    }
-
-    if (cleanDeviceId && hwid !== cleanDeviceId) {
-      return res.status(403).json({
-        error: `This license key is locked to Machine HWID [${hwid}], but this computer's HWID is [${cleanDeviceId}].`,
-        reason: 'hwid_mismatch',
-        expected_hwid: hwid,
-        machine_hwid: cleanDeviceId,
-      });
-    }
-
-    let expiresAt = null;
-    if (expHex !== 'FFFF') {
-      const days = parseInt(expHex, 16);
-      if (!Number.isNaN(days)) {
-        expiresAt = new Date(days * 86400 * 1000).toISOString();
-        if (Date.now() > new Date(expiresAt).getTime()) {
-          return res.status(403).json({
-            error: 'This license key has expired — contact support for renewal',
-            reason: 'expired',
-            expires_at: expiresAt,
-          });
-        }
+  // --- Signed-key verification (Ed25519 v2; legacy MBA only behind flag) ---
+  const isLegacyMba = key.split('-').length === 6 && key.split('-')[0].toUpperCase() === 'MBA';
+  if (isV2Key(key) || isLegacyMba) {
+    let verdict;
+    if (isV2Key(key)) {
+      verdict = verifyLicenseKeyV2(key, deviceId);
+      if (!verdict.ok && verdict.reason === 'public_key_not_configured') {
+        return res.status(503).json({
+          error: 'License verification is not configured on this box (LICENSE_PUBLIC_KEY missing) — contact support',
+          reason: 'public_key_not_configured',
+        });
       }
+    } else {
+      if (!legacyEnabled()) {
+        return res.status(400).json({
+          error: 'This license key format is no longer accepted — contact support for a new key',
+          reason: 'legacy_keys_disabled',
+        });
+      }
+      verdict = verifyLegacyKey(key, deviceId);
+    }
+    if (!verdict.ok) {
+      const status = verdict.reason === 'hwid_mismatch' || verdict.reason === 'expired' ? 403 : 400;
+      return res.status(status).json({
+        error: verdict.reason === 'hwid_mismatch'
+          ? `This license key is locked to Machine HWID [${verdict.expected_hwid}], but this computer's HWID is [${verdict.machine_hwid}].`
+          : verdict.reason === 'expired'
+            ? 'This license key has expired — contact support for renewal'
+            : 'Invalid license key signature (tampered or invalid key)',
+        reason: verdict.reason,
+        ...(verdict.expires_at ? { expires_at: verdict.expires_at } : {}),
+        ...(verdict.expected_hwid ? { expected_hwid: verdict.expected_hwid, machine_hwid: verdict.machine_hwid } : {}),
+      });
     }
 
-    const targetPack = CODE_TO_PACK[prodCode] || 'retail';
-    const limitsVal = parseInt(limitsHex, 16) || 0;
-    const counters = (limitsVal & 0xff) || 3;
+    const targetPack = verdict.pack;
+    const counters = verdict.counters;
+    const expiresAt = verdict.expires_at;
 
-    const tid = (await getDefaultTenantId()) || 1;
+    const tid = await getDefaultTenantId();
+    if (tid == null) {
+      return res.status(409).json({ error: 'No tenant is configured on this box yet', reason: 'no_tenant' });
+    }
 
-    // Upsert into licenses table
-    const existingLic = await query('SELECT id FROM licenses WHERE license_key = $1', [key]);
+    // Keys are stored HASHED (sha256), never raw. A pre-existing raw-key
+    // row (seeded/legacy) is migrated to its hash on activation.
+    const keyHash = licenseKeyHash(key);
+    const existingLic = await query(
+      'SELECT id FROM licenses WHERE license_key = $1 OR license_key = $2',
+      [keyHash, key]
+    );
     let licId;
     if (existingLic.rows[0]) {
       licId = existingLic.rows[0].id;
       await query(
-        "UPDATE licenses SET status = 'active', expires_at = $1, max_devices = $2, last_check_at = $3, tenant_id = $4 WHERE id = $5",
-        [expiresAt, counters, nowIso(), tid, licId]
+        "UPDATE licenses SET license_key = $1, status = 'active', expires_at = $2, max_devices = $3, last_check_at = $4, tenant_id = $5 WHERE id = $6",
+        [keyHash, expiresAt, counters, nowIso(), tid, licId]
       );
     } else {
       const ins = await query(
         "INSERT INTO licenses (license_key, tenant_id, type, status, expires_at, max_devices, last_check_at) VALUES ($1, $2, 'installer', 'active', $3, $4, $5) RETURNING id",
-        [key, tid, expiresAt, counters, nowIso()]
+        [keyHash, tid, expiresAt, counters, nowIso()]
       );
       licId = ins.rows[0].id;
     }
@@ -329,14 +338,15 @@ router.post('/activate', async (req, res) => {
       await query('INSERT INTO license_devices (license_id, device_id) VALUES ($1, $2)', [licId, deviceId]);
     }
 
-    // Update settings table to lock business_pack permanently
+    // Update settings table to lock business_pack permanently.
+    // license_key in settings holds ONLY the masked display value.
     await query(
       `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'business_pack', $2) ON CONFLICT (tenant_id, key) DO UPDATE SET value = excluded.value`,
       [tid, targetPack]
     );
     await query(
       `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'license_key', $2) ON CONFLICT (tenant_id, key) DO UPDATE SET value = excluded.value`,
-      [tid, key]
+      [tid, maskLicenseKey(key)]
     );
     await query(
       `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'license_status', 'active') ON CONFLICT (tenant_id, key) DO UPDATE SET value = excluded.value`,
@@ -353,20 +363,32 @@ router.post('/activate', async (req, res) => {
     return res.json({
       ok: true,
       pack: targetPack,
-      product_code: prodCode,
+      product_code: verdict.product_code,
       expires_at: expiresAt,
       status: 'active',
       devices_used: 1,
       max_devices: counters,
-      message: `MBA License activated! Permanently locked to ${targetPack.toUpperCase()} edition.`,
+      message: `License activated! Permanently locked to ${targetPack.toUpperCase()} edition.`,
     });
   }
 
-  // --- LEGACY INSTALLER KEY LOOKUP ---
-  const r = await query("SELECT * FROM licenses WHERE license_key = $1 AND type = 'installer'", [key]);
+  // --- Pre-issued installer key lookup (rows created by vendor/seed) ---
+  // Match by hash first, then by raw value for rows seeded before hashing;
+  // a raw match is migrated to its hash below.
+  const keyHash = licenseKeyHash(key);
+  const r = await query(
+    "SELECT * FROM licenses WHERE (license_key = $1 OR license_key = $2) AND type = 'installer'",
+    [keyHash, key]
+  );
   const lic = r.rows[0];
   if (!lic) {
     return res.status(404).json({ error: 'Invalid license key', reason: 'no_license' });
+  }
+  // Migrate a pre-hashing raw-key row to its hash so the raw key is not
+  // kept at rest.
+  if (lic.license_key === key) {
+    await query('UPDATE licenses SET license_key = $1 WHERE id = $2', [keyHash, lic.id]);
+    lic.license_key = keyHash;
   }
 
   const tid = await getDefaultTenantId();
@@ -446,7 +468,9 @@ router.get('/status', requireAuth, requireTenant, async (req, res) => {
   const graceUntil = graceUntilOf(lic.expires_at);
   res.json({
     mode: 'installer',
-    key_masked: maskKey(lic.license_key),
+    key_masked: /^[0-9a-f]{64}$/.test(String(lic.license_key || ''))
+      ? `sha256:${String(lic.license_key).slice(0, 8)}…`
+      : maskKey(lic.license_key),
     status: lic.status,
     expires_at: lic.expires_at,
     grace_until: graceUntil ? graceUntil.toISOString() : null,
