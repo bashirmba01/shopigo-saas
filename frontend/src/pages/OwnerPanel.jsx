@@ -166,7 +166,7 @@ export default function OwnerPanel({ onLogout }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] dark:bg-[#0d1117]">
+    <div className="min-h-dvh bg-[#F6F7F9] dark:bg-[#0d1117]">
       {/* Header */}
       <header className="sticky top-0 z-40 bg-white dark:bg-[#151b22] border-b border-[#E5E7EB] dark:border-white/10">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
