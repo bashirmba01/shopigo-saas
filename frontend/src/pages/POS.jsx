@@ -1772,12 +1772,12 @@ export default function POS() {
       )}
       <div className="card p-2 px-3 flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900/90 border border-line shadow-sm shrink-0">
         {/* Station Mode Switcher */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-white/5">
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-white/5 max-w-full overflow-x-auto custom-scrollbar">
           <button
             type="button"
             onClick={() => { setPosStation('counter'); localStorage.setItem('shopigo_pos_station_mode', 'counter'); }}
             className={cx(
-              'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer',
+              'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap min-h-[40px]',
               posStation === 'counter'
                 ? 'bg-amber-500 text-slate-950 shadow-md font-black'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5'
@@ -1790,7 +1790,7 @@ export default function POS() {
             type="button"
             onClick={() => { setPosStation('cashier'); localStorage.setItem('shopigo_pos_station_mode', 'cashier'); }}
             className={cx(
-              'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 relative cursor-pointer',
+              'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 relative cursor-pointer shrink-0 whitespace-nowrap min-h-[40px]',
               posStation === 'cashier'
                 ? 'bg-emerald-600 dark:bg-emerald-700 text-white dark:text-slate-950 shadow-md font-black'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5'
@@ -1808,7 +1808,7 @@ export default function POS() {
             type="button"
             onClick={() => { setPosStation('direct'); localStorage.setItem('shopigo_pos_station_mode', 'direct'); }}
             className={cx(
-              'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer',
+              'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap min-h-[40px]',
               posStation === 'direct'
                 ? 'bg-blue-600 text-white shadow-md font-black'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5'
@@ -1824,7 +1824,7 @@ export default function POS() {
           <button
             type="button"
             onClick={() => setSuiteModalOpen(true)}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-bold transition shadow-xs cursor-pointer"
+            className="inline-flex items-center gap-2 min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-bold transition shadow-xs cursor-pointer whitespace-nowrap"
             title={lang === 'ur' ? 'کاروباری ماڈل تبدیل کریں' : 'Switch Business Suite'}
           >
             <span className="text-base">{suiteMeta.icon}</span>
@@ -1848,12 +1848,12 @@ export default function POS() {
                   }
                 }}
                 placeholder="Token # (e.g. 101)"
-                className="input !min-h-[36px] !py-1 w-32 font-mono text-xs text-center uppercase"
+                className="input !min-h-[40px] !py-1 w-32 shrink-0 font-mono text-xs text-center uppercase"
               />
               <Button
                 variant="secondary"
                 size="sm"
-                className="!min-h-[36px] !px-3 !text-xs font-bold"
+                className="!min-h-[40px] !px-3 !text-xs font-bold"
                 onClick={() => handleQuickTokenLoad(tokenSearch)}
               >
                 ⚡ Load
@@ -1865,7 +1865,7 @@ export default function POS() {
             type="button"
             onClick={() => setPendingTokensOpen(true)}
             className={cx(
-              'px-3.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap',
+              'px-3.5 py-1.5 min-h-[40px] rounded-xl border text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap',
               pendingSlips.length > 0
                 ? 'bg-amber-500/20 border-amber-500/50 text-amber-700 dark:text-amber-300 ring-2 ring-amber-500/20 shadow-md animate-pulse'
                 : 'bg-slate-100 dark:bg-slate-800/80 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -1882,7 +1882,7 @@ export default function POS() {
 
       <div className="flex flex-col md:flex-row gap-3 flex-1 min-h-0 overflow-y-auto md:overflow-hidden">
         {/* ============ LEFT — products (independently scrollable) ============ */}
-        <section className="md:flex-1 min-w-0 flex flex-col gap-2 min-h-[380px] md:min-h-0 md:h-full overflow-hidden">
+        <section className="md:flex-1 min-w-0 flex flex-col gap-2 h-[58dvh] min-h-[340px] shrink-0 md:shrink md:min-h-0 md:h-full overflow-hidden">
           <div className="relative shrink-0">
             <IconSearch className="w-5 h-5 absolute start-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
             <input
@@ -1975,7 +1975,7 @@ export default function POS() {
         </section>
 
         {/* ============ RIGHT CART ============ */}
-        <aside className="w-full md:w-[320px] lg:w-[360px] xl:w-[395px] 2xl:w-[420px] shrink-0 card flex flex-col min-h-[360px] md:min-h-0 md:h-full overflow-hidden shadow-sm">
+        <aside id="pos-cart" className="w-full md:w-[320px] lg:w-[360px] xl:w-[395px] 2xl:w-[420px] shrink-0 card flex flex-col min-h-[360px] md:min-h-0 md:h-full overflow-hidden shadow-sm scroll-mt-2">
           {activeToken && (
             <div className="p-2.5 bg-amber-500/15 border-b border-amber-500/30 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2057,7 +2057,7 @@ export default function POS() {
                     }
                   }
                 }}
-                className="w-full text-xs font-semibold px-2.5 py-2 rounded-xl border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                className="w-full min-h-[44px] text-xs font-semibold px-2.5 py-2 rounded-xl border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
               >
                 <option value="">{t('pos.walkin')} ({lang === 'ur' ? 'کیش واک ان' : 'Walk-in Cash'})</option>
                 {customerList.map((c) => {
@@ -2121,7 +2121,7 @@ export default function POS() {
                   setSelectedCustomer(null);
                 }}
                 placeholder={lang === 'ur' ? 'یا گاہک کا نام ٹائپ کریں...' : 'Or enter custom customer name...'}
-                className="!text-xs !min-h-[34px] !py-1"
+                className="!text-xs !min-h-[40px] !py-1"
               />
             )}
 
@@ -2131,7 +2131,7 @@ export default function POS() {
                 aria-label="Price Tier"
                 value={priceTier}
                 onChange={(e) => applyPriceTierToCart(e.target.value)}
-                className="text-[11px] font-bold px-2 py-1.5 rounded-lg border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300"
+                className="min-w-0 min-h-[40px] text-[11px] font-bold px-2 py-1.5 rounded-lg border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300"
               >
                 <option value="auto">🏷️ {lang === 'ur' ? 'آٹو ریٹ' : 'Auto Rate Slab'}</option>
                 <option value="retail">🛍️ {lang === 'ur' ? 'ریٹیل ریٹ' : 'Retail Price'}</option>
@@ -2142,7 +2142,7 @@ export default function POS() {
                 aria-label="Godown / Warehouse"
                 value={warehouseId}
                 onChange={(e) => setWarehouseId(e.target.value)}
-                className="text-[11px] font-bold px-2 py-1.5 rounded-lg border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300"
+                className="min-w-0 min-h-[40px] text-[11px] font-bold px-2 py-1.5 rounded-lg border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300"
               >
                 {warehouses.map((w) => (
                   <option key={w.id} value={w.id}>🏭 {w.name}</option>
@@ -2218,16 +2218,16 @@ export default function POS() {
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
-                      <button onClick={() => bump(l.key, -1)} aria-label="decrease" className="w-9 h-9 grid place-items-center rounded-[8px] bg-white dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent">
+                      <button onClick={() => bump(l.key, -1)} aria-label="decrease" className="w-10 h-10 shrink-0 grid place-items-center rounded-[8px] bg-white dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent">
                         <IconMinus className="w-4 h-4" />
                       </button>
                       <span className="w-8 text-center font-mono font-bold">{l.qty}</span>
-                      <button onClick={() => bump(l.key, 1)} aria-label="increase" className="w-9 h-9 grid place-items-center rounded-[8px] bg-white dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent">
+                      <button onClick={() => bump(l.key, 1)} aria-label="increase" className="w-10 h-10 shrink-0 grid place-items-center rounded-[8px] bg-white dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent">
                         <IconPlus className="w-4 h-4" />
                       </button>
                     </div>
-                    <div className="w-20 text-end font-mono font-bold text-[15px]">{fmtRs(l.qty * l.rate - (Number(l.lineDisc) || 0))}</div>
-                    <button onClick={() => removeLine(l.key)} aria-label="remove" className="w-9 h-9 grid place-items-center rounded-[8px] text-muted hover:text-danger hover:bg-red-50 dark:hover:bg-red-500/10">
+                    <div className="w-20 shrink-0 text-end font-mono font-bold text-[15px] truncate">{fmtRs(l.qty * l.rate - (Number(l.lineDisc) || 0))}</div>
+                    <button onClick={() => removeLine(l.key)} aria-label="remove" className="w-10 h-10 shrink-0 grid place-items-center rounded-[8px] text-muted hover:text-danger hover:bg-red-50 dark:hover:bg-red-500/10">
                       <IconTrash className="w-4 h-4" />
                     </button>
                   </div>
@@ -2239,7 +2239,7 @@ export default function POS() {
                       value={l.lineDisc || ''}
                       placeholder="0"
                       onChange={(e) => setLineDisc(l.key, e.target.value)}
-                      className="input !min-h-[32px] !py-1 w-24 text-end font-mono !text-xs"
+                      className="input !min-h-[40px] !py-1 w-24 shrink-0 text-end font-mono !text-xs"
                     />
                     {Number(l.lineDisc) > 0 && (
                       <span className="text-xs font-mono text-success">− {fmtRs(l.lineDisc)}</span>
@@ -2286,7 +2286,7 @@ export default function POS() {
                   value={discount || ''}
                   placeholder="0"
                   onChange={(e) => handleDiscountChange(e.target.value)}
-                  className="input !min-h-[32px] !py-1 w-20 text-end font-mono text-xs"
+                  className="input !min-h-[40px] !py-1 w-20 shrink-0 text-end font-mono text-xs"
                 />
               </div>
               <div className="flex items-center justify-between gap-1.5">
@@ -2297,7 +2297,7 @@ export default function POS() {
                   value={taxRate || ''}
                   placeholder="0"
                   onChange={(e) => setTaxRate(Number(e.target.value) || 0)}
-                  className="input !min-h-[32px] !py-1 w-16 text-end font-mono text-xs"
+                  className="input !min-h-[40px] !py-1 w-16 shrink-0 text-end font-mono text-xs"
                 />
               </div>
             </div>
@@ -2320,9 +2320,9 @@ export default function POS() {
                     onChange={(e) => { setPromoInput(e.target.value.toUpperCase()); setPromoError(''); }}
                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyPromo(promoInput); } }}
                     placeholder={t('promo.placeholder')}
-                    className="input !min-h-[32px] !py-1 flex-1 font-mono uppercase text-xs"
+                    className="input !min-h-[40px] !py-1 flex-1 min-w-0 font-mono uppercase text-xs"
                   />
-                  <Button variant="secondary" className="!min-h-[32px] !px-3 !text-xs font-bold" onClick={() => applyPromo(promoInput)} disabled={promoApplying || !promoInput.trim() || !cart.length}>
+                  <Button variant="secondary" className="!min-h-[40px] !px-3 !text-xs font-bold shrink-0" onClick={() => applyPromo(promoInput)} disabled={promoApplying || !promoInput.trim() || !cart.length}>
                     {promoApplying ? '…' : t('promo.apply')}
                   </Button>
                 </div>
@@ -2392,15 +2392,15 @@ export default function POS() {
               </div>
             )}
             <div className="grid grid-cols-4 gap-1.5 pt-0.5">
-              <Button variant="secondary" className="!min-h-[34px] !px-1.5 !text-xs font-semibold" onClick={holdCart} disabled={!cart.length}>
+              <Button variant="secondary" className="!min-h-[40px] !px-1.5 !text-xs font-semibold" onClick={holdCart} disabled={!cart.length}>
                 <IconPause className="w-3.5 h-3.5" /> {t('pos.hold')}
               </Button>
-              <Button variant="secondary" className="!min-h-[34px] !px-1.5 !text-xs font-semibold" onClick={() => setHeldOpen(true)}>
+              <Button variant="secondary" className="!min-h-[40px] !px-1.5 !text-xs font-semibold" onClick={() => setHeldOpen(true)}>
                 {t('pos.held')}{held.length > 0 && ` (${held.length})`}
               </Button>
               <Button
                 variant="secondary"
-                className="!min-h-[34px] !px-1.5 !text-xs font-semibold"
+                className="!min-h-[40px] !px-1.5 !text-xs font-semibold"
                 onClick={() => {
                   if (!cart.length) return;
                   const rows = cart.map((c) => `<tr><td style="padding:6px;border-bottom:1px solid #ddd">${c.name}${c.variant_name ? ` (${c.variant_name})` : ''}</td><td style="padding:6px;border-bottom:1px solid #ddd;text-align:center">${c.qty} ${c.unit || ''}</td><td style="padding:6px;border-bottom:1px solid #ddd;text-align:right">${fmtRs(c.rate)}</td><td style="padding:6px;border-bottom:1px solid #ddd;text-align:right">${fmtRs(c.rate * c.qty)}</td></tr>`).join('');
@@ -2413,13 +2413,58 @@ export default function POS() {
               >
                 🧾 {lang === 'ur' ? 'کوٹیشن' : 'Quote'}
               </Button>
-              <Button variant="ghost" className="!min-h-[34px] !px-1.5 !text-xs font-semibold text-rose-500 hover:text-rose-600 hover:bg-rose-500/10" onClick={handleRequestClearCart} disabled={!cart.length}>
+              <Button variant="ghost" className="!min-h-[40px] !px-1.5 !text-xs font-semibold text-rose-500 hover:text-rose-600 hover:bg-rose-500/10" onClick={handleRequestClearCart} disabled={!cart.length}>
                 {t('pos.clearCart')}
               </Button>
             </div>
           </div>
         </aside>
+        {/* Spacer so cart totals clear the mobile sticky checkout bar */}
+        {cart.length > 0 && <div className="h-20 shrink-0 md:hidden" aria-hidden />}
       </div>
+
+      {/* ===== Mobile sticky checkout bar: total + checkout always reachable ===== */}
+      {cart.length > 0 && (
+        <div
+          data-testid="pos-mobile-checkout-bar"
+          className="fixed inset-x-0 z-40 md:hidden bottom-[calc(3.5rem+env(safe-area-inset-bottom))]"
+        >
+          <div className="mx-2 mb-2 flex items-center gap-2 rounded-2xl border border-emerald-500/40 bg-slate-900/95 p-2 shadow-2xl backdrop-blur">
+            <div className="min-w-0 px-1.5">
+              <div className="text-[11px] font-bold text-slate-300 truncate">
+                {cart.length} {cart.length === 1 ? 'item' : 'items'}
+              </div>
+              <div className="font-mono text-base font-black leading-tight text-emerald-300 truncate">
+                {fmtRs(total)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => document.getElementById('pos-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="min-h-[48px] shrink-0 rounded-xl border border-white/20 px-3 text-xs font-bold text-white cursor-pointer"
+            >
+              {lang === 'ur' ? 'کارٹ' : 'Cart'}
+            </button>
+            {posStation === 'counter' ? (
+              <button
+                type="button"
+                onClick={generateCounterSlip}
+                className="min-h-[48px] flex-1 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-3 text-sm font-black text-slate-950 shadow-lg cursor-pointer"
+              >
+                🎫 {lang === 'ur' ? 'ٹوکن جاری کریں' : 'Issue Slip'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openPay('cash')}
+                className="min-h-[48px] flex-1 rounded-xl bg-emerald-500 px-3 text-sm font-black text-slate-950 shadow-lg cursor-pointer"
+              >
+                {lang === 'ur' ? 'ادائیگی کریں' : 'Checkout'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ===== Candela-Style Matrix & Variant Picker ===== */}
       <Modal open={!!variantFor} onClose={() => setVariantFor(null)} title={variantFor?.name} wide>
