@@ -5,7 +5,7 @@ import { useLang } from '../lang';
 import { useToast } from '../toast';
 import { api, productsApi, salesApi, fmtRs, assetUrl } from '../api';
 import { Link, useLocation } from 'react-router-dom';
-import { BUSINESS_SUITES } from '../components/Shell';
+import { useGlobalSearch, BUSINESS_SUITES } from '../components/Shell';
 import Receipt from '../components/Receipt';
 import { waLink } from '../utils/waUtils';
 import { db, nextLocalInvoiceNo } from '../offline/db';
@@ -344,7 +344,7 @@ function ProductTile({ p, onAdd, pulse }) {
         </div>
         <div className="space-y-1">
           <div className="flex items-baseline justify-between gap-1 flex-wrap">
-            <span className="font-mono font-black text-accent-dark dark:text-accent-strong text-sm whitespace-nowrap">
+            <span className="font-mono font-black text-accent-dark dark:text-accent text-sm whitespace-nowrap">
               {fmtRs(p.sale_rate)}
             </span>
             {p.unit && (
@@ -405,9 +405,7 @@ export default function POS() {
   const { t, lang } = useLang();
   const toast = useToast();
   const { user } = useAuth();
-  // POS product search is LOCAL to this screen (Round 11): it must
-  // never inherit the topbar global-search query from another screen.
-  const [q, setQ] = useState('');
+  const { q, setQ } = useGlobalSearch();
   // Connectivity: drives Dexie-first catalog + offline sale capture.
   const { online } = useOffline();
 
@@ -427,9 +425,6 @@ export default function POS() {
   const [cardNetwork, setCardNetwork] = useState('Visa');
   const [dbCategories, setDbCategories] = useState([]);
   const [managerPinModal, setManagerPinModal] = useState(null);
-  // Server-issued manager approval token (5-min, tenant-bound). Sent with
-  // the sale so the backend accepts cashier discounts / rate overrides.
-  const [managerApprovalToken, setManagerApprovalToken] = useState(null);
   const [priceTier, setPriceTier] = useState('auto'); // 'auto' | 'retail' | 'wholesale' | 'distributor'
   const [warehouseId, setWarehouseId] = useState('wh_shop');
   const [warehouses, setWarehouses] = useState([
@@ -487,9 +482,6 @@ export default function POS() {
     return d.toISOString().slice(0, 10);
   });
   const [paidInput, setPaidInput] = useState('');
-  // Explicit khata choice: when tendered < total, the remainder goes on
-  // khata ONLY if the cashier ticks this (or picks Khata / Full Udhar).
-  const [khataRemainder, setKhataRemainder] = useState(false);
 
   // Supermarket Weight & Grain Variant State
   const [groceryWeightModal, setGroceryWeightModal] = useState(null);
@@ -1073,8 +1065,7 @@ export default function POS() {
     if (num > maxDiscountAllowed && afterLine > 0 && user?.role !== 'owner' && user?.role !== 'admin') {
       setManagerPinModal({
         actionLabel: lang === 'ur' ? `خصوصی رعایت ${fmtRs(num)} (15% سے زائد)` : `High Discount Approval (${fmtRs(num)})`,
-        onSuccess: (approvalToken) => {
-          setManagerApprovalToken(approvalToken || null);
+        onSuccess: () => {
           setDiscount(num);
           toast.success(lang === 'ur' ? 'مینیجر رعایت منظور ہو گئی' : 'Discount approved by manager');
         }
@@ -1200,13 +1191,6 @@ export default function POS() {
       } else if (e.key === 'F3') {
         e.preventDefault();
         holdCart();
-      } else if (e.key === 'F4') {
-        e.preventDefault();
-        if (cart.length) openPay('cash');
-      } else if (e.key === 'F8') {
-        e.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
       } else if (e.key === 'F9') {
         e.preventDefault();
         if (posStation === 'counter') {
@@ -1350,7 +1334,6 @@ export default function POS() {
       setPaidInput(exactAmt);
       setTendered(exactAmt);
     }
-    setKhataRemainder(method === 'credit');
     setSplitRows([
       { method: 'cash', amount: '' },
       { method: 'card', amount: '' },
@@ -1359,25 +1342,19 @@ export default function POS() {
     setPayOpen(true);
   };
 
-  // Single sync point: tendered is what the customer handed over; Amount
-  // Received mirrors the part applied to the bill (capped at the total).
-  const applyTendered = (raw) => {
-    const v = String(raw ?? '');
-    setTendered(v);
-    const n = Number(v) || 0;
-    setPaidInput(v === '' ? '' : String(Math.min(n, Math.round(total * 100) / 100)));
-    if (n >= total - 0.005 && total > 0) setKhataRemainder(false);
-  };
-
   const numKey = (k) => {
     if (k === 'C') {
-      applyTendered('');
+      setTendered('');
+      setPaidInput('');
     } else if (k === 'back') {
-      applyTendered(tendered.slice(0, -1));
+      setTendered((s) => s.slice(0, -1));
+      setPaidInput((s) => s.slice(0, -1));
     } else if (k === '.') {
-      applyTendered(tendered.includes('.') ? tendered : (tendered || '0') + '.');
+      setTendered((s) => (s.includes('.') ? s : (s || '0') + '.'));
+      setPaidInput((s) => (s.includes('.') ? s : (s || '0') + '.'));
     } else {
-      applyTendered((tendered + k).replace(/^0+(?=\d)/, '').slice(0, 10));
+      setTendered((s) => (s + k).replace(/^0+(?=\d)/, '').slice(0, 10));
+      setPaidInput((s) => (s + k).replace(/^0+(?=\d)/, '').slice(0, 10));
     }
   };
 
@@ -1389,20 +1366,17 @@ export default function POS() {
     .reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const splitSumAll = Math.round((splitNonCreditTotal + splitCreditTotal) * 100) / 100;
 
-  // Tendered drives everything: Amount Received is the part of the tendered
-  // money applied to the bill (never above the total), change is the
-  // overpay returned, and any shortfall becomes khata only when the
-  // cashier explicitly chooses it.
   const tenderedTotal =
     payMethod === 'split'
       ? splitNonCreditTotal
-      : (Number(tendered) || 0);
+      : (tendered !== '' ? Number(tendered) || 0 : (Number(paidInput) || 0));
 
-  const resolvedPaidAmount = Math.max(0, Math.min(total, tenderedTotal));
+  const resolvedPaidAmount =
+    payMethod === 'split'
+      ? Math.max(0, Math.min(total, splitNonCreditTotal))
+      : Math.max(0, Math.min(total, paidInput !== '' ? Number(paidInput) || 0 : (payMethod === 'credit' ? 0 : tenderedTotal)));
   const dueAmount = Math.max(0, Math.round((total - resolvedPaidAmount) * 100) / 100);
-  const change = Math.max(0, Math.round((tenderedTotal - resolvedPaidAmount) * 100) / 100);
-  const paidInFull = total > 0 && dueAmount <= 0.005 && tenderedTotal >= total - 0.005
-    && (payMethod !== 'split' || splitCreditTotal <= 0.005);
+  const change = Math.max(0, tenderedTotal - resolvedPaidAmount);
 
   const hasCustomer = Boolean(selectedCustomer) || customer.trim().length > 0;
   const canComplete =
@@ -1410,9 +1384,9 @@ export default function POS() {
     !placing &&
     (payMethod === 'split'
       ? splitSumAll > 0 && Math.abs(splitSumAll - total) <= 0.05 && (splitCreditTotal > 0 ? hasCustomer : true)
-      : payMethod === 'credit'
-        ? hasCustomer
-        : (tenderedTotal >= total - 0.005 || (khataRemainder && hasCustomer)));
+      : (dueAmount > 0
+          ? hasCustomer
+          : (payMethod === 'credit' ? hasCustomer : (tenderedTotal >= total || resolvedPaidAmount >= total))));
 
   // ---- Charge to table / room ----
   const openCharge = async (kind) => {
@@ -1611,8 +1585,6 @@ export default function POS() {
       setCustomer('');
       setSelectedCustomer(null);
       setPaidInput('');
-      setTendered('');
-      setKhataRemainder(false);
       setCardAuthCode('');
       setPriceTier('auto');
       toast.success('Saved offline — will sync');
@@ -1659,10 +1631,8 @@ export default function POS() {
         ...(payMethod === 'split'
           ? { split: splitRows.filter((r) => Number(r.amount) > 0) }
           : {}),
-        ...(managerApprovalToken ? { manager_approval_token: managerApprovalToken } : {}),
       };
       const res = await salesApi.create(payload);
-      setManagerApprovalToken(null); // approval is single-sale, short-lived
       window.dispatchEvent(new CustomEvent('shopigo_sale_created', { detail: res }));
       try {
         if (typeof BroadcastChannel !== 'undefined') {
@@ -1739,8 +1709,6 @@ export default function POS() {
       setCustomer('');
       setSelectedCustomer(null);
       setPaidInput('');
-      setTendered('');
-      setKhataRemainder(false);
       setCardAuthCode('');
       setPriceTier('auto');
       toast.success(t('pos.saleDone'));
@@ -1766,7 +1734,7 @@ export default function POS() {
             🧾 {lang === 'ur' ? 'مٹیریل کوٹیشن موڈ: اشیاء کارٹ میں شامل کر کے "کوٹیشن" بٹن پر کلک کریں۔' : 'Quotation & Estimate Mode: Add items to the cart, select customer if needed, then click "Quote" to print or export an official estimate.'}
           </span>
           <span className="font-mono font-black text-amber-700 dark:text-amber-300">
-            {`${cart.length} items · ${fmtRs(total)}`}
+            {cart.length} items · {fmtRs(total)}
           </span>
         </div>
       )}
@@ -1792,14 +1760,14 @@ export default function POS() {
             className={cx(
               'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 relative cursor-pointer',
               posStation === 'cashier'
-                ? 'bg-emerald-600 dark:bg-emerald-700 text-white dark:text-slate-950 shadow-md font-black'
+                ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-slate-950 shadow-md font-black'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5'
             )}
           >
             <span>💰</span>
             <span className={fontCls}>{lang === 'ur' ? 'مین کیشئر / ایڈمن ڈیسک' : 'Cashier Desk (Collect & Pay)'}</span>
             {pendingSlips.length > 0 && (
-              <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center animate-pulse">
+              <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center animate-pulse">
                 {pendingSlips.length}
               </span>
             )}
@@ -1892,21 +1860,6 @@ export default function POS() {
               placeholder={t('pos.search')}
               className="input ps-10 pe-4 !min-h-[46px] text-sm shadow-sm"
             />
-          </div>
-          <div className="hidden md:flex flex-wrap items-center gap-1.5 shrink-0" aria-label="Keyboard shortcuts">
-            {[
-              ['F8', lang === 'ur-roman' ? 'Search' : 'Search'],
-              ['F2', lang === 'ur-roman' ? 'Riayat' : 'Discount'],
-              ['F3', lang === 'ur-roman' ? 'Hold' : 'Hold'],
-              ['F4', lang === 'ur-roman' ? 'Payment' : 'Payment'],
-              ['F10', lang === 'ur-roman' ? 'Pending' : 'Pending'],
-              ['Enter', lang === 'ur-roman' ? 'Item add' : 'Add item'],
-            ].map(([key, label]) => (
-              <span key={key} className="inline-flex items-center gap-1 text-[10px] font-bold text-muted">
-                <kbd className="kbd-badge">{key}</kbd>
-                {label}
-              </span>
-            ))}
           </div>
 
           <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 custom-scrollbar shrink-0">
@@ -2013,7 +1966,7 @@ export default function POS() {
             </div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-mono font-black text-xs">
-                {`${cart.length} ${cart.length === 1 ? 'item' : 'items'}`}
+                {cart.length} {cart.length === 1 ? 'item' : 'items'}
               </span>
             </div>
           </div>
@@ -2022,7 +1975,7 @@ export default function POS() {
             <div className="flex items-center justify-between">
               <label className={cx('text-xs font-bold text-gray-700 dark:text-gray-300 flex items-center gap-1.5', fontCls)}>
                 <span>👤</span>
-                <span>{t('pos.customer')} / {t('pos.customerKhata')}</span>
+                <span>{t('pos.customer')} / {lang === 'ur' ? 'گاہک کھاتہ' : 'Customer Khata'}</span>
               </label>
               <button
                 type="button"
@@ -2064,7 +2017,7 @@ export default function POS() {
                   const bal = Number(c.balance) || 0;
                   return (
                     <option key={c.id} value={c.id}>
-                      {`${c.name}${c.phone ? ` (${c.phone})` : ''}${bal > 0 ? ` · Udhar: Rs ${bal.toLocaleString('en-PK')}` : ''}`}
+                      {c.name} {c.phone ? `(${c.phone})` : ''} {bal > 0 ? `· Udhar: Rs ${bal.toLocaleString('en-PK')}` : ''}
                     </option>
                   );
                 })}
@@ -2094,7 +2047,7 @@ export default function POS() {
                       <span className="text-sm">🪙</span>
                       <div>
                         <span className="font-bold text-amber-900 dark:text-amber-200 text-[11px]">
-                          {`${custLoyaltyPoints} ${lang === 'ur' ? 'پوائنٹس' : 'Points'} (${fmtRs(custLoyaltyPoints)})`}
+                          {custLoyaltyPoints} {lang === 'ur' ? 'پوائنٹس' : 'Points'} ({fmtRs(custLoyaltyPoints)})
                         </span>
                       </div>
                     </div>
@@ -2159,7 +2112,7 @@ export default function POS() {
                     {suiteMeta.icon}
                   </div>
                   <p className={cx('font-black text-gray-800 dark:text-gray-200 text-sm', fontCls)}>
-                    {`${lang === 'ur' ? suiteMeta.cartTitleUr : suiteMeta.cartTitleEn} ${lang === 'ur' ? 'خالی ہے' : 'is empty'}`}
+                    {lang === 'ur' ? suiteMeta.cartTitleUr : suiteMeta.cartTitleEn} {lang === 'ur' ? 'خالی ہے' : 'is empty'}
                   </p>
                   <p className={cx('text-xs text-muted mt-1 max-w-[240px] mx-auto leading-relaxed', fontCls)}>
                     {lang === 'ur' ? suiteMeta.emptyHintUr : suiteMeta.emptyHintEn}
@@ -2339,7 +2292,7 @@ export default function POS() {
 
             <div className="flex justify-between items-baseline pt-0.5">
               <span className={cx('font-extrabold text-sm', fontCls)}>{t('pos.total')}</span>
-              <span className="font-mono font-black text-2xl text-accent-dark dark:text-accent-strong leading-none">
+              <span className="font-mono font-black text-2xl text-accent-dark dark:text-accent leading-none">
                 {fmtRs(total)}
               </span>
             </div>
@@ -2359,36 +2312,16 @@ export default function POS() {
                 </p>
               </div>
             ) : (
-              <div className="space-y-1.5 pt-0.5">
-                <div className="grid grid-cols-3 gap-1.5">
-                  <Button className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('cash')} disabled={!cart.length}>
-                    <IconCash className="w-4 h-4" /> {t('pos.cash')}
-                  </Button>
-                  <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('card')} disabled={!cart.length}>
-                    <IconCard className="w-4 h-4" /> {t('pos.card')}
-                  </Button>
-                  <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('split')} disabled={!cart.length}>
-                    <IconSplit className="w-4 h-4" /> {t('pos.split')}
-                  </Button>
-                </div>
-                {selectedCustomer && (
-                  <Button
-                    variant="secondary"
-                    className="w-full !min-h-[44px] !text-sm font-black !bg-amber-500/15 !border-amber-500/50 text-amber-700 dark:text-amber-300 hover:!bg-amber-500/25"
-                    onClick={() => openPay('credit')}
-                    disabled={!cart.length}
-                  >
-                    <IconReceipt className="w-4 h-4" />
-                    <span className="truncate">
-                      {lang === 'ur'
-                        ? `ادھار کھاتہ — ${selectedCustomer.name}`
-                        : lang === 'ur-roman'
-                          ? `Khata / Udhar — ${selectedCustomer.name}`
-                          : `Khata (Credit) — ${selectedCustomer.name}`}
-                    </span>
-                    <span className="font-mono text-xs shrink-0">{fmtRs(total)}</span>
-                  </Button>
-                )}
+              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                <Button className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('cash')} disabled={!cart.length}>
+                  <IconCash className="w-4 h-4" /> {t('pos.cash')}
+                </Button>
+                <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('card')} disabled={!cart.length}>
+                  <IconCard className="w-4 h-4" /> {t('pos.card')}
+                </Button>
+                <Button variant="secondary" className="!min-h-[44px] !text-sm font-bold" onClick={() => openPay('split')} disabled={!cart.length}>
+                  <IconSplit className="w-4 h-4" /> {t('pos.split')}
+                </Button>
               </div>
             )}
             <div className="grid grid-cols-4 gap-1.5 pt-0.5">
@@ -2434,7 +2367,7 @@ export default function POS() {
               <div className="flex items-center gap-3 mt-1 text-xs text-muted">
                 <span>Category: <strong className="text-gray-700 dark:text-gray-300">{variantFor?.category || 'General'}</strong></span>
                 <span>•</span>
-                <span>Base Rate: <strong className="font-mono text-accent-strong">{fmtRs(variantFor?.sale_rate)}</strong></span>
+                <span>Base Rate: <strong className="font-mono text-accent">{fmtRs(variantFor?.sale_rate)}</strong></span>
                 <span>•</span>
                 <span>Total Stock: <strong className="font-mono">{variantFor?.stock_qty || 0}</strong></span>
               </div>
@@ -2470,7 +2403,7 @@ export default function POS() {
                           <span className="font-mono text-[9px] text-muted truncate">{v.barcode}</span>
                         )}
                       </div>
-                      <div className="font-mono text-accent-dark dark:text-accent-strong font-black text-base mt-1">
+                      <div className="font-mono text-accent-dark dark:text-accent font-black text-base mt-1">
                         {fmtRs(v.price)}
                       </div>
                     </div>
@@ -2478,7 +2411,7 @@ export default function POS() {
                       <span className={cx('font-bold', out ? 'text-danger' : 'text-success')}>
                         {out ? t('pos.outOfStock') : `${v.stock_qty} in stock`}
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent-strong font-bold text-[10px]">
+                      <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent font-bold text-[10px]">
                         + Add
                       </span>
                     </div>
@@ -2496,8 +2429,8 @@ export default function POS() {
           <div>
             <div className="flex items-center justify-between mb-2">
               <div className="text-sm text-muted">{t('pos.total')}</div>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono font-black text-xs">
-                {`${cart.length} ${cart.length === 1 ? 'item' : 'items'}`}
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-black text-xs">
+                {cart.length} items
               </span>
             </div>
             <div className="font-mono font-extrabold text-4xl text-[#111418] dark:text-gray-100 mb-3">
@@ -2529,8 +2462,8 @@ export default function POS() {
                 <div className="flex items-center gap-2">
                   <span className="text-lg">🪙</span>
                   <div>
-                    <span className="font-extrabold text-amber-700 dark:text-amber-300">
-                      {`${custLoyaltyPoints} ${lang === 'ur' ? 'لائلٹی پوائنٹس دستیاب ہیں' : 'Loyalty Points Available'}`}
+                    <span className="font-extrabold text-amber-300">
+                      {custLoyaltyPoints} {lang === 'ur' ? 'لائلٹی پوائنٹس دستیاب ہیں' : 'Loyalty Points Available'}
                     </span>
                     <span className="text-[10px] text-slate-400 block">
                       {lang === 'ur' ? 'رعایت مالیت' : 'Discount value'}: {fmtRs(maxLoyaltyDisc)}
@@ -2570,21 +2503,15 @@ export default function POS() {
                     if (m.id === 'credit') {
                       setPaidInput('0');
                       setTendered('0');
-                      setKhataRemainder(true);
-                    } else if (m.id === 'split') {
-                      setPaidInput('');
-                      setTendered('');
-                      setKhataRemainder(false);
                     } else {
                       setPaidInput(exactAmt);
                       setTendered(exactAmt);
-                      setKhataRemainder(false);
                     }
                   }}
                   className={cx(
                     'min-h-[46px] rounded-xl border font-bold text-xs flex flex-col items-center justify-center gap-1 transition cursor-pointer',
                     payMethod === m.id
-                      ? 'border-accent bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent-strong shadow-xs'
+                      ? 'border-accent bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent shadow-xs'
                       : 'border-line dark:border-white/10 text-gray-500 dark:text-gray-400 hover:border-gray-300'
                   )}
                 >
@@ -2601,16 +2528,14 @@ export default function POS() {
                   {lang === 'ur' ? 'وصول رقم (Paid Amount):' : 'Amount Received (Paid):'}
                 </label>
                 <div className="flex gap-1.5">
-                  {payMethod !== 'split' && (<>
                   <button
                     type="button"
                     onClick={() => {
                       const exactAmt = String(Math.round(total * 100) / 100);
                       setPaidInput(exactAmt);
                       setTendered(exactAmt);
-                      setKhataRemainder(false);
                     }}
-                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/30 cursor-pointer"
+                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 cursor-pointer"
                   >
                     {lang === 'ur' ? 'مکمل وصول' : 'Full Paid'}
                   </button>
@@ -2619,13 +2544,11 @@ export default function POS() {
                     onClick={() => {
                       setPaidInput('0');
                       setTendered('0');
-                      setKhataRemainder(true);
                     }}
-                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 hover:bg-rose-500/30 cursor-pointer"
+                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 hover:bg-rose-500/30 cursor-pointer"
                   >
                     {lang === 'ur' ? 'مکمل ادھار (Rs 0)' : 'Full Udhar'}
                   </button>
-                  </>)}
                 </div>
               </div>
 
@@ -2634,28 +2557,13 @@ export default function POS() {
                   type="number"
                   min="0"
                   max={total}
-                  value={payMethod === 'split' ? String(Math.round(Math.min(splitNonCreditTotal, total) * 100) / 100) : paidInput}
-                  disabled={payMethod === 'split'}
-                  title={payMethod === 'split' ? 'Split rows se banta hai — neeche cash/card/credit rows bharein' : undefined}
+                  value={paidInput}
                   onChange={(e) => {
-                    // Received is the part of the tendered money applied to
-                    // the bill: it can never exceed the total. Overpay is
-                    // entered in the Tendered field below (change returns).
-                    const raw = e.target.value;
-                    const n = Number(raw) || 0;
-                    const cap = Math.round(total * 100) / 100;
-                    if (raw !== '' && n > cap) {
-                      setPaidInput(String(cap));
-                      setTendered(String(cap));
-                      setKhataRemainder(false);
-                    } else {
-                      setPaidInput(raw);
-                      setTendered(raw);
-                      if (n >= total - 0.005 && total > 0) setKhataRemainder(false);
-                    }
+                    setPaidInput(e.target.value);
+                    setTendered(e.target.value);
                   }}
                   placeholder="0"
-                  className="input !min-h-[40px] text-lg font-mono font-black text-end flex-1 text-emerald-700 dark:text-emerald-300"
+                  className="input !min-h-[40px] text-lg font-mono font-black text-end flex-1 text-emerald-400"
                 />
                 <span className="text-xs font-mono font-bold text-muted">/ {fmtRs(total)}</span>
               </div>
@@ -2664,41 +2572,17 @@ export default function POS() {
               {dueAmount > 0 ? (
                 <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 space-y-2">
                   <div className="flex justify-between items-center text-xs">
-                    <span className="font-bold text-rose-700 dark:text-rose-300">
+                    <span className="font-bold text-rose-400">
                       {lang === 'ur' ? 'باقی ادھار رقم (Remaining Due):' : 'Remaining Due (Khata):'}
                     </span>
-                    <span className="font-mono font-black text-base text-rose-700 dark:text-rose-200">
+                    <span className="font-mono font-black text-base text-rose-300">
                       {fmtRs(dueAmount)}
                     </span>
                   </div>
 
-                  {payMethod !== 'split' && payMethod !== 'credit' && (
-                    <label className="flex items-center gap-2 text-[11px] font-bold text-rose-700 dark:text-rose-200 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={khataRemainder}
-                        onChange={(e) => setKhataRemainder(e.target.checked)}
-                        className="w-4 h-4 accent-rose-600 cursor-pointer"
-                      />
-                      <span>{lang === 'ur' ? 'باقی رقم کھاتے پر درج کریں' : 'Put the remaining amount on Khata'}</span>
-                    </label>
-                  )}
-
-                  {payMethod === 'split' && (
-                    <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
-                      {lang === 'ur' ? 'اسپلٹ کا مجموعہ بل کے برابر کریں (کھاتہ حصہ گاہک کے نام ہوگا)' : 'Make the split rows add up to the bill total (any Khata part needs a customer)'}
-                    </p>
-                  )}
-
-                  {!hasCustomer && (payMethod === 'credit' || khataRemainder || splitCreditTotal > 0) && (
-                    <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
+                  {!hasCustomer && (
+                    <p className="text-[11px] text-rose-300 font-bold">
                       ⚠ {lang === 'ur' ? 'ادھار درج کرنے کے لیے گاہک منتخب کریں یا نام درج کریں!' : 'Please select or enter customer name for Khata due!'}
-                    </p>
-                  )}
-
-                  {payMethod !== 'split' && payMethod !== 'credit' && !khataRemainder && (
-                    <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
-                      {lang === 'ur' ? 'رقم کم ہے — مکمل رقم لیں یا باقی کھاتے پر درج کرنے کے لیے اوپر ٹک کریں' : 'Tendered is short — take the full amount, or tick above to put the rest on Khata'}
                     </p>
                   )}
 
@@ -2714,20 +2598,20 @@ export default function POS() {
                     </div>
                     {selectedCustomer && (
                       <div className="text-end">
-                        <span className="text-[10px] text-rose-700 dark:text-rose-300 block font-bold">{lang === 'ur' ? 'نیا کل ادھار' : 'New Balance'}</span>
-                        <span className="font-mono font-black text-sm text-rose-700 dark:text-rose-100">
+                        <span className="text-[10px] text-rose-300 block">{lang === 'ur' ? 'نیا کل ادھار' : 'New Balance'}</span>
+                        <span className="font-mono font-black text-sm text-rose-200">
                           {fmtRs((Number(selectedCustomer.balance) || 0) + dueAmount)}
                         </span>
                       </div>
                     )}
                   </div>
                 </div>
-              ) : paidInFull ? (
-                <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold flex items-center justify-between">
+              ) : (
+                <div className="text-[11px] text-emerald-400 font-bold flex items-center justify-between">
                   <span>✓ {lang === 'ur' ? 'مکمل ادائیگی وصول' : 'Paid in Full'}</span>
                   <span className="text-muted">{lang === 'ur' ? 'کوئی ادھار باقی نہیں' : 'No remaining due'}</span>
                 </div>
-              ) : null}
+              )}
             </div>
 
             {/* If Card Payment: show POS Terminal machine, network and auth code */}
@@ -2745,7 +2629,7 @@ export default function POS() {
                       onClick={() => setCardNetwork(net)}
                       className={cx(
                         'px-2 py-0.5 rounded text-[10px] font-bold font-mono transition',
-                        cardNetwork === net ? 'bg-blue-600 text-white' : 'bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-300'
+                        cardNetwork === net ? 'bg-blue-600 text-white' : 'bg-white/10 text-muted'
                       )}
                     >
                       {net}
@@ -2809,7 +2693,7 @@ export default function POS() {
                   : (lang === 'ur' ? 'کسٹمر نے کیش دیا (Tendered Note / Amount):' : 'Cash Given by Customer (Tendered):')}>
                   <Input
                     value={tendered}
-                    onChange={(e) => applyTendered(e.target.value.replace(/[^\d.]/g, '').slice(0, 10))}
+                    onChange={(e) => setTendered(e.target.value.replace(/[^\d.]/g, '').slice(0, 10))}
                     inputMode="decimal"
                     className="font-mono text-xl font-bold text-end"
                     autoFocus
@@ -2818,16 +2702,16 @@ export default function POS() {
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   <button
                     type="button"
-                    onClick={() => applyTendered(String(Math.round(total * 100) / 100))}
+                    onClick={() => setTendered(String(Math.round(resolvedPaidAmount * 100) / 100))}
                     className="chip bg-surface dark:bg-[#151b22] border-line dark:border-white/10 text-xs"
                   >
-                    {t('pos.exact')} ({fmtRs(total)})
+                    {t('pos.exact')} ({fmtRs(resolvedPaidAmount)})
                   </button>
                   {[100, 500, 1000, 5000].map((a) => (
                     <button
                       key={a}
                       type="button"
-                      onClick={() => applyTendered(String(a))}
+                      onClick={() => setTendered(String(a))}
                       className="chip bg-surface dark:bg-[#151b22] border-line dark:border-white/10 text-xs font-mono"
                     >
                       Rs {a.toLocaleString('en-PK')}
@@ -3175,10 +3059,10 @@ export default function POS() {
                       </span>
                     </div>
                     <div className="mt-2">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{slip.customer || 'Walk-in'}</div>
+                      <div className="text-xs font-bold text-white truncate">{slip.customer || 'Walk-in'}</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">By: {slip.counterName || 'Counter 1'}</div>
                     </div>
-                    <div className="mt-2 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                    <div className="mt-2 text-xs text-slate-300 line-clamp-2">
                       {slip.items.map((x) => `${x.qty}x ${x.name}`).join(', ')}
                     </div>
                   </div>
@@ -3233,6 +3117,7 @@ export default function POS() {
       <ManagerPinModal
         open={!!managerPinModal}
         actionLabel={managerPinModal?.actionLabel}
+        correctPin={store?.manager_pin || '1234'}
         onSuccess={managerPinModal?.onSuccess}
         onClose={() => setManagerPinModal(null)}
       />
@@ -3303,7 +3188,7 @@ export default function POS() {
                         {lang === 'ur' ? suite.titleUr : suite.titleEn}
                       </span>
                       {isAct && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-700 text-white font-mono text-[9px] font-black">
+                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-mono text-[9px] font-black">
                           Active
                         </span>
                       )}
@@ -3318,7 +3203,7 @@ export default function POS() {
           </div>
           <div className="pt-2 border-t border-line dark:border-white/10 flex justify-between items-center text-xs">
             <span className="text-muted">Need custom settings, logo or receipt change?</span>
-            <Link to="/settings" className="text-accent-strong hover:underline font-bold">
+            <Link to="/settings" className="text-accent hover:underline font-bold">
               Open Full Settings →
             </Link>
           </div>
@@ -3455,7 +3340,7 @@ export default function POS() {
                               'px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer',
                               isSel
                                 ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md font-black'
-                                : 'bg-white/10 border-white/10 text-gray-700 dark:text-gray-300 hover:bg-white/20'
+                                : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-white/15 text-slate-800 dark:text-slate-100 hover:bg-amber-50 dark:hover:bg-slate-700'
                             )}
                           >
                             <span>{v.variant_name}</span>
@@ -3483,7 +3368,7 @@ export default function POS() {
                             setGroceryWeightModal(rd);
                             setSelectedSubVariant(rd.variants?.[0] || null);
                           }}
-                          className="px-2.5 py-1 rounded-lg border border-line dark:border-white/10 hover:border-amber-500 bg-white dark:bg-card text-xs font-bold transition cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg border border-line dark:border-white/15 hover:border-amber-500 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold transition cursor-pointer"
                         >
                           <span>{getProductEmoji(rd)}</span>
                           <span className="ms-1">{rd.name}</span>
@@ -3536,7 +3421,7 @@ export default function POS() {
                         <div className={cx('font-black text-xs leading-tight', fontCls)}>
                           {lang === 'ur' ? preset.labelUr : preset.labelEn}
                         </div>
-                        <div className={cx('font-mono font-bold text-xs mt-1', isSelected ? 'text-white' : 'text-accent-dark dark:text-accent-strong')}>
+                        <div className={cx('font-mono font-bold text-xs mt-1', isSelected ? 'text-white' : 'text-accent-dark dark:text-accent')}>
                           {fmtRs(presetPrice)}
                         </div>
                       </button>
@@ -3634,27 +3519,27 @@ export default function POS() {
               )}
 
               {/* Real-time Financial Breakdown & Add Button */}
-              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+              <div className="p-4 rounded-2xl bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4 shadow-lg">
                 <div>
                   <div className="text-xs text-slate-400">
                     {isScaleItem ? 'Selected Product & Weight:' : 'Selected Product & Variant:'}
                   </div>
-                  <div className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
+                  <div className="font-extrabold text-base text-white flex items-center gap-2 mt-0.5">
                     <span>{groceryWeightModal.name}</span>
-                    <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono text-xs">
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-mono text-xs">
                       [{weightLabel}]
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-3">
-                    <span>Rate: <strong className="font-mono text-slate-900 dark:text-white">{fmtRs(targetRate)}/{explicitPackKg > 1 ? 'kg' : (groceryWeightModal.unit || 'pcs')}</strong>{explicitPackKg > 1 ? <em className="text-[10px] text-amber-700 dark:text-amber-300 ms-1">({explicitPackKg}kg pack {fmtRs(rawRate)})</em> : null}</span>
+                    <span>Rate: <strong className="font-mono text-white">{fmtRs(targetRate)}/{explicitPackKg > 1 ? 'kg' : (groceryWeightModal.unit || 'pcs')}</strong>{explicitPackKg > 1 ? <em className="text-[10px] text-amber-300 ms-1">({explicitPackKg}kg pack {fmtRs(rawRate)})</em> : null}</span>
                     {isScaleItem && (
                       <>
                         <span>•</span>
-                        <span>Weight Qty: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{resolvedKg} kg</strong></span>
+                        <span>Weight Qty: <strong className="font-mono text-emerald-400">{resolvedKg} kg</strong></span>
                       </>
                     )}
                     <span>•</span>
-                    <span>Stock: <strong className="font-mono text-slate-900 dark:text-white">{currentStock}</strong></span>
+                    <span>Stock: <strong className="font-mono text-white">{currentStock}</strong></span>
                   </div>
                 </div>
 
