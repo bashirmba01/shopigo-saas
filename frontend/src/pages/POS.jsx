@@ -425,6 +425,9 @@ export default function POS() {
   const [cardNetwork, setCardNetwork] = useState('Visa');
   const [dbCategories, setDbCategories] = useState([]);
   const [managerPinModal, setManagerPinModal] = useState(null);
+  // Server-issued manager approval token (5-min, tenant-bound). Sent with
+  // the sale so the backend accepts cashier discounts / rate overrides.
+  const [managerApprovalToken, setManagerApprovalToken] = useState(null);
   const [priceTier, setPriceTier] = useState('auto'); // 'auto' | 'retail' | 'wholesale' | 'distributor'
   const [warehouseId, setWarehouseId] = useState('wh_shop');
   const [warehouses, setWarehouses] = useState([
@@ -1065,7 +1068,8 @@ export default function POS() {
     if (num > maxDiscountAllowed && afterLine > 0 && user?.role !== 'owner' && user?.role !== 'admin') {
       setManagerPinModal({
         actionLabel: lang === 'ur' ? `خصوصی رعایت ${fmtRs(num)} (15% سے زائد)` : `High Discount Approval (${fmtRs(num)})`,
-        onSuccess: () => {
+        onSuccess: (approvalToken) => {
+          setManagerApprovalToken(approvalToken || null);
           setDiscount(num);
           toast.success(lang === 'ur' ? 'مینیجر رعایت منظور ہو گئی' : 'Discount approved by manager');
         }
@@ -1631,8 +1635,10 @@ export default function POS() {
         ...(payMethod === 'split'
           ? { split: splitRows.filter((r) => Number(r.amount) > 0) }
           : {}),
+        ...(managerApprovalToken ? { manager_approval_token: managerApprovalToken } : {}),
       };
       const res = await salesApi.create(payload);
+      setManagerApprovalToken(null); // approval is single-sale, short-lived
       window.dispatchEvent(new CustomEvent('shopigo_sale_created', { detail: res }));
       try {
         if (typeof BroadcastChannel !== 'undefined') {
@@ -1975,7 +1981,7 @@ export default function POS() {
             <div className="flex items-center justify-between">
               <label className={cx('text-xs font-bold text-gray-700 dark:text-gray-300 flex items-center gap-1.5', fontCls)}>
                 <span>👤</span>
-                <span>{t('pos.customer')} / {lang === 'ur' ? 'گاہک کھاتہ' : 'Customer Khata'}</span>
+                <span>{t('pos.customer')} / {t('pos.customerKhata')}</span>
               </label>
               <button
                 type="button"
@@ -3117,7 +3123,6 @@ export default function POS() {
       <ManagerPinModal
         open={!!managerPinModal}
         actionLabel={managerPinModal?.actionLabel}
-        correctPin={store?.manager_pin || '1234'}
         onSuccess={managerPinModal?.onSuccess}
         onClose={() => setManagerPinModal(null)}
       />
