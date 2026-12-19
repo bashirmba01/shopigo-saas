@@ -17,6 +17,23 @@ import { getProductPack, packMatches, normalizeShopigoPack } from '../utils/pack
 const PIE_COLORS = ['#0E9F6E', '#3B82F6', '#D97706', '#8B5CF6', '#6B7280'];
 const REFRESH_MS = 30000;
 
+// Tiny inline sparkline for KPI cards (real trend data only — flat line
+// when there is no data, never fabricated movement).
+function KpiSparkline({ values }) {
+  const nums = (values || []).map((v) => Number(v) || 0);
+  if (nums.length < 2) return null;
+  const max = Math.max(...nums, 1);
+  const w = 120;
+  const h = 28;
+  const pts = nums.map((v, i) => `${(i / (nums.length - 1)) * w},${h - 3 - (v / max) * (h - 6)}`).join(' ');
+  return (
+    <svg className="kpi-spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden>
+      <polygon className="spark-fill" points={`0,${h} ${pts} ${w},${h}`} />
+      <polyline points={pts} />
+    </svg>
+  );
+}
+
 export default function Dashboard() {
   const { t, lang } = useLang();
   const { dark } = useTheme();
@@ -367,12 +384,12 @@ export default function Dashboard() {
         {/* Card 1: Gross Sales / Today Revenue */}
         <Link
           to="/reports"
-          className="glass-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-emerald-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-emerald-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-emerald-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
-              {lang === 'ur' ? 'آج کی کل سیل' : 'Today Sales'}
+              {t('dash.kpiSales')}
             </span>
             <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 group-hover:scale-110 transition-transform shrink-0">
               <IconCash className="w-4 h-4 stroke-[2.5]" />
@@ -384,24 +401,25 @@ export default function Dashboard() {
             </div>
             <div className="flex items-center gap-1.5 mt-1.5">
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold text-[10px] flex items-center gap-0.5">
-                ⚡ {lang === 'ur' ? 'لائیو' : 'Live'}
+                ⚡ {t('dash.live')}
               </span>
               <span className="text-[11px] text-muted font-medium truncate">
-                {s.transactions || 0} {lang === 'ur' ? 'رسیدیں' : 'Bills'}
+                {s.transactions || 0} {t('dash.bills')}
               </span>
             </div>
+            <KpiSparkline values={trendData.map((d) => d.revenue)} />
           </div>
         </Link>
 
         {/* Card 2: Net Profit & Loss */}
         <Link
           to="/reports"
-          className="glass-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-cyan-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-cyan-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-cyan-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
-              {lang === 'ur' ? 'آج کا خالص منافع' : "Today's Net Profit"}
+              {t('dash.kpiProfit')}
             </span>
             <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-500 dark:text-cyan-400 group-hover:scale-110 transition-transform shrink-0">
               <IconTrend className="w-4 h-4 stroke-[2.5]" />
@@ -421,10 +439,10 @@ export default function Dashboard() {
                   ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
                   : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
               )}>
-                {netProfitLoss >= 0 ? (lang === 'ur' ? 'بچت (+)' : 'Surplus (+)') : (lang === 'ur' ? 'خسارہ (-)' : 'Loss (-)')}
+                {netProfitLoss >= 0 ? t('dash.surplus') : t('dash.loss')}
               </span>
               <span className="text-[11px] text-muted font-medium truncate">
-                {lang === 'ur' ? 'P&L رپورٹ →' : 'P&L Report →'}
+                {t('dash.plReport')}
               </span>
             </div>
           </div>
@@ -433,12 +451,12 @@ export default function Dashboard() {
         {/* Card 3: Stock Asset Value */}
         <Link
           to="/products"
-          className="glass-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-blue-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-blue-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-blue-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
-              {lang === 'ur' ? 'انوینٹری مالیت' : 'Stock Asset Value'}
+              {t('dash.kpiStock')}
             </span>
             <div className="p-2 rounded-xl bg-blue-500/10 text-blue-500 dark:text-blue-400 group-hover:scale-110 transition-transform shrink-0">
               <IconBox className="w-4 h-4 stroke-[2.5]" />
@@ -449,7 +467,7 @@ export default function Dashboard() {
               {fmtRs(retailTotal)}
             </div>
             <div className="flex items-center justify-between text-[11px] text-muted font-medium mt-1.5">
-              <span className="truncate">{lang === 'ur' ? `خرید: ${fmtRs(costTotal)}` : `Cost: ${fmtRs(costTotal)}`}</span>
+              <span className="truncate">{`${t('dash.cost')}: ${fmtRs(costTotal)}`}</span>
               <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0">
                 {productsList.length} SKUs
               </span>
@@ -460,12 +478,12 @@ export default function Dashboard() {
         {/* Card 4: Customer Khata Receivables (پیسے لینے ہیں) */}
         <Link
           to="/customers"
-          className="glass-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-amber-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-[#d4af37]/60 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-amber-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
-              {lang === 'ur' ? 'پیسے لینے ہیں' : 'Khata Receivables'}
+              {t('dash.kpiKhataIn')}
             </span>
             <div className="p-2 rounded-xl bg-amber-500/10 text-amber-500 dark:text-amber-400 group-hover:scale-110 transition-transform shrink-0">
               <IconUsers className="w-4 h-4 stroke-[2.5]" />
@@ -476,7 +494,7 @@ export default function Dashboard() {
               {fmtRs(totalReceivables)}
             </div>
             <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-1.5 flex items-center gap-1 group-hover:underline truncate">
-              <span>{customerList.filter(c => Number(c.balance || c.current_balance) > 0).length} {lang === 'ur' ? 'قرض دار کھاتہ ←' : 'Debtors Due →'}</span>
+              <span>{customerList.filter(c => Number(c.balance || c.current_balance) > 0).length} {t('dash.debtors')}</span>
             </p>
           </div>
         </Link>
@@ -484,12 +502,12 @@ export default function Dashboard() {
         {/* Card 5: Supplier Payables (پیسے دینے ہیں) */}
         <Link
           to="/suppliers"
-          className="glass-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-rose-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-rose-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-rose-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
-              {lang === 'ur' ? 'پیسے دینے ہیں' : 'Supplier Payables'}
+              {t('dash.kpiKhataOut')}
             </span>
             <div className="p-2 rounded-xl bg-rose-500/10 text-rose-500 dark:text-rose-400 group-hover:scale-110 transition-transform shrink-0">
               <IconTruck className="w-4 h-4 stroke-[2.5]" />
@@ -500,7 +518,7 @@ export default function Dashboard() {
               {fmtRs(totalPayables)}
             </div>
             <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium mt-1.5 flex items-center gap-1 group-hover:underline truncate">
-              <span>{supplierList.filter(s => Number(s.balance || s.payable) > 0).length} {lang === 'ur' ? 'سپلائرز لیجر ←' : 'Vendors Due →'}</span>
+              <span>{supplierList.filter(s => Number(s.balance || s.payable) > 0).length} {t('dash.vendors')}</span>
             </p>
           </div>
         </Link>
@@ -508,12 +526,12 @@ export default function Dashboard() {
         {/* Card 6: Counter Cash & Bank Liquidity */}
         <Link
           to="/day-close"
-          className="glass-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-purple-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-purple-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-purple-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
-              {lang === 'ur' ? 'کاؤنٹر دراز و کیش' : 'Counter Liquidity'}
+              {t('dash.kpiCash')}
             </span>
             <div className="p-2 rounded-xl bg-purple-500/10 text-purple-500 dark:text-purple-400 group-hover:scale-110 transition-transform shrink-0">
               <IconPOS className="w-4 h-4 stroke-[2.5]" />
@@ -524,9 +542,9 @@ export default function Dashboard() {
               {fmtRs((s.cashInHand || 0) + (s.bankTotal || 0))}
             </div>
             <div className="flex items-center justify-between text-[11px] text-muted font-medium mt-1.5">
-              <span className="truncate">{lang === 'ur' ? `کیش: ${fmtRs(s.cashInHand || 0)}` : `Cash: ${fmtRs(s.cashInHand || 0)}`}</span>
+              <span className="truncate">{`${t('dash.cashLabel')}: ${fmtRs(s.cashInHand || 0)}`}</span>
               <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 shrink-0">
-                {lang === 'ur' ? 'ڈے کلوز ←' : 'Day Close →'}
+                {t('dash.dayCloseLink')}
               </span>
             </div>
           </div>
