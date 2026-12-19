@@ -413,7 +413,7 @@ export default function Suppliers() {
                               : t('sup.never'))}
                       </td>
                       <td className="td text-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                        <button onClick={() => openEdit(s)} className="min-h-[40px] px-3 text-sm font-bold text-accent hover:underline">
+                        <button onClick={() => openEdit(s)} className="min-h-[40px] px-3 text-sm font-bold text-accent-strong hover:underline">
                           {t('common.edit')}
                         </button>
                         <button onClick={() => setToDelete(s)} className="min-h-[40px] px-3 text-sm font-bold text-danger hover:underline">
@@ -499,7 +499,7 @@ export default function Suppliers() {
                   className={cx(
                     'min-h-[44px] px-4 text-sm font-bold border-b-2 -mb-px transition',
                     tab === tb
-                      ? 'border-accent text-accent'
+                      ? 'border-accent text-accent-strong'
                       : 'border-transparent text-muted hover:text-ink dark:hover:text-gray-200'
                   )}
                 >
@@ -573,7 +573,7 @@ export default function Suppliers() {
                                 onClick={() => window.open(`/print/voucher/supplier_payment/${pm.id}`, '_blank', 'noopener')}
                                 aria-label={t('sup.printVoucher')}
                                 title={t('sup.printVoucher')}
-                                className="w-9 h-9 inline-grid place-items-center rounded-[8px] text-muted hover:text-accent hover:bg-blue-50 dark:hover:bg-blue-500/10"
+                                className="w-9 h-9 inline-grid place-items-center rounded-[8px] text-muted hover:text-accent-strong hover:bg-blue-50 dark:hover:bg-blue-500/10"
                               >
                                 <IconPrint className="w-4 h-4" />
                               </button>
