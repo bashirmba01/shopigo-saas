@@ -45,6 +45,41 @@
     --theme-text-secondary: #a7f3d0;
   }
 
+
+  /* Token triplets consumed by tailwind.config colors (rgb(var(--c-*) / alpha)).
+     muted/ink values chosen for >=4.5:1 on that theme's bg and card surfaces. */
+  :root,
+  [data-theme="light"] {
+    --c-bg: 248 250 252; --c-surface: 255 255 255; --c-ink: 15 23 42;
+    --c-muted: 71 85 105; --c-line: 226 232 240;
+    --c-accent: 4 120 87; --c-accent-dark: 6 95 70; --c-accent-light: 230 246 239; --c-accent-strong: 4 120 87;
+  }
+  [data-theme="warm"] {
+    --c-bg: 250 247 242; --c-surface: 255 255 255; --c-ink: 41 37 36;
+    --c-muted: 100 92 86; --c-line: 231 223 213;
+    --c-accent: 4 120 87; --c-accent-dark: 6 95 70; --c-accent-light: 236 246 238; --c-accent-strong: 4 120 87;
+  }
+  [data-theme="dark"] {
+    --c-bg: 2 6 23; --c-surface: 15 23 42; --c-ink: 248 250 252;
+    --c-muted: 148 163 184; --c-line: 51 65 85;
+    --c-accent: 11 122 86; --c-accent-dark: 9 105 74; --c-accent-light: 6 40 30; --c-accent-strong: 52 211 153;
+  }
+  [data-theme="navy"] {
+    --c-bg: 6 14 34; --c-surface: 15 29 61; --c-ink: 255 255 255;
+    --c-muted: 165 190 235; --c-line: 37 62 120;
+    --c-accent: 11 122 86; --c-accent-dark: 9 105 74; --c-accent-light: 8 47 73; --c-accent-strong: 52 211 153;
+  }
+  [data-theme="emerald"] {
+    --c-bg: 2 26 20; --c-surface: 6 38 30; --c-ink: 255 255 255;
+    --c-muted: 140 220 190; --c-line: 6 78 59;
+    --c-accent: 11 122 86; --c-accent-dark: 9 105 74; --c-accent-light: 6 60 45; --c-accent-strong: 110 231 183;
+  }
+  [data-theme="awais"] {
+    --c-bg: 11 15 14; --c-surface: 17 24 21; --c-ink: 244 247 245;
+    --c-muted: 156 175 166; --c-line: 46 64 56;
+    --c-accent: 11 122 86; --c-accent-dark: 9 105 74; --c-accent-light: 10 46 36; --c-accent-strong: 52 211 153;
+  }
+
   /* Awais Premium — charcoal base, emerald primary, gold accent.
      Palette reconciled with UI UX Pro Max generator output for
      "retail POS SaaS dashboard shop khata ledger" (primary #059669,
@@ -84,7 +119,7 @@
 @layer components {
   /* Shared component classes (dark-mode aware) */
   .card {
-    @apply bg-surface dark:bg-[#151b22] border border-line dark:border-white/10 rounded-card shadow-sm;
+    @apply bg-surface border border-line rounded-card shadow-sm;
   }
   .glass-card {
     background: var(--theme-card-bg, #ffffff);
@@ -273,8 +308,8 @@
     right: 0;
   }
   .input {
-    @apply w-full min-h-[44px] px-3 rounded-input border border-line dark:border-white/10
-      bg-white dark:bg-[#0f1419] text-ink dark:text-gray-100 placeholder:text-muted
+    @apply w-full min-h-[44px] px-3 rounded-input border border-line
+      bg-surface text-ink placeholder:text-muted
       focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent transition;
   }
   .chip {
@@ -285,7 +320,7 @@
     @apply text-start text-xs font-bold uppercase tracking-wide text-muted px-4 py-3 whitespace-nowrap;
   }
   .td {
-    @apply px-4 py-3 text-[15px] text-ink dark:text-gray-200;
+    @apply px-4 py-3 text-[15px] text-ink;
   }
 
   /* 80mm thermal receipt */
@@ -743,6 +778,70 @@ html:not(.dark) .tokari-wallet-card {
 }
 
 
+
+
+/* ---------- Round 10: theme-token contrast layer ---------- */
+/* Dark themes: slate/gray 500-600 text is <4.5:1 on charcoal surfaces.
+   Uplift unpaired muted text; light chips keep their dark text via guards. */
+.dark .text-slate-500:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-slate-50"]):not([class*="bg-gray-100"]):not([class*="bg-amber-100"]):not([class*="bg-emerald-100"]),
+.dark .text-gray-500:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-slate-50"]):not([class*="bg-gray-100"]):not([class*="bg-amber-100"]):not([class*="bg-emerald-100"]),
+.dark .text-neutral-500:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-gray-100"]),
+.dark .text-zinc-500:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-gray-100"]) {
+  color: #94a3b8 !important;
+}
+.dark .text-slate-600:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-slate-50"]):not([class*="bg-gray-100"]):not([class*="bg-amber-100"]):not([class*="bg-emerald-100"]),
+.dark .text-gray-600:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-slate-50"]):not([class*="bg-gray-100"]):not([class*="bg-amber-100"]):not([class*="bg-emerald-100"]),
+.dark .text-neutral-600:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-gray-100"]),
+.dark .text-zinc-600:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-gray-100"]) {
+  color: #a8b3c2 !important;
+}
+.dark ::placeholder { color: #8494ab !important; }
+.dark .placeholder-slate-500::placeholder, .dark .placeholder-slate-400::placeholder { color: #8494ab !important; }
+
+/* Light themes: white-opacity surfaces/borders vanish on white cards. */
+html:not(.dark) .bg-white\/5:not(.preserve-dark):not(.preserve-dark *) { background-color: rgba(15, 23, 42, 0.04) !important; }
+html:not(.dark) .bg-white\/10:not(.preserve-dark):not(.preserve-dark *) { background-color: rgba(15, 23, 42, 0.06) !important; }
+html:not(.dark) .hover\:bg-white\/10:not(.preserve-dark):not(.preserve-dark *):hover { background-color: rgba(15, 23, 42, 0.08) !important; }
+html:not(.dark) .border-white\/10:not(.preserve-dark):not(.preserve-dark *),
+html:not(.dark) .border-white\/20:not(.preserve-dark):not(.preserve-dark *) { border-color: #e2e8f0 !important; }
+html:not(.dark) .divide-white\/10:not(.preserve-dark):not(.preserve-dark *) > :not([hidden]) ~ :not([hidden]) { border-color: #e2e8f0 !important; }
+html:not(.dark) .ring-white\/10:not(.preserve-dark):not(.preserve-dark *) { --tw-ring-color: rgba(15, 23, 42, 0.08) !important; }
+
+/* Token-driven table header stays readable on every theme */
+.th { color: rgb(var(--c-muted)); }
+html:not(.dark) .th:not(.preserve-dark *) { color: #334155 !important; }
+
+
+/* ---------- Round 10 QA: Editions light mode + RTL polish ---------- */
+html:not(.dark) .editions-root {
+  background: linear-gradient(135deg, #eef4ff 0%, #f0fdf7 55%, #fffbeb 100%) !important;
+}
+html:not(.dark) .editions-root .bg-\[\#061533\]\/95 { background-color: rgba(255,255,255,0.95) !important; }
+html:not(.dark) .editions-root .bg-\[\#061533\]\/80 { background-color: rgba(255,255,255,0.92) !important; }
+html:not(.dark) .editions-root .text-blue-200\/80, html:not(.dark) .editions-root .text-blue-200 { color: #1e40af !important; }
+html:not(.dark) .editions-root .text-indigo-300 { color: #4338ca !important; }
+html:not(.dark) .editions-root .text-indigo-200 { color: #3730a3 !important; }
+html:not(.dark) .editions-root .bg-slate-950\/70, html:not(.dark) .editions-root .bg-slate-950 { background-color: #ffffff !important; }
+html:not(.dark) .editions-root input { color: #0f172a !important; }
+html:not(.dark) .editions-root input::placeholder { color: #94a3b8 !important; }
+html:not(.dark) .editions-root .from-emerald-950\/40, html:not(.dark) .editions-root .from-indigo-950\/50 { --tw-gradient-from: rgba(209,250,229,0.65) !important; }
+html:not(.dark) .editions-root .text-slate-500 { color: #64748b !important; }
+
+
+html:not(.dark) .editions-root .bg-slate-800\/95 { background-color: rgba(255,255,255,0.97) !important; }
+html:not(.dark) .editions-root .bg-slate-900\/50 { background-color: rgba(255,255,255,0.75) !important; }
+html:not(.dark) .editions-root .bg-slate-800\/60, html:not(.dark) .editions-root .bg-slate-800\/80 { background-color: rgba(255,255,255,0.85) !important; }
+html:not(.dark) .editions-root .border-slate-700\/50, html:not(.dark) .editions-root .border-slate-700\/60 { border-color: #cbd5e1 !important; }
+html:not(.dark) .editions-root .bg-white\/5 { background-color: rgba(15,23,42,0.04) !important; }
+html:not(.dark) .editions-root .bg-white\/10 { background-color: rgba(15,23,42,0.06) !important; }
+html:not(.dark) .editions-root .border-white\/10 { border-color: #e2e8f0 !important; }
+
+/* Urdu Nastaliq needs tall line-height or glyphs overlap */
+.font-urdu { line-height: 2.15; }
+.font-urdu input, input.font-urdu { line-height: 1.9; }
+[dir="rtl"] .font-urdu { padding-block: 0.08em; }
+/* Prices/numbers keep LTR order inside RTL text */
+.font-mono { unicode-bidi: isolate; direction: ltr; }
 
 /* ---------- Round 8 design polish ---------- */
 /* Collapsible sidebar icon-rail tooltips */
