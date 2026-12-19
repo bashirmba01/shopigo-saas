@@ -7,7 +7,6 @@ import { query, getClient, nowIso } from '../db.js';
 import { newRouter } from '../http.js';
 import { notify } from '../notify.js';
 import { prepareSale, insertSaleTx } from '../saleService.js';
-import { resolveStoreName } from '../storeName.js';
 
 const router = newRouter();
 
@@ -70,14 +69,6 @@ router.post('/signup', signupLimiter, async (req, res) => {
     );
     const tenantId = tenantR.rows[0].id;
 
-    // The shop's own name is its store name from day one — never a generic
-    // product default.
-    await client.query(
-      `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'store_name', $2)
-       ON CONFLICT (tenant_id, key) DO UPDATE SET value = excluded.value`,
-      [tenantId, business_name]
-    );
-
     const branchR = await client.query(
       'INSERT INTO branches (tenant_id, name) VALUES ($1, $2) RETURNING id',
       [tenantId, 'Main Branch']
@@ -94,6 +85,14 @@ router.post('/signup', signupLimiter, async (req, res) => {
       `INSERT INTO subscriptions (tenant_id, plan_id, starts_at, expires_at, status, trial_ends_at)
        VALUES ($1, $2, $3, $4, 'trial', $4)`,
       [tenantId, planId, nowIso(), trialEnds]
+    );
+
+    // Seed the store-name setting from the signup business name so the
+    // tenant's first login already shows its own name (never blank).
+    await client.query(
+      `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'store_name', $2)
+       ON CONFLICT (tenant_id, key) DO NOTHING`,
+      [tenantId, business_name]
     );
 
     await client.query('COMMIT');
@@ -164,7 +163,7 @@ router.get('/restaurant/menu', async (req, res) => {
     const tenant = tenantRes.rows[0] || {};
     const store = {
       tenant_id: tid,
-      name: resolveStoreName(settingsMap.store_name, tenant.business_name) || 'Food Palace & Hotel',
+      name: settingsMap.store_name || tenant.business_name || 'Food Palace & Hotel',
       address: settingsMap.store_address || 'Central Boulevard, City Center',
       phone: settingsMap.store_phone || tenant.contact || '0300-1234567',
       logo: settingsMap.logo_url || settingsMap.school_logo || '',
@@ -391,7 +390,7 @@ router.get('/restaurant/track/:token', async (req, res) => {
     }
 
     const store = {
-      name: resolveStoreName(settingsMap.store_name, order.business_name) || 'Restaurant & Hotel',
+      name: settingsMap.store_name || order.business_name || 'Restaurant & Hotel',
       address: settingsMap.store_address || 'Central Boulevard, City Center',
       phone: settingsMap.store_phone || order.store_phone || '0300-1234567',
       lat: Number(settingsMap.restaurant_lat) || 33.7167,
