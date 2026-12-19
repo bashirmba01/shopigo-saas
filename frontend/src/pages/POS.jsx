@@ -3455,7 +3455,7 @@ export default function POS() {
                               'px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer',
                               isSel
                                 ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md font-black'
-                                : 'bg-white/10 border-white/10 text-gray-700 dark:text-gray-300 hover:bg-white/20'
+                                : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-white/15 text-slate-800 dark:text-slate-100 hover:bg-amber-50 dark:hover:bg-slate-700'
                             )}
                           >
                             <span>{v.variant_name}</span>
@@ -3483,7 +3483,7 @@ export default function POS() {
                             setGroceryWeightModal(rd);
                             setSelectedSubVariant(rd.variants?.[0] || null);
                           }}
-                          className="px-2.5 py-1 rounded-lg border border-line dark:border-white/10 hover:border-amber-500 bg-white dark:bg-card text-xs font-bold transition cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg border border-line dark:border-white/15 hover:border-amber-500 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold transition cursor-pointer"
                         >
                           <span>{getProductEmoji(rd)}</span>
                           <span className="ms-1">{rd.name}</span>
