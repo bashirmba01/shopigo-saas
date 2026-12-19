@@ -2,6 +2,7 @@
 import { query } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
+import { computeKhataAgeing } from '../khataAgeing.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant);
@@ -46,24 +47,26 @@ router.get('/stats', async (req, res) => {
   );
   const lowVariants = Number(lvr.rows[0].c) || 0;
 
-  // Trend: last 7 days totals (fills missing days with 0)
+  // Trend: last 30 days totals (fills missing days with 0); `trend`
+  // keeps the last-7 slice for older clients, `trend30` is the full range.
   const days = [];
-  for (let i = 6; i >= 0; i--) {
+  for (let i = 29; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
     d.setHours(0, 0, 0, 0);
     const dayStart = d.toISOString();
     const next = new Date(d);
     next.setDate(next.getDate() + 1);
-    days.push({ date: dateKey(dayStart), start: dayStart, end: next.toISOString(), total: 0 });
+    days.push({ date: dateKey(dayStart), start: dayStart, end: next.toISOString(), total: 0, count: 0 });
   }
   const sr = await query('SELECT created_at, total FROM sales WHERE tenant_id = $1 AND created_at >= $2', [tid, days[0].start]);
   for (const r of sr.rows) {
     const key = dateKey(r.created_at);
     const bucket = days.find((d) => d.date === key);
-    if (bucket) bucket.total += Number(r.total) || 0;
+    if (bucket) { bucket.total += Number(r.total) || 0; bucket.count += 1; }
   }
-  const trend = days.map(({ date, total }) => ({ date, total }));
+  const trend30 = days.map(({ date, total, count }) => ({ date, total, count }));
+  const trend = trend30.slice(-7);
 
   // Top 5 products by qty sold (all time)
   const tpr = await query(
@@ -75,12 +78,33 @@ router.get('/stats', async (req, res) => {
   );
   const topProducts = tpr.rows.map((r) => ({ name: r.name, qty: Number(r.qty) || 0 }));
 
-  // Payment method split
-  const psr = await query(
-    'SELECT payment_method AS method, SUM(total) AS total FROM sales WHERE tenant_id = $1 GROUP BY payment_method',
-    [tid]
-  );
-  const paymentSplit = psr.rows.map((r) => ({ method: r.method, total: Number(r.total) || 0 }));
+  // Payment method split — from sale_payments legs (cash/card/credit
+  // actually collected), falling back to the sale header method for
+  // pre-split-history rows.
+  let paymentSplit = [];
+  try {
+    const psr = await query(
+      'SELECT method, SUM(amount) AS total FROM sale_payments WHERE tenant_id = $1 GROUP BY method',
+      [tid]
+    );
+    paymentSplit = psr.rows.map((r) => ({ method: r.method, total: Number(r.total) || 0 }));
+  } catch { paymentSplit = []; }
+  if (!paymentSplit.length) {
+    const psr = await query(
+      'SELECT payment_method AS method, SUM(total) AS total FROM sales WHERE tenant_id = $1 GROUP BY payment_method',
+      [tid]
+    );
+    paymentSplit = psr.rows.map((r) => ({ method: r.method, total: Number(r.total) || 0 }));
+  }
+
+  let ageingBuckets = computeKhataAgeing([]);
+  try {
+    const lr = await query(
+      'SELECT customer_id, debit, credit, created_at FROM customer_ledger WHERE tenant_id = $1 ORDER BY customer_id, created_at, id',
+      [tid]
+    );
+    ageingBuckets = computeKhataAgeing(lr.rows);
+  } catch { /* ledger table may not exist on very old installs */ }
 
   res.json({
     todaySales,
@@ -88,8 +112,10 @@ router.get('/stats', async (req, res) => {
     avgBill,
     lowStockCount: lowProducts + lowVariants,
     trend,
+    trend30,
     topProducts,
     paymentSplit,
+    khataAgeing: ageingBuckets,
   });
 });
 
