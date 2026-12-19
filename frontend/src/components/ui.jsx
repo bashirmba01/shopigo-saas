@@ -145,7 +145,7 @@ export function CardSkeleton({ className }) {
 export function EmptyState({ icon, title, message, actionLabel, onAction }) {
   return (
     <div className="card p-10 flex flex-col items-center text-center gap-3">
-      <div className="w-14 h-14 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent">
+      <div className="w-14 h-14 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent-strong">
         {icon}
       </div>
       <h3 className="text-lg font-bold text-[#111418] dark:text-gray-100">{title}</h3>
@@ -168,7 +168,7 @@ export function AnimatedCounter({ value, format }) {
 // ---------- Stat card ----------
 export function StatCard({ title, value, format, sub, icon, tone = 'accent' }) {
   const tones = {
-    accent: 'bg-accent-light dark:bg-accent/15 text-accent',
+    accent: 'bg-accent-light dark:bg-accent/15 text-accent-strong',
     blue: 'bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400',
     amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400',
     red: 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400',
@@ -279,7 +279,7 @@ export function Badge({ tone = 'gray', children, className }) {
     green: 'bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400',
     amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400',
     red: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400',
-    accent: 'bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent',
+    accent: 'bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent-strong',
   };
   return (
     <span className={cx('inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold', tones[tone], className)}>
