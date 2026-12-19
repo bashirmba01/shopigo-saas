@@ -377,7 +377,8 @@ export default function Students() {
         ) : filtered.length === 0 ? (
           <div className="text-center py-12 text-gray-400">No students match the criteria.</div>
         ) : (
-          <table className="w-full text-left text-sm">
+          <div className="table-scroll">
+          <table className="w-full min-w-[760px] text-left text-sm table-sticky-first">
             <thead className="bg-gray-50 dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-700 text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase">
               <tr>
                 <th className="p-3.5">Adm No</th>
@@ -497,6 +498,7 @@ export default function Students() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
