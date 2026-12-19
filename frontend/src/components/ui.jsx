@@ -19,7 +19,10 @@ export function Button({ variant = 'primary', className, ...props }) {
   return (
     <button
       className={cx(
-        'inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-[8px] transition active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed text-[15px]',
+        'inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-[8px] transition active:scale-[0.97] text-[15px]',
+        // Disabled must LOOK disabled: faded, desaturated, flat, no
+        // hover/press feedback (Round 11 QA: disabled looked enabled).
+        'disabled:opacity-40 disabled:saturate-50 disabled:shadow-none disabled:cursor-not-allowed disabled:active:scale-100 disabled:hover:bg-inherit',
         styles[variant],
         className
       )}
@@ -54,7 +57,7 @@ export function Select({ className, children, ...props }) {
 }
 
 // ---------- Modal ----------
-export function Modal({ open, onClose, title, children, wide = false, footer }) {
+export function Modal({ open, onClose, title, children, wide = false, xl = false, footer }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => e.key === 'Escape' && onClose?.();
@@ -75,7 +78,7 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
         aria-modal="true"
         className={cx(
           'relative my-auto w-full bg-white dark:bg-[#151b22] rounded-[12px] border border-[#E5E7EB] dark:border-white/10 shadow-2xl max-h-[92vh] flex flex-col overflow-hidden',
-          wide ? 'max-w-3xl' : 'max-w-lg'
+          xl ? 'max-w-5xl' : wide ? 'max-w-3xl' : 'max-w-lg'
         )}
       >
         {title && (
