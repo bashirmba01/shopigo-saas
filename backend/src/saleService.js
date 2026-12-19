@@ -22,6 +22,9 @@
 import { getClient, nowIso } from './db.js';
 import { logAudit } from './audit.js';
 import { validatePromo, todayKey } from './promoService.js';
+import { businessTodayFor } from './businessDate.js';
+import { PAYMENT_METHODS, parseUnitMultiplier, computePayments } from './money.js';
+import { hasPermission } from './permissions.js';
 import { notify } from './notify.js';
 import { enqueueAlert } from './alerts/index.js';
 
@@ -30,7 +33,8 @@ export { todayKey };
 
 // 'table' / 'room' are folio-style charges: POS "charge to table/room" posts
 // a real sale linked to the table or room (paid later / added to folio).
-export const VALID_METHODS = ['cash', 'card', 'transfer', 'split', 'table', 'room'];
+// 'credit' is a khata sale: nothing paid now, full amount due.
+export const VALID_METHODS = PAYMENT_METHODS;
 
 export async function getSetting(client, tenantId, key, fallback = '') {
   const r = await client.query('SELECT value FROM settings WHERE tenant_id = $1 AND key = $2', [tenantId, key]);
@@ -42,16 +46,14 @@ export function fail(status, message) {
   throw Object.assign(new Error(message), { status });
 }
 
-function localDayStamp(iso) {
-  // YYYYMMDD in server-local date (kept consistent with the original sales code)
-  const d = new Date(iso);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+function dayStamp(businessDate) {
+  // YYYYMMDD from a YYYY-MM-DD business date (tenant timezone).
+  return String(businessDate).replace(/-/g, '');
 }
 
-export async function nextInvoiceNo(client, tenantId) {
+export async function nextInvoiceNo(client, tenantId, businessDate) {
   const created = nowIso();
-  const day = localDayStamp(created);
+  const day = dayStamp(businessDate || (await businessTodayFor(client, tenantId)));
   const prefix = `INV-${day}-`;
   const r = await client.query(
     'SELECT invoice_no FROM sales WHERE tenant_id = $1 AND invoice_no LIKE $2 ORDER BY invoice_no DESC LIMIT 1',
@@ -114,13 +116,15 @@ export async function prepareSale(client, tenantId, input = {}) {
   const roomId = input.room_id === undefined || input.room_id === null ? null : Number(input.room_id);
   const cashierId = input.cashier_id;
   const branchId = input.branch_id === undefined || input.branch_id === null ? null : Number(input.branch_id);
-  const today = todayKey();
+  // Business date in the tenant's timezone (default Asia/Karachi), never UTC.
+  const today = await businessTodayFor(client, tenantId);
 
   // Day-close guard: no new sales once the day is closed.
   const lastClose = await getSetting(client, tenantId, 'last_close_date', '');
   if (lastClose && lastClose >= today) fail(400, 'Day already closed');
 
   const validated = [];
+  const seenSerials = new Set();
   for (const it of items) {
     const productId = Number(it.product_id);
     const qty = Number(it.qty);
@@ -128,12 +132,42 @@ export async function prepareSale(client, tenantId, input = {}) {
     if (!productId || !qty || qty <= 0 || !(rate >= 0)) {
       fail(400, 'Each item needs product_id, qty > 0 and rate >= 0');
     }
+    // Stock is kept in base units; a sold unit may consume several
+    // (1 carton = 12 pcs). All stock math uses qty × multiplier.
+    let unitMultiplier;
+    try {
+      unitMultiplier = parseUnitMultiplier(it.unit_multiplier);
+    } catch (e) {
+      fail(400, e.message);
+    }
+    const baseQty = qty * unitMultiplier;
+    const serialNo = it.serial_no != null && String(it.serial_no).trim() !== '' ? String(it.serial_no).trim() : null;
+    if (serialNo) {
+      if (seenSerials.has(serialNo)) fail(400, `Duplicate serial number in this sale: ${serialNo}`);
+      seenSerials.add(serialNo);
+      const sr = await client.query(
+        'SELECT id FROM sale_items WHERE tenant_id = $1 AND serial_no = $2 LIMIT 1',
+        [tenantId, serialNo]
+      );
+      if (sr.rows[0]) fail(400, `Serial number already sold: ${serialNo}`);
+    }
+
     const pr = await client.query(
-      'SELECT id, name, stock_qty, is_active FROM products WHERE tenant_id = $1 AND id = $2',
+      'SELECT id, name, stock_qty, sale_rate, is_active FROM products WHERE tenant_id = $1 AND id = $2',
       [tenantId, productId]
     );
     const product = pr.rows[0];
     if (!product || !product.is_active) fail(400, `Product #${productId} not found or inactive`);
+
+    // Rate floor: selling below the product's sale_rate is a discount and
+    // needs the 'discount' permission or a verified manager approval.
+    const saleRate = Number(product.sale_rate) || 0;
+    if (saleRate > 0 && rate < saleRate && !input.manager_approved) {
+      const role = input.actor_role || '';
+      if (!(await hasPermission(role, 'discount', tenantId))) {
+        fail(403, `Rate below sale rate for "${product.name}" requires discount permission or manager approval`);
+      }
+    }
 
     let variant = null;
     if (it.variant_id) {
@@ -145,8 +179,8 @@ export async function prepareSale(client, tenantId, input = {}) {
       if (!variant || variant.product_id !== productId) {
         fail(400, `Variant #${it.variant_id} does not belong to product #${productId}`);
       }
-      if (qty > (Number(variant.stock_qty) || 0)) {
-        fail(400, `Insufficient stock for "${product.name} (${variant.variant_name})": requested ${qty}, available ${variant.stock_qty}`);
+      if (baseQty > (Number(variant.stock_qty) || 0)) {
+        fail(400, `Insufficient stock for "${product.name} (${variant.variant_name})": requested ${baseQty}, available ${variant.stock_qty}`);
       }
     } else {
       const bcr = await client.query(
@@ -162,11 +196,11 @@ export async function prepareSale(client, tenantId, input = {}) {
           [tenantId, productId, today]
         );
         const avail = ar.rows[0].q;
-        if (qty > Number(avail)) {
-          fail(400, `Insufficient unexpired batch stock for "${product.name}": requested ${qty}, available ${avail}`);
+        if (baseQty > Number(avail)) {
+          fail(400, `Insufficient unexpired batch stock for "${product.name}": requested ${baseQty}, available ${avail}`);
         }
-      } else if (qty > (Number(product.stock_qty) || 0)) {
-        fail(400, `Insufficient stock for "${product.name}": requested ${qty}, available ${product.stock_qty}`);
+      } else if (baseQty > (Number(product.stock_qty) || 0)) {
+        fail(400, `Insufficient stock for "${product.name}": requested ${baseQty}, available ${product.stock_qty}`);
       }
     }
     validated.push({
@@ -175,6 +209,9 @@ export async function prepareSale(client, tenantId, input = {}) {
       variant_id: variant ? variant.id : null,
       variant_name: variant ? variant.variant_name : null,
       qty, rate,
+      unit_multiplier: unitMultiplier,
+      base_qty: baseQty,
+      serial_no: serialNo,
       // Per-line discount (Rs off this line). Capped at the line total.
       line_discount: Math.min(Math.max(Number(it.line_discount) || 0, 0), qty * rate),
       total: qty * rate,
@@ -205,7 +242,9 @@ export async function prepareSale(client, tenantId, input = {}) {
     promoAmount = v.discount_amount;
   }
 
-  // Customer: existence + optional credit-limit block.
+  // Customer: existence check only here. The credit-limit block runs
+  // AFTER totals/paid/due are computed below (it previously read
+  // dueAmount before its declaration and crashed every customer sale).
   let customer = null;
   if (customerId) {
     const cr = await client.query(
@@ -214,12 +253,6 @@ export async function prepareSale(client, tenantId, input = {}) {
     );
     customer = cr.rows[0];
     if (!customer || !customer.is_active) fail(400, `Customer #${customerId} not found or inactive`);
-    if ((await getSetting(client, tenantId, 'block_over_credit', '0')) === '1') {
-      const limit = Number(customer.credit_limit) || 0;
-      if (dueAmount > 0 && (Number(customer.balance) + dueAmount > limit)) {
-        fail(400, `Credit limit exceeded for "${customer.name}" (Credit limit: ${limit}, Current Due: ${customer.balance}, New Due: ${dueAmount})`);
-      }
-    }
   }
 
   // Loyalty points redemption
@@ -238,16 +271,33 @@ export async function prepareSale(client, tenantId, input = {}) {
   const total = Math.max(0, afterLine - discount - promoAmount - loyaltyDiscount + tax);
   const change = tendered === null ? 0 : Math.max(0, tendered - total);
 
-  // Partial payment / Khata due logic:
-  // If payment_method is 'credit', paidAmount is 0 and dueAmount is total.
-  // If paid_amount is explicitly provided, respect it (capped at total).
-  // Otherwise, if paymentMethod is cash/card/split and tendered is given, paidAmount = min(total, tendered).
-  let paidAmount = input.paid_amount !== undefined && input.paid_amount !== null
-    ? Math.max(0, Number(input.paid_amount))
-    : (paymentMethod === 'credit' ? 0 : (tendered !== null ? Math.min(total, tendered) : total));
-  if (paidAmount > total) paidAmount = total;
-  const dueAmount = Math.max(0, total - paidAmount);
+  // Payment math (credit / split / partial) lives in money.js and is
+  // unit-tested: split rows must sum to the total, credit rows are due,
+  // and any due requires a customer.
+  let paymentCalc;
+  try {
+    paymentCalc = computePayments({
+      total,
+      paymentMethod,
+      tendered,
+      paidAmountInput: input.paid_amount !== undefined && input.paid_amount !== null ? Number(input.paid_amount) : null,
+      split: input.split,
+      hasCustomer: !!customer,
+    });
+  } catch (e) {
+    fail(e.status || 400, e.message);
+  }
+  const { paidAmount, dueAmount, payments } = paymentCalc;
   const dueDate = input.due_date ? String(input.due_date).trim() : null;
+
+  // Credit-limit block (settings.block_over_credit): evaluated with the
+  // real due amount now that totals exist.
+  if (customer && dueAmount > 0 && (await getSetting(client, tenantId, 'block_over_credit', '0')) === '1') {
+    const limit = Number(customer.credit_limit) || 0;
+    if (Number(customer.balance) + dueAmount > limit) {
+      fail(400, `Credit limit exceeded for "${customer.name}" (Credit limit: ${limit}, Current Due: ${customer.balance}, New Due: ${dueAmount})`);
+    }
+  }
 
   if (tableId) {
     const tr = await client.query('SELECT id FROM tables_r WHERE tenant_id = $1 AND id = $2', [tenantId, tableId]);
@@ -263,7 +313,7 @@ export async function prepareSale(client, tenantId, input = {}) {
     validated, subtotal, lineDiscountTotal, discount, promoId, promoAmount,
     loyaltyPointsRedeemed, loyaltyDiscount,
     tax, total, paymentMethod,
-    tendered, change, paidAmount, dueAmount, dueDate, customerName, customerId, tableId, roomId,
+    tendered, change, paidAmount, dueAmount, dueDate, payments, customerName, customerId, tableId, roomId,
     cashierId, today,
   };
 }
@@ -274,13 +324,19 @@ export async function insertSaleTx(client, prep, opts = {}) {
   const lowStockAlerts = [];
 
   for (const it of validated) {
+    // Stock moves in base units: qty × unit_multiplier.
+    const need0 = it.base_qty ?? it.qty;
     if (it.variant_id) {
-      const vr = await client.query('SELECT stock_qty FROM product_variants WHERE tenant_id = $1 AND id = $2', [tenantId, it.variant_id]);
+      const vr = await client.query('SELECT stock_qty FROM product_variants WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, it.variant_id]);
       const v = vr.rows[0];
-      if (!v || Number(v.stock_qty) < it.qty) {
+      if (!v || Number(v.stock_qty) < need0) {
         fail(400, `Insufficient stock for "${it.product_name} (${it.variant_name})"`);
       }
-      await client.query('UPDATE product_variants SET stock_qty = stock_qty - $1 WHERE tenant_id = $2 AND id = $3', [it.qty, tenantId, it.variant_id]);
+      const upd = await client.query(
+        'UPDATE product_variants SET stock_qty = stock_qty - $1 WHERE tenant_id = $2 AND id = $3 AND stock_qty >= $1',
+        [need0, tenantId, it.variant_id]
+      );
+      if (!upd.rowCount) fail(400, `Insufficient stock for "${it.product_name} (${it.variant_name})"`);
     } else {
       const bcr = await client.query('SELECT COUNT(*) AS c FROM product_batches WHERE tenant_id = $1 AND product_id = $2', [tenantId, it.product_id]);
       const hasBatches = Number(bcr.rows[0].c) > 0;
@@ -289,26 +345,31 @@ export async function insertSaleTx(client, prep, opts = {}) {
         const br = await client.query(
           `SELECT id, qty FROM product_batches
            WHERE tenant_id = $1 AND product_id = $2 AND qty > 0 AND (expiry_date IS NULL OR expiry_date >= $3)
-           ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date ASC`,
+           ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date ASC
+           FOR UPDATE`,
           [tenantId, it.product_id, today]
         );
-        let need = it.qty;
+        let need = need0;
         for (const b of br.rows) {
           if (need <= 0) break;
           const take = Math.min(need, Number(b.qty));
-          await client.query('UPDATE product_batches SET qty = qty - $1 WHERE tenant_id = $2 AND id = $3', [take, tenantId, b.id]);
+          await client.query('UPDATE product_batches SET qty = qty - $1 WHERE tenant_id = $2 AND id = $3 AND qty >= $1', [take, tenantId, b.id]);
           need -= take;
         }
         if (need > 0) fail(400, `Insufficient unexpired batch stock for "${it.product_name}"`);
       }
       // Capture stock/min BEFORE decrement so we can detect the low-stock crossing.
-      const pr = await client.query('SELECT stock_qty, min_stock, name FROM products WHERE tenant_id = $1 AND id = $2', [tenantId, it.product_id]);
+      const pr = await client.query('SELECT stock_qty, min_stock, name FROM products WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tenantId, it.product_id]);
       const p = pr.rows[0];
-      if (!p || Number(p.stock_qty) < it.qty) fail(400, `Insufficient stock for "${it.product_name}"`);
-      await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE tenant_id = $2 AND id = $3', [it.qty, tenantId, it.product_id]);
+      if (!p || Number(p.stock_qty) < need0) fail(400, `Insufficient stock for "${it.product_name}"`);
+      const upd = await client.query(
+        'UPDATE products SET stock_qty = stock_qty - $1 WHERE tenant_id = $2 AND id = $3 AND stock_qty >= $1',
+        [need0, tenantId, it.product_id]
+      );
+      if (!upd.rowCount) fail(400, `Insufficient stock for "${it.product_name}"`);
       const before = Number(p.stock_qty) || 0;
       const minStock = Number(p.min_stock) || 0;
-      const after = before - it.qty;
+      const after = before - need0;
       if (minStock > 0 && before > minStock && after <= minStock) {
         lowStockAlerts.push({ name: p.name || it.product_name, qty: after, min: minStock });
       }
@@ -316,7 +377,7 @@ export async function insertSaleTx(client, prep, opts = {}) {
   }
 
   await lockInvoiceSeq(client, tenantId);
-  const { invoiceNo, created } = await nextInvoiceNo(client, tenantId);
+  const { invoiceNo, created } = await nextInvoiceNo(client, tenantId, today);
   const sr = await client.query(
     `INSERT INTO sales (tenant_id, branch_id, invoice_no, cashier_id, customer_name, customer_id, table_id, room_id,
                        subtotal, discount, promo_code_id, promo_discount, loyalty_discount, loyalty_points_redeemed,
@@ -334,8 +395,17 @@ export async function insertSaleTx(client, prep, opts = {}) {
 
   for (const it of validated) {
     await client.query(
-      'INSERT INTO sale_items (tenant_id, sale_id, product_id, variant_id, qty, rate, line_discount, total) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-      [tenantId, saleId, it.product_id, it.variant_id, it.qty, it.rate, it.line_discount, it.total - it.line_discount]
+      'INSERT INTO sale_items (tenant_id, sale_id, product_id, variant_id, qty, rate, line_discount, total, unit_multiplier, serial_no) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+      [tenantId, saleId, it.product_id, it.variant_id, it.qty, it.rate, it.line_discount, it.total - it.line_discount, it.unit_multiplier ?? 1, it.serial_no ?? null]
+    );
+  }
+
+  // Tender breakdown (split payments, khata credit portion) — day-close
+  // cash math reads this table, never the sale total.
+  for (const p of prep.payments || []) {
+    await client.query(
+      'INSERT INTO sale_payments (tenant_id, sale_id, method, amount, created_at) VALUES ($1, $2, $3, $4, $5)',
+      [tenantId, saleId, p.method, p.amount, created]
     );
   }
 
@@ -378,15 +448,17 @@ export async function insertSaleTx(client, prep, opts = {}) {
     await client.query(
       `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, created_at)
        VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`,
-      [tenantId, prep.customerId, todayKey(), invoiceNo, prep.total, 'Sale', nowIso()]
+      [tenantId, prep.customerId, today, invoiceNo, prep.total, 'Sale', nowIso()]
     );
 
-    // 2. If payment was made at checkout (paidAmount > 0), credit it in customer ledger
+    // 2. If payment was made at checkout (paidAmount > 0), credit it in
+    // customer ledger, tagged with the tender method so day-close can
+    // tell POS cash from later khata cash receipts.
     if (prep.paidAmount > 0) {
       await client.query(
-        `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, created_at)
-         VALUES ($1, $2, $3, $4, 0, $5, $6, $7)`,
-        [tenantId, prep.customerId, todayKey(), invoiceNo, prep.paidAmount, `POS Payment (${prep.paymentMethod})`, nowIso()]
+        `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, method, created_at)
+         VALUES ($1, $2, $3, $4, 0, $5, $6, $7, $8)`,
+        [tenantId, prep.customerId, today, invoiceNo, prep.paidAmount, `POS Payment (${prep.paymentMethod})`, prep.paymentMethod, nowIso()]
       );
     }
 
@@ -425,6 +497,7 @@ export async function insertSaleTx(client, prep, opts = {}) {
     paid_amount: prep.paidAmount,
     due_amount: prep.dueAmount,
     due_date: prep.dueDate,
+    payments: prep.payments || [],
     customer_name: prep.customerName,
     customer_id: prep.customerId,
     table_id: prep.tableId,
