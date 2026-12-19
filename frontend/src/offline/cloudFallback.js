@@ -221,14 +221,18 @@ async function normalizeAndBackfillCatalog() {
   if (elcCat && elcCat.pack === 'all') {
     await db.categories.update('Electronics & Mobiles', { pack: 'electronics' });
   }
-  // Ensure Distribution sample SKUs and missing suite categories exist on seeded/synced demo tenants
-  for (const dstProd of SAMPLE_PRODUCTS.filter((sp) => sp.pack === 'distribution')) {
-    const ex = await db.products.get(dstProd.id);
-    if (!ex) await db.products.put(dstProd);
-  }
-  for (const sCat of SAMPLE_CATEGORIES) {
-    const exCat = await db.categories.get(sCat.name);
-    if (!exCat) await db.categories.put(sCat);
+  // Distribution sample SKUs / suite categories are DEMO data: only
+  // backfill them when demo data was explicitly loaded (Round 11 —
+  // fresh shops start empty, no silent sample injection).
+  if (await isDemoLoaded()) {
+    for (const dstProd of SAMPLE_PRODUCTS.filter((sp) => sp.pack === 'distribution')) {
+      const ex = await db.products.get(dstProd.id);
+      if (!ex) await db.products.put(dstProd);
+    }
+    for (const sCat of SAMPLE_CATEGORIES) {
+      const exCat = await db.categories.get(sCat.name);
+      if (!exCat) await db.categories.put(sCat);
+    }
   }
   // Upgrade legacy tenant rows (service SKUs, Lipstick shade variants, PO-2026-001 subtotal reconciliation)
   for (const p of allProds) {
@@ -324,10 +328,66 @@ export async function pullRemoteShopigoSnapshot() {
   }
 }
 
-async function seedIfEmpty(table, rows) {
-  if (!db[table] || !rows?.length) return;
-  const count = await db[table].count();
-  if (count === 0) await db[table].bulkPut(rows);
+// ---------- Demo data (explicit opt-in only, Round 11) ----------
+// Fresh shops start EMPTY. Sample products/customers/khata load only
+// when the owner taps "Demo data load karo", and "Demo data saaf karo"
+// removes exactly the sample rows (by their sample ids) again.
+const DEMO_TABLES = [
+  ['products', SAMPLE_PRODUCTS],
+  ['customers', SAMPLE_CUSTOMERS],
+  ['customer_ledger', SAMPLE_CUSTOMER_LEDGER],
+  ['suppliers', SAMPLE_SUPPLIERS],
+  ['expenses', SAMPLE_EXPENSES],
+  ['purchase_orders', SAMPLE_PURCHASE_ORDERS],
+  ['distribution_bookers', SAMPLE_BOOKERS],
+  ['distribution_routes', SAMPLE_ROUTES],
+  ['distribution_orders', SAMPLE_DISTRIBUTION_ORDERS],
+  ['imei_serials', SAMPLE_IMEI_SERIALS],
+];
+
+export async function isDemoLoaded() {
+  try {
+    if (await metaGet('demo_loaded', false)) return true;
+    // Tenants auto-seeded before Round 11 have sample rows but no flag.
+    const probe = await db.products.get(SAMPLE_PRODUCTS[0].id).catch(() => null);
+    return Boolean(probe);
+  } catch {
+    return false;
+  }
+}
+
+export async function loadDemoData() {
+  for (const [table, rows] of DEMO_TABLES) {
+    if (db[table] && rows?.length) await db[table].bulkPut(rows);
+  }
+  await db.categories.bulkPut(SAMPLE_CATEGORIES);
+  await db.warehouses.bulkPut(SAMPLE_WAREHOUSES);
+  await metaSet('demo_loaded', true);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('shopigo_products_updated'));
+  }
+  scheduleCloudSync();
+}
+
+export async function clearDemoData() {
+  for (const [table, rows] of DEMO_TABLES) {
+    if (!db[table] || !rows?.length) continue;
+    const ids = rows.map((r) => r.id).filter(Boolean);
+    if (ids.length) await db[table].bulkDelete(ids);
+  }
+  // Sample categories go only when no remaining product uses them.
+  const remaining = await db.products.toArray().catch(() => []);
+  const usedCats = new Set(remaining.map((p) => p.category).filter(Boolean));
+  for (const cat of SAMPLE_CATEGORIES) {
+    if (!usedCats.has(cat.name)) await db.categories.delete(cat.name).catch(() => {});
+  }
+  // wh_shop is the system counter warehouse — keep it.
+  await db.warehouses.bulkDelete(SAMPLE_WAREHOUSES.map((w) => w.id).filter((id) => id !== 'wh_shop')).catch(() => {});
+  await metaSet('demo_loaded', false);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('shopigo_products_updated'));
+  }
+  scheduleCloudSync();
 }
 
 export async function ensureDexieSeeded() {
@@ -335,33 +395,21 @@ export async function ensureDexieSeeded() {
   try {
     const prodCount = await db.products.count();
     if (prodCount === 0) {
-      await db.products.bulkPut(SAMPLE_PRODUCTS);
-      await db.customers.bulkPut(SAMPLE_CUSTOMERS);
-      await db.customer_ledger.bulkPut(SAMPLE_CUSTOMER_LEDGER);
-      await db.categories.bulkPut(SAMPLE_CATEGORIES);
-      await db.settings.bulkPut([
-        { key: 'store_name', value: 'Shopigo Enterprise POS' },
-        { key: 'business_pack', value: 'grocery' },
-        { key: 'currency', value: 'PKR' },
-        { key: 'tax_rate', value: '0' },
-        { key: 'loyalty_rate', value: '100' },
-      ]);
+      // Fresh shop: settings defaults only — NO sample products,
+      // customers or khata. Demo data is an explicit owner action.
+      const settingsCount = await db.settings.count().catch(() => 0);
+      if (settingsCount === 0) {
+        await db.settings.bulkPut([
+          { key: 'store_name', value: localStorage.getItem('shopigo_store_name') || '' },
+          { key: 'business_pack', value: 'grocery' },
+          { key: 'currency', value: 'PKR' },
+          { key: 'tax_rate', value: '0' },
+          { key: 'loyalty_rate', value: '100' },
+        ]);
+      }
     } else {
       await normalizeAndBackfillCatalog();
     }
-
-    // Backfill newly introduced tables cleanly without wiping existing user items
-    await Promise.all([
-      seedIfEmpty('warehouses', SAMPLE_WAREHOUSES),
-      seedIfEmpty('imei_serials', SAMPLE_IMEI_SERIALS),
-      seedIfEmpty('suppliers', SAMPLE_SUPPLIERS),
-      seedIfEmpty('expenses', SAMPLE_EXPENSES),
-      seedIfEmpty('purchase_orders', SAMPLE_PURCHASE_ORDERS),
-      seedIfEmpty('distribution_bookers', SAMPLE_BOOKERS),
-      seedIfEmpty('distribution_routes', SAMPLE_ROUTES),
-      seedIfEmpty('distribution_orders', SAMPLE_DISTRIBUTION_ORDERS),
-      seedIfEmpty('customer_ledger', SAMPLE_CUSTOMER_LEDGER),
-    ]);
 
     // Pull latest remote multi-tenant cloud snapshot once per session so first-load Dashboard & Reports match immediately
     if (typeof navigator !== 'undefined' && navigator.onLine && !initialCloudPullPromise) {
@@ -385,7 +433,7 @@ async function getSettingsMap() {
   const activePack = normalizeShopigoPack(localStorage.getItem('shopigo_active_pack') || 'grocery');
   const defaultExp = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
   const map = {
-    store_name: localStorage.getItem('shopigo_store_name') || 'Shopigo Enterprise POS',
+    store_name: localStorage.getItem('shopigo_store_name') || '',
     store_address: localStorage.getItem('shopigo_store_address') || '',
     store_phone: localStorage.getItem('shopigo_store_phone') || '',
     store_whatsapp: localStorage.getItem('shopigo_store_whatsapp') || '',
@@ -450,6 +498,12 @@ export async function handleCloudFallback(path, method, body) {
             phone: d.phone || d.tenant?.phone || null,
           };
           await provisionOfflineVerifier(u, p, user);
+          // Tenant shop name becomes the store name until the owner
+          // renames it in Settings (never a generic placeholder).
+          const shopName = d.shopName || d.tenant?.business_name || d.business_name || '';
+          if (shopName && !localStorage.getItem('shopigo_store_name')) {
+            localStorage.setItem('shopigo_store_name', shopName);
+          }
           return { token: `shopigo_cloud_session_${u}_${Date.now()}`, user, cloud_verified: true };
         }
         if (res.status === 401 || res.status === 403 || d?.rejected) {
@@ -1277,12 +1331,13 @@ export async function handleCloudFallback(path, method, body) {
   // 16. Dashboard Stats (Real Calculations + Dead Stock + Khata Receivables)
   if (cleanPath === '/api/dashboard/stats') {
     const activePack = getActiveShopigoPack();
-    const [sales, products, customers, suppliers, allExpenses] = await Promise.all([
+    const [sales, products, customers, suppliers, allExpenses, ledgerRows] = await Promise.all([
       db.sales_cache.toArray(),
       db.products.toArray(),
       db.customers.toArray(),
       db.suppliers.toArray(),
       db.expenses.toArray(),
+      db.customer_ledger.toArray().catch(() => []),
     ]);
     const validSales = sales.filter((s) => !s.voided);
     const today = todayKey();
@@ -1324,21 +1379,89 @@ export async function handleCloudFallback(path, method, body) {
     const todayNetProfit = Math.round((todaySales - todayCogs - todayExpenses) * 100) / 100;
     const splitSum = cashTotal + cardTotal + khataTotal || 1;
 
-    // 7-day trend from real sales using local calendar date keys
-    const trend = [];
-    for (let i = 6; i >= 0; i--) {
+    // 30-day trend from real sales using local calendar date keys;
+    // `trend` is the last-7 slice. Dates are ISO so the chart can
+    // label real calendar dates on both ranges.
+    const trend30 = [];
+    for (let i = 29; i >= 0; i--) {
       const dt = new Date();
       dt.setDate(dt.getDate() - i);
       const dk = todayKey(dt);
-      const label = i === 0 ? 'Today' : dt.toLocaleDateString('en-US', { weekday: 'short' });
       const daySales = validSales.filter((s) => localDateKey(s.created_at) === dk);
-      trend.push({
-        date: label,
+      trend30.push({
+        date: dk,
         isoDate: dk,
         total: Math.round(daySales.reduce((sum, s) => sum + Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0)), 0) * 100) / 100,
         count: daySales.length,
       });
     }
+    const trend = trend30.slice(-7);
+
+    // Real hourly sales for today from sale timestamps (no fabricated
+    // rush distribution).
+    const hourly = Array.from({ length: 24 }, (_, h) => ({ hour: h, total: 0, count: 0 }));
+    for (const s of todayRows) {
+      const h = new Date(s.created_at).getHours();
+      if (h >= 0 && h < 24) {
+        hourly[h].total += Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
+        hourly[h].count += 1;
+      }
+    }
+
+    // Khata ageing (FIFO, reconciled with customer balances exactly
+    // like the backend — seeded/opening balances without ledger rows
+    // still age, so the ageing total matches the KPI receivables).
+    const khataAgeing = (() => {
+      const buckets = [
+        { bucket: '0-7', label: '0–7 din', amount: 0, customers: 0 },
+        { bucket: '8-30', label: '8–30 din', amount: 0, customers: 0 },
+        { bucket: '31-60', label: '31–60 din', amount: 0, customers: 0 },
+        { bucket: '60+', label: '60+ din', amount: 0, customers: 0 },
+      ];
+      const nowMs = Date.now();
+      const byCust = new Map();
+      for (const r of ledgerRows || []) {
+        const key = String(r.customer_id);
+        if (!byCust.has(key)) byCust.set(key, []);
+        byCust.get(key).push(r);
+      }
+      const custIds = new Set([...byCust.keys(), ...customers.map((c) => String(c.id))]);
+      for (const cid of custIds) {
+        const debits = [];
+        let creditPool = 0;
+        for (const e of byCust.get(cid) || []) {
+          const d = Number(e.debit) || 0;
+          if (d > 0) debits.push({ amount: d, at: new Date(e.created_at || e.date || nowMs).getTime() });
+          creditPool += Number(e.credit) || 0;
+        }
+        debits.sort((a, b) => a.at - b.at);
+        let outstanding = 0;
+        let oldestAt = null;
+        for (const d of debits) {
+          const applied = Math.min(creditPool, d.amount);
+          creditPool -= applied;
+          const left = d.amount - applied;
+          if (left > 0.005) { outstanding += left; if (oldestAt === null) oldestAt = d.at; }
+        }
+        const cust = customers.find((c) => String(c.id) === cid);
+        const balance = Math.max(0, Number(cust?.balance ?? cust?.current_balance) || 0);
+        if (cust) {
+          if (balance > outstanding + 0.005) {
+            outstanding = balance;
+            const custAt = new Date(cust.created_at || nowMs).getTime();
+            oldestAt = oldestAt === null ? custAt : Math.min(oldestAt, custAt);
+          } else if (balance < outstanding - 0.005) {
+            outstanding = balance;
+          }
+        }
+        if (outstanding <= 0.005 || oldestAt === null) continue;
+        const ageDays = Math.max(0, Math.floor((nowMs - oldestAt) / 86400000));
+        const idx = ageDays <= 7 ? 0 : ageDays <= 30 ? 1 : ageDays <= 60 ? 2 : 3;
+        buckets[idx].amount += Math.round(outstanding * 100) / 100;
+        buckets[idx].customers += 1;
+      }
+      return buckets;
+    })();
 
     // Top selling products from sales history (only active non-deleted SKUs in current business suite)
     const prodAgg = new Map();
@@ -1377,6 +1500,9 @@ export async function handleCloudFallback(path, method, body) {
       deadStockCount,
       lowStockCount: products.filter((p) => !p.is_service && Number(p.stock_qty) <= Number(p.min_stock || 0)).length,
       trend,
+      trend30,
+      hourly,
+      khataAgeing,
       paymentSplit: [
         { method: 'cash', total: cashTotal, name: 'Cash', value: Math.round((cashTotal / splitSum) * 100) },
         { method: 'bank', total: cardTotal, name: 'Card / Bank', value: Math.round((cardTotal / splitSum) * 100) },
