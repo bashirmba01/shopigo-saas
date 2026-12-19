@@ -145,7 +145,7 @@ export default function SaasLockModal({ cache, onUnlocked }) {
             href={`https://wa.me/923037700067?text=${encodeURIComponent(`Assalam-o-Alaikum, please activate Shopigo SaaS Portal: ${domain}`)}`}
             target="_blank"
             rel="noreferrer"
-            className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs text-center"
+            className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs text-center"
           >
             {tr('WhatsApp Activation', 'واٹس ایپ ایکٹیویشن')}
           </a>
