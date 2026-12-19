@@ -77,6 +77,17 @@ export default function Dashboard() {
       toast.error(err.message);
     } finally { setDemoBusy(false); }
   };
+  // Narrow phones get a 380-wide chart viewBox so axis labels stay readable
+  // instead of shrinking a 760-wide chart to ~5px text.
+  const [isNarrow, setIsNarrow] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = (e) => setIsNarrow(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const [recentEvents, setRecentEvents] = useState([
     { id: '1', type: 'SYSTEM_ONLINE', desc: 'Live sync engine connected', time: 'Just now' },
   ]);
@@ -300,10 +311,10 @@ export default function Dashboard() {
   const maxRevenue = Math.ceil(rawMax / stepUnit) * stepUnit;
   const maxIdx = activeData.reduce((maxI, d, i, arr) => (d.revenue > arr[maxI].revenue ? i : maxI), 0);
 
-  const chartW = 760;
+  const chartW = isNarrow ? 380 : 760;
   const chartH = 200;
-  const padL = 52;
-  const padR = 25;
+  const padL = isNarrow ? 34 : 52;
+  const padR = isNarrow ? 14 : 25;
   const padT = 25;
   const padB = 35;
   const plotW = chartW - padL - padR;
@@ -341,7 +352,7 @@ export default function Dashboard() {
   if (loading) {
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
           {[0, 1, 2, 3].map((i) => <CardSkeleton key={i} />)}
         </div>
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
@@ -381,8 +392,8 @@ export default function Dashboard() {
     <div className={cx('space-y-6 transition-opacity duration-300', refreshing && 'opacity-80')}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <h1 className={cx('text-2xl font-extrabold text-[#111418] dark:text-gray-100', fontCls)}>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
+          <h1 className={cx('text-xl sm:text-2xl font-extrabold text-[#111418] dark:text-gray-100 min-w-0', fontCls)}>
             {pack === 'grocery' ? (lang === 'ur' ? 'گروسری و سپر اسٹور ڈیش بورڈ' : 'Grocery & Supermarket Dashboard') :
              pack === 'garments' ? (lang === 'ur' ? 'گارمنٹس و کلاتھ کینڈیلا ڈیش بورڈ' : 'Garments & Footwear RMS Dashboard') :
              pack === 'chakki' ? (lang === 'ur' ? 'آٹا چکی و غلہ منڈی ڈیش بورڈ' : 'Atta Chakki & Flour Mill Dashboard') :
@@ -420,7 +431,7 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="text-2xl font-black text-slate-900 dark:text-white font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
+            <div className="text-xl sm:text-2xl font-black truncate text-slate-900 dark:text-white font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
               {fmtRs(s.todaySales)}
             </div>
             <div className="flex items-center gap-1.5 mt-1.5">
@@ -451,7 +462,7 @@ export default function Dashboard() {
           </div>
           <div>
             <div className={cx(
-              'text-2xl font-black font-mono tracking-tight group-hover:scale-[1.02] transition-transform',
+              'text-xl sm:text-2xl font-black truncate font-mono tracking-tight group-hover:scale-[1.02] transition-transform',
               netProfitLoss >= 0 ? 'text-cyan-600 dark:text-cyan-400' : 'text-rose-600 dark:text-rose-400'
             )}>
               {fmtRs(netProfitLoss)}
@@ -488,7 +499,7 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="text-2xl font-black text-blue-600 dark:text-blue-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
+            <div className="text-xl sm:text-2xl font-black truncate text-blue-600 dark:text-blue-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
               {fmtRs(retailTotal)}
             </div>
             <div className="flex items-center justify-between text-[11px] text-muted font-medium mt-1.5">
@@ -515,7 +526,7 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="text-2xl font-black text-amber-600 dark:text-amber-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
+            <div className="text-xl sm:text-2xl font-black truncate text-amber-600 dark:text-amber-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
               {fmtRs(totalReceivables)}
             </div>
             <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-1.5 flex items-center gap-1 group-hover:underline truncate">
@@ -908,7 +919,7 @@ export default function Dashboard() {
 
               {/* Interactive SVG Area Chart */}
               <div className="relative w-full overflow-hidden select-none py-1">
-                <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-56 sm:h-64 overflow-visible">
+                <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-56 sm:h-64 overflow-hidden">
                   <defs>
                     <linearGradient id="shopigoCurveGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor={dark ? '#10B981' : '#059669'} stopOpacity="0.45" />
@@ -1055,19 +1066,19 @@ export default function Dashboard() {
                           />
                         )}
 
-                        {/* X-Axis Labels: real dates, thinned on 30-day range */}
-                        {(trendRange !== 30 || chartMode !== 'trend' || idx % 5 === 0 || idx === points.length - 1 || isHovered) && (
-                        <text
-                          x={pt.x}
-                          y={padT + plotH + 18}
-                          fill={isHovered ? (dark ? '#10B981' : '#047857') : dark ? '#9ca3af' : '#475569'}
-                          fontSize={isHovered ? '11' : '10'}
-                          fontFamily="monospace"
-                          fontWeight={isHovered || isPeak ? 'bold' : 'normal'}
-                          textAnchor="middle"
-                        >
-                          {pt.label}
-                        </text>
+                        {/* X-Axis Labels: real dates, thinned on 30-day range and on narrow phones so they never overlap/clip */}
+                        {(trendRange !== 30 || chartMode !== 'trend' || idx % 5 === 0 || idx === points.length - 1 || isHovered) && (!isNarrow || idx % 3 === 0 || idx === points.length - 1 || isPeak || isHovered) && (
+                          <text
+                            x={pt.x}
+                            y={padT + plotH + 18}
+                            fill={isHovered ? '#10B981' : dark ? '#9ca3af' : '#6b7280'}
+                            fontSize={isHovered ? '11' : '10'}
+                            fontFamily="monospace"
+                            fontWeight={isHovered || isPeak ? 'bold' : 'normal'}
+                            textAnchor={idx === 0 ? 'start' : idx === points.length - 1 ? 'end' : 'middle'}
+                          >
+                            {pt.label}
+                          </text>
                         )}
                       </g>
                     );
@@ -1093,7 +1104,7 @@ export default function Dashboard() {
                   <div
                     className="absolute z-20 pointer-events-none p-3 rounded-2xl bg-slate-950/95 dark:bg-gray-900/95 border border-emerald-500/60 shadow-2xl backdrop-blur-md text-xs font-mono -translate-x-1/2 -translate-y-full transition-transform"
                     style={{
-                      left: `${(points[hoveredPointIndex].x / chartW) * 100}%`,
+                      left: `${Math.min(80, Math.max(20, (points[hoveredPointIndex].x / chartW) * 100))}%`,
                       top: `${Math.max(12, (points[hoveredPointIndex].y / chartH) * 100 - 8)}%`,
                     }}
                   >
@@ -1437,7 +1448,7 @@ export default function Dashboard() {
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke={dark ? '#ffffff14' : '#e5e7eb'} horizontal={false} />
                     <XAxis type="number" tick={axisTick} tickLine={false} axisLine={false} />
-                    <YAxis type="category" dataKey="name" tick={axisTick} tickLine={false} axisLine={false} width={110} />
+                    <YAxis type="category" dataKey="name" tick={axisTick} tickLine={false} axisLine={false} width={isNarrow ? 78 : 110} tickFormatter={(v) => (isNarrow && String(v).length > 11 ? `${String(v).slice(0, 10)}…` : v)} />
                     <Tooltip
                       content={<ChartTooltip format={(v) => `${v} ${t('dash.sold')}`} />}
                     />
