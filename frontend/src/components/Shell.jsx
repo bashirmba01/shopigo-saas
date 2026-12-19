@@ -101,7 +101,7 @@ export const NAV_GROUPS = [
 
 function Logo({ storeName, storeLogo, currentSuite, lang, collapsed = false }) {
   return (
-    <div className={cx('flex items-center gap-3 h-16 border-b border-line dark:border-slate-800/80 bg-white/50 dark:bg-slate-900/40', collapsed ? 'justify-center px-1' : 'px-4')}>
+    <div className={cx('flex items-center gap-3 min-h-16 py-2 border-b border-line dark:border-slate-800/80 bg-white/50 dark:bg-slate-900/40', collapsed ? 'justify-center px-1' : 'px-4')}>
       {storeLogo ? (
         <img
           src={assetUrl(storeLogo)}
@@ -114,11 +114,17 @@ function Logo({ storeName, storeLogo, currentSuite, lang, collapsed = false }) {
         </div>
       )}
       {!collapsed && (
-      <div className="min-w-0">
-        <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white block truncate leading-tight">
+      <div className="min-w-0 flex-1">
+        <span
+          title={storeName || 'Shopigo Enterprise'}
+          className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white block leading-snug line-clamp-2 break-words"
+        >
           {storeName || 'Shopigo Enterprise'}
         </span>
-        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider block font-mono truncate">
+        <span
+          title={currentSuite ? (lang === 'ur' ? currentSuite.titleUr : currentSuite.titleEn) : 'Cloud & Local POS'}
+          className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold uppercase tracking-wider block font-mono leading-snug line-clamp-2 break-words"
+        >
           {currentSuite ? (lang === 'ur' ? currentSuite.titleUr : currentSuite.titleEn) : 'Cloud & Local POS'}
         </span>
       </div>
@@ -185,8 +191,18 @@ export default function Shell() {
   const goSearch = (item) => {
     if (!item) return;
     setSearchOpen(false);
+    setQ('');
     navigate(item.to);
   };
+
+  // Search state is scoped to the screen it was typed on: leaving the
+  // screen closes the dropdown and clears the query, so a dashboard
+  // search can never pre-fill POS (or any other screen's) search.
+  useEffect(() => {
+    setSearchOpen(false);
+    setQ('');
+    setSearchResults({ products: [], customers: [], invoices: [] });
+  }, [pathname]);
   const [syncStatus, setSyncStatus] = useState('connected');
   // Sliding gold indicator for the desktop sidebar: one bar that glides
   // to the active item (transform transition in CSS; reduced-motion safe).
@@ -195,20 +211,32 @@ export default function Shell() {
   const [indicator, setIndicator] = useState({ top: 0, height: 0, visible: false });
   const { search } = useLocation();
 
+  // Single source of truth for the active sidebar item: derived from
+  // the route (pathname + query) in ONE place, so the filled tab, the
+  // sliding indicator and the mobile drawer can never disagree or
+  // highlight two items at once. Query-targeted items (quotation,
+  // barcodes) win over their plain-path siblings.
+  const activeTo = (() => {
+    const curSearch = (search || '').replace(/^\?/, '');
+    const items = NAV_GROUPS.flatMap((g) => g.items);
+    const withQuery = items.find((i) => {
+      const [p, s = ''] = i.to.split('?');
+      return s && pathname === p && curSearch === s;
+    });
+    if (withQuery) return withQuery.to;
+    const plain = items.find((i) => {
+      const [p, s = ''] = i.to.split('?');
+      if (s) return false;
+      return i.end ? pathname === p : pathname === p || pathname.startsWith(p + '/');
+    });
+    return plain ? plain.to : null;
+  })();
+
   useEffect(() => {
     const measure = () => {
       const nav = navRef.current;
       if (!nav) return;
-      let activeEl = null;
-      for (const [to, el] of itemRefs.current.entries()) {
-        const [targetPath, targetSearch = ''] = to.split('?');
-        const curSearch = (search || '').replace(/^\?/, '');
-        const item = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.to === to);
-        const active = targetSearch
-          ? pathname === targetPath && curSearch === targetSearch
-          : (item?.end ? pathname === targetPath : pathname === targetPath || pathname.startsWith(targetPath + '/')) && curSearch === '';
-        if (active && el) { activeEl = el; break; }
-      }
+      const activeEl = activeTo ? itemRefs.current.get(activeTo) : null;
       if (!activeEl) { setIndicator((s) => ({ ...s, visible: false })); return; }
       const navBox = nav.getBoundingClientRect();
       const elBox = activeEl.getBoundingClientRect();
@@ -222,7 +250,7 @@ export default function Shell() {
     const raf = requestAnimationFrame(measure);
     window.addEventListener('resize', measure);
     return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', measure); };
-  }, [pathname, search, pack, lang, collapsed]);
+  }, [activeTo, pack, lang, collapsed]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -356,7 +384,7 @@ export default function Shell() {
         {/* Desktop Sidebar */}
         <aside className={cx('glass-sidebar sidebar-rail hidden md:flex shrink-0 flex-col select-none shadow-sm', collapsed ? 'w-[68px]' : 'w-56 lg:w-64')}>
           <Logo storeName={storeName} storeLogo={storeLogo} currentSuite={currentSuite} lang={lang} collapsed={collapsed} />
-          <nav ref={navRef} className="relative flex-1 px-3 py-2.5 space-y-3 overflow-y-auto custom-scrollbar">
+          <nav ref={navRef} className={cx('relative flex-1 px-3 py-2.5 space-y-3 custom-scrollbar', collapsed ? 'overflow-visible' : 'overflow-y-auto overflow-x-hidden')}>
             <div
               aria-hidden
               className="sidebar-slide-indicator"
@@ -379,19 +407,14 @@ export default function Shell() {
                   {collapsed ? (
                     <div className="mx-3 my-1 border-t border-slate-200/70 dark:border-white/10" aria-hidden />
                   ) : (
-                  <div className="px-3 text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono mb-1.5 flex items-center gap-2">
+                  <div className="px-3 text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono mb-1.5 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_#10b981]" />
-                    <span>{lang === 'ur' ? group.titleUr : lang === 'ur-roman' ? (group.titleRoman || group.titleEn) : group.titleEn}</span>
+                    <span className="min-w-0 truncate">{lang === 'ur' ? group.titleUr : lang === 'ur-roman' ? (group.titleRoman || group.titleEn) : group.titleEn}</span>
                   </div>
                   )}
                   <div className="space-y-1">
                     {visible.map((item) => {
-                      const [targetPath, targetSearch = ''] = item.to.split('?');
-                      const curPath = location.pathname;
-                      const curSearch = (location.search || '').replace(/^\?/, '');
-                      const isExactActive = targetSearch
-                        ? curPath === targetPath && curSearch === targetSearch
-                        : (item.end ? curPath === targetPath : curPath === targetPath || curPath.startsWith(targetPath + '/')) && curSearch === '';
+                      const isExactActive = item.to === activeTo;
                       return (
                       <NavLink
                         key={item.to}
@@ -409,7 +432,7 @@ export default function Shell() {
                             collapsed ? 'rail-tip justify-center px-0 py-2.5' : 'justify-between px-3 py-2',
                             isExactActive
                               ? 'sidebar-tab-active font-black border-emerald-500 shadow-md shadow-emerald-600/30'
-                              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 border-transparent hover:border-slate-200 dark:hover:border-slate-700'
+                              : 'text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 border-transparent hover:border-slate-200 dark:hover:border-slate-700'
                           )
                         }
                       >
@@ -418,7 +441,7 @@ export default function Shell() {
                             <div className={cx('flex items-center min-w-0', collapsed ? 'justify-center' : 'gap-3 ps-1.5')}>
                               <item.icon className={cx(
                                 'w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110',
-                                isExactActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-500 dark:group-hover:text-emerald-400'
+                                isExactActive ? 'text-white' : 'text-slate-500 dark:text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400'
                               )} />
                               {!collapsed && (
                               <span className={cx('truncate font-bold', lang === 'ur' ? 'font-urdu text-sm' : '')}>
@@ -426,9 +449,6 @@ export default function Shell() {
                               </span>
                               )}
                             </div>
-                            {!collapsed && isExactActive && (
-                              <span className="w-2 h-2 rounded-full bg-white animate-ping shrink-0 ms-2" />
-                            )}
                           </>
                         )}
                       </NavLink>
@@ -445,20 +465,20 @@ export default function Shell() {
             {!collapsed && (
             <NavLink
               to="/reports"
-              className="preserve-dark block p-3 rounded-2xl bg-gradient-to-br from-[#0e1b16] to-[#08100d] border border-lime-400/25 text-white hover:border-lime-400/55 transition-all shadow-lg"
+              className="block p-3 rounded-2xl bg-gradient-to-br from-emerald-50 to-lime-50 dark:from-[#0e1b16] dark:to-[#08100d] border border-emerald-500/30 dark:border-lime-400/25 text-slate-900 dark:text-white hover:border-emerald-500/60 dark:hover:border-lime-400/55 transition-all shadow-sm dark:shadow-lg"
             >
-              <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
                 <span>Cloud POS Vault</span>
-                <span className="text-lime-400 font-bold">● Sync Active</span>
+                <span className="text-emerald-600 dark:text-lime-400 font-bold">● Sync Active</span>
               </div>
-              <div className="mt-1 flex items-baseline justify-between">
+              <div className="mt-1 flex items-baseline justify-between gap-2">
                 <span className="text-sm font-black tracking-tight truncate">
                   {lang === 'ur' ? (currentSuite?.titleUr || 'Shopigo') : (currentSuite?.titleEn || 'Shopigo Suite')}
                 </span>
-                <span className="text-[10px] font-mono text-emerald-300">↗ Reports</span>
+                <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 shrink-0">↗ Reports</span>
               </div>
-              <div className="mt-2 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                <div className="h-full rounded-full bg-gradient-to-r from-lime-400 to-emerald-400 w-5/6" />
+              <div className="mt-2 h-1.5 w-full rounded-full bg-emerald-900/10 dark:bg-white/10 overflow-hidden">
+                <div className="h-full rounded-full bg-gradient-to-r from-lime-500 to-emerald-500 dark:from-lime-400 dark:to-emerald-400 w-5/6" />
               </div>
             </NavLink>
             )}
@@ -551,7 +571,7 @@ export default function Shell() {
                     <div key={gi} className="space-y-1">
                       <div className="px-3 text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono mb-1 flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span>{lang === 'ur' ? group.titleUr : lang === 'ur-roman' ? (group.titleRoman || group.titleEn) : group.titleEn}</span>
+                        <span className="min-w-0 truncate">{lang === 'ur' ? group.titleUr : lang === 'ur-roman' ? (group.titleRoman || group.titleEn) : group.titleEn}</span>
                       </div>
                       <div className="space-y-1">
                         {visible.map((item) => (
@@ -560,12 +580,12 @@ export default function Shell() {
                             to={item.to}
                             end={item.end}
                             onClick={() => setMobileMenuOpen(false)}
-                            className={({ isActive }) =>
+                            className={() =>
                               cx(
                                 'sidebar-tab-item flex items-center justify-between px-3 py-2.5 rounded-2xl text-[13px] font-bold border',
-                                isActive
+                                item.to === activeTo
                                   ? 'sidebar-tab-active font-black border-emerald-500'
-                                  : 'text-slate-700 dark:text-slate-300 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                                  : 'text-slate-800 dark:text-slate-200 border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/80'
                               )
                             }
                           >
@@ -805,7 +825,7 @@ export default function Shell() {
                   onClick={() => setShowThemeMenu((m) => !m)}
                   className="min-h-[36px] px-2 sm:px-2.5 rounded-[8px] text-xs font-bold text-muted hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1.5 border border-line dark:border-white/10 cursor-pointer whitespace-nowrap"
                   aria-label="Select theme"
-                  title="Change Theme (5 Themes)"
+                  title={`Change Theme (${THEMES.length} Themes)`}
                 >
                   <span>{THEMES.find((x) => x.id === theme)?.icon || '🎨'}</span>
                   <span className="hidden lg:inline capitalize">{theme}</span>
