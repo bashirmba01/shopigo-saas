@@ -1195,6 +1195,13 @@ export default function POS() {
       } else if (e.key === 'F3') {
         e.preventDefault();
         holdCart();
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        if (cart.length) openPay('cash');
+      } else if (e.key === 'F8') {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
       } else if (e.key === 'F9') {
         e.preventDefault();
         if (posStation === 'counter') {
@@ -1866,6 +1873,21 @@ export default function POS() {
               placeholder={t('pos.search')}
               className="input ps-10 pe-4 !min-h-[46px] text-sm shadow-sm"
             />
+          </div>
+          <div className="hidden md:flex flex-wrap items-center gap-1.5 shrink-0" aria-label="Keyboard shortcuts">
+            {[
+              ['F8', lang === 'ur-roman' ? 'Search' : 'Search'],
+              ['F2', lang === 'ur-roman' ? 'Riayat' : 'Discount'],
+              ['F3', lang === 'ur-roman' ? 'Hold' : 'Hold'],
+              ['F4', lang === 'ur-roman' ? 'Payment' : 'Payment'],
+              ['F10', lang === 'ur-roman' ? 'Pending' : 'Pending'],
+              ['Enter', lang === 'ur-roman' ? 'Item add' : 'Add item'],
+            ].map(([key, label]) => (
+              <span key={key} className="inline-flex items-center gap-1 text-[10px] font-bold text-muted">
+                <kbd className="px-1.5 py-0.5 rounded-md bg-slate-900 dark:bg-white/10 text-white dark:text-slate-100 font-mono text-[10px] border border-slate-700 dark:border-white/20 shadow-sm">{key}</kbd>
+                {label}
+              </span>
+            ))}
           </div>
 
           <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 custom-scrollbar shrink-0">
