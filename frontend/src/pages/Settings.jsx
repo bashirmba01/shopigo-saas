@@ -2915,8 +2915,8 @@ export default function Settings() {
               <h4 className="font-bold text-sm text-[#111418] dark:text-gray-100">
                 Recent Backup Snapshots (حالیہ بیک اپ ریکارڈ)
               </h4>
-              <div className="rounded-xl border border-[#E5E7EB] dark:border-white/15 overflow-hidden">
-                <table className="w-full text-left text-xs">
+              <div className="table-scroll rounded-xl border border-[#E5E7EB] dark:border-white/15">
+                <table className="w-full min-w-[560px] text-left text-xs table-sticky-first">
                   <thead className="bg-gray-50 dark:bg-white/[0.04] text-muted uppercase font-semibold">
                     <tr>
                       <th className="py-2.5 px-3">Date & Time</th>
