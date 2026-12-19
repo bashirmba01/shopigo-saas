@@ -45,57 +45,6 @@
     --theme-text-secondary: #a7f3d0;
   }
 
-
-  /* Token triplets consumed by tailwind.config colors (rgb(var(--c-*) / alpha)).
-     muted/ink values chosen for >=4.5:1 on that theme's bg and card surfaces. */
-  :root,
-  [data-theme="light"] {
-    --c-bg: 248 250 252; --c-surface: 255 255 255; --c-ink: 15 23 42;
-    --c-muted: 71 85 105; --c-line: 226 232 240;
-    --c-accent: 4 120 87; --c-accent-dark: 6 95 70; --c-accent-light: 230 246 239; --c-accent-strong: 4 120 87;
-  }
-  [data-theme="warm"] {
-    --c-bg: 250 247 242; --c-surface: 255 255 255; --c-ink: 41 37 36;
-    --c-muted: 100 92 86; --c-line: 231 223 213;
-    --c-accent: 4 120 87; --c-accent-dark: 6 95 70; --c-accent-light: 236 246 238; --c-accent-strong: 4 120 87;
-  }
-  [data-theme="dark"] {
-    --c-bg: 2 6 23; --c-surface: 15 23 42; --c-ink: 248 250 252;
-    --c-muted: 148 163 184; --c-line: 51 65 85;
-    --c-accent: 11 122 86; --c-accent-dark: 9 105 74; --c-accent-light: 6 40 30; --c-accent-strong: 52 211 153;
-  }
-  [data-theme="navy"] {
-    --c-bg: 6 14 34; --c-surface: 15 29 61; --c-ink: 255 255 255;
-    --c-muted: 165 190 235; --c-line: 37 62 120;
-    --c-accent: 11 122 86; --c-accent-dark: 9 105 74; --c-accent-light: 8 47 73; --c-accent-strong: 52 211 153;
-  }
-  [data-theme="emerald"] {
-    --c-bg: 2 26 20; --c-surface: 6 38 30; --c-ink: 255 255 255;
-    --c-muted: 140 220 190; --c-line: 6 78 59;
-    --c-accent: 11 122 86; --c-accent-dark: 9 105 74; --c-accent-light: 6 60 45; --c-accent-strong: 110 231 183;
-  }
-  [data-theme="awais"] {
-    --c-bg: 11 15 14; --c-surface: 17 24 21; --c-ink: 244 247 245;
-    --c-muted: 156 175 166; --c-line: 46 64 56;
-    --c-accent: 11 122 86; --c-accent-dark: 9 105 74; --c-accent-light: 10 46 36; --c-accent-strong: 52 211 153;
-  }
-
-  /* Awais Premium — charcoal base, emerald primary, gold accent.
-     Palette reconciled with UI UX Pro Max generator output for
-     "retail POS SaaS dashboard shop khata ledger" (primary #059669,
-     secondary #10B981) on the Awais charcoal/gold brand base. */
-  [data-theme="awais"] {
-    --theme-bg: #0b0f0e;
-    --theme-card-bg: rgba(17, 24, 21, 0.78);
-    --theme-card-border: rgba(212, 175, 55, 0.22);
-    --theme-text-primary: #f4f7f5;
-    --theme-text-secondary: #b9c8c0;
-    --theme-primary: #059669;
-    --theme-secondary: #10b981;
-    --theme-gold: #d4af37;
-    --theme-gold-soft: #e3c565;
-  }
-
   html {
     font-size: 15px;
   }
@@ -119,7 +68,7 @@
 @layer components {
   /* Shared component classes (dark-mode aware) */
   .card {
-    @apply bg-surface border border-line rounded-card shadow-sm;
+    @apply bg-surface dark:bg-[#151b22] border border-line dark:border-white/10 rounded-card shadow-sm;
   }
   .glass-card {
     background: var(--theme-card-bg, #ffffff);
@@ -132,97 +81,6 @@
     background: var(--theme-card-bg, rgba(15, 23, 42, 0.94));
     border-color: var(--theme-card-border, rgba(148, 163, 184, 0.2));
     box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.55);
-  }
-  [data-theme="awais"] .glass-card {
-    backdrop-filter: blur(16px) saturate(1.25);
-    -webkit-backdrop-filter: blur(16px) saturate(1.25);
-    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  }
-
-  /* Glass sidebar (Awais): translucent charcoal, 16px blur, gold hairline */
-  .glass-sidebar {
-    background: rgba(11, 15, 14, 0.82);
-    backdrop-filter: blur(16px) saturate(1.3);
-    -webkit-backdrop-filter: blur(16px) saturate(1.3);
-    border-inline-end: 1px solid rgba(212, 175, 55, 0.18);
-  }
-  html:not(.dark) .glass-sidebar {
-    background: rgba(255, 255, 255, 0.86);
-    border-inline-end: 1px solid rgba(5, 150, 105, 0.18);
-  }
-  /* Sliding active indicator: one gold bar that glides between items */
-  .sidebar-slide-indicator {
-    position: absolute;
-    inset-inline-start: 0;
-    width: 4px;
-    border-radius: 9999px;
-    background: linear-gradient(180deg, var(--theme-gold-soft, #e3c565), var(--theme-gold, #d4af37));
-    box-shadow: 0 0 10px rgba(212, 175, 55, 0.65);
-    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), height 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
-    pointer-events: none;
-    z-index: 2;
-  }
-
-  /* KPI cards (Awais dashboard) */
-  .kpi-card {
-    position: relative;
-    overflow: hidden;
-    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
-  }
-  .kpi-card:hover {
-    transform: translateY(-3px);
-  }
-  [data-theme="awais"] .kpi-card:hover {
-    border-color: rgba(212, 175, 55, 0.45);
-    box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.7), 0 0 18px rgba(16, 185, 129, 0.18);
-  }
-  .kpi-gold {
-    color: var(--theme-gold-soft, #b45309);
-  }
-  html:not(.dark) .kpi-gold {
-    color: #b45309;
-  }
-  .kpi-spark {
-    display: block;
-    width: 100%;
-    height: 28px;
-  }
-  .kpi-spark polyline {
-    fill: none;
-    stroke: var(--theme-secondary, #10b981);
-    stroke-width: 2;
-    stroke-linejoin: round;
-    stroke-linecap: round;
-  }
-  .kpi-spark .spark-fill {
-    fill: rgba(16, 185, 129, 0.14);
-    stroke: none;
-  }
-
-  /* Visible keyboard focus (gold ring on Awais, emerald elsewhere) */
-  :focus-visible {
-    outline: 2px solid var(--theme-gold, #0e9f6e);
-    outline-offset: 2px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .sidebar-slide-indicator,
-    .kpi-card,
-    .sidebar-tab-item,
-    .modern-card,
-    .neon-card,
-    .lift {
-      transition: none !important;
-    }
-    .sidebar-tab-item:not(.sidebar-tab-active):not(.neon-tab-active):hover {
-      transform: none;
-    }
-    .kpi-card:hover,
-    .modern-card:hover,
-    .neon-card:hover,
-    .lift:hover {
-      transform: none;
-    }
   }
   .modern-card,
   .neon-card {
@@ -263,20 +121,42 @@
     transform: translateX(-5px);
   }
 
-  /* Active Tab State - Crisp, High Contrast, Neon Glow */
+  /* Inactive Tab State - explicit fg/bg token pair (Round 15: a nav item
+     must stay readable in every state, incl. right after being active) */
+  .nav-item-inactive {
+    color: #334155;
+    background-color: transparent;
+  }
+  .nav-item-inactive:hover {
+    color: #0f172a;
+    background-color: #f1f5f9;
+    border-color: #e2e8f0;
+  }
+  .dark .nav-item-inactive {
+    color: #cbd5e1;
+    background-color: transparent;
+  }
+  .dark .nav-item-inactive:hover {
+    color: #ffffff;
+    background-color: #1e293b;
+    border-color: #334155;
+  }
+
+  /* Active Tab State - Crisp, High Contrast, Neon Glow.
+     Dark emerald gradient keeps white text >= 4.5:1 (WCAG AA). */
   .sidebar-tab-active,
   .neon-tab-active {
-    background: #059669 !important;
+    background: linear-gradient(135deg, #134e3a 0%, #0d3b2b 100%) !important;
     border: 1px solid #10b981 !important;
-    color: #ffffff !important;
+    color: #ecfdf5 !important;
     box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4), 0 0 14px rgba(16, 185, 129, 0.3) !important;
   }
 
   .dark .sidebar-tab-active,
   .dark .neon-tab-active {
-    background: #059669 !important;
+    background: linear-gradient(135deg, #134e3a 0%, #0d3b2b 100%) !important;
     border: 1px solid #10b981 !important;
-    color: #ffffff !important;
+    color: #ecfdf5 !important;
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5), 0 0 16px rgba(16, 185, 129, 0.35) !important;
   }
 
@@ -308,8 +188,8 @@
     right: 0;
   }
   .input {
-    @apply w-full min-h-[44px] px-3 rounded-input border border-line
-      bg-surface text-ink placeholder:text-muted
+    @apply w-full min-h-[44px] px-3 rounded-input border border-line dark:border-white/10
+      bg-white dark:bg-[#0f1419] text-ink dark:text-gray-100 placeholder:text-muted
       focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent transition;
   }
   .chip {
@@ -320,7 +200,7 @@
     @apply text-start text-xs font-bold uppercase tracking-wide text-muted px-4 py-3 whitespace-nowrap;
   }
   .td {
-    @apply px-4 py-3 text-[15px] text-ink;
+    @apply px-4 py-3 text-[15px] text-ink dark:text-gray-200;
   }
 
   /* 80mm thermal receipt */
@@ -527,8 +407,11 @@ html:not(.dark) .bg-\[\#0c1116\]:not(.preserve-dark):not(.preserve-dark *) {
   background-color: #f8fafc !important;
 }
 
-html:not(.dark) .bg-slate-900:not(.preserve-dark):not(.preserve-dark *),
-html:not(.dark) .bg-neutral-900:not(.preserve-dark):not(.preserve-dark *),
+/* Buttons are excluded: a dark pill button (e.g. the Dashboard
+   Capsules/Spline toggle) must keep its dark bg so its white label
+   stays readable in light mode. */
+html:not(.dark) .bg-slate-900:not(.preserve-dark):not(.preserve-dark *):not(button),
+html:not(.dark) .bg-neutral-900:not(.preserve-dark):not(.preserve-dark *):not(button),
 html:not(.dark) .bg-surface:not(.preserve-dark):not(.preserve-dark *) {
   background-color: #ffffff !important;
 }
@@ -629,7 +512,7 @@ html:not(.dark) p.text-white:not(.preserve-dark):not(.preserve-dark *),
 html:not(.dark) strong.text-white:not(.preserve-dark):not(.preserve-dark *),
 html:not(.dark) b.text-white:not(.preserve-dark):not(.preserve-dark *),
 html:not(.dark) label.text-white:not(.preserve-dark):not(.preserve-dark *),
-html:not(.dark) .text-white:not(.preserve-dark):not(.preserve-dark *):not(button):not(button *):not([class*="bg-emerald-"]):not([class*="bg-amber-"]):not([class*="bg-blue-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-cyan-"]):not([class*="bg-teal-"]):not([class*="bg-red-"]):not([class*="bg-gradient-"]):not([class*="bg-slate-900"]):not([class*="bg-slate-950"]):not([class*="bg-black"]):not(.sidebar-tab-active):not(.sidebar-tab-active *) {
+html:not(.dark) .text-white:not(.preserve-dark):not(.preserve-dark *):not(button):not(button *):not([class*="bg-emerald-"]):not([class*="bg-amber-"]):not([class*="bg-blue-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-cyan-"]):not([class*="bg-teal-"]):not([class*="bg-red-"]):not([class*="bg-gradient-"]):not([class*="bg-slate-900"]):not([class*="bg-slate-950"]):not([class*="bg-black"]):not([class*="sidebar-tab-active"]):not([class*="sidebar-tab-active *"]) {
   color: #0f172a !important;
 }
 
@@ -778,206 +661,3 @@ html:not(.dark) .tokari-wallet-card {
 }
 
 
-
-
-/* ---------- Round 10: theme-token contrast layer ---------- */
-/* Dark themes: slate/gray 500-600 text is <4.5:1 on charcoal surfaces.
-   Uplift unpaired muted text; light chips keep their dark text via guards. */
-.dark .text-slate-500:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-slate-50"]):not([class*="bg-gray-100"]):not([class*="bg-amber-100"]):not([class*="bg-emerald-100"]),
-.dark .text-gray-500:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-slate-50"]):not([class*="bg-gray-100"]):not([class*="bg-amber-100"]):not([class*="bg-emerald-100"]),
-.dark .text-neutral-500:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-gray-100"]),
-.dark .text-zinc-500:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-gray-100"]) {
-  color: #94a3b8 !important;
-}
-.dark .text-slate-600:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-slate-50"]):not([class*="bg-gray-100"]):not([class*="bg-amber-100"]):not([class*="bg-emerald-100"]),
-.dark .text-gray-600:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-slate-50"]):not([class*="bg-gray-100"]):not([class*="bg-amber-100"]):not([class*="bg-emerald-100"]),
-.dark .text-neutral-600:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-gray-100"]),
-.dark .text-zinc-600:not([class*="bg-white"]):not([class*="bg-slate-100"]):not([class*="bg-gray-100"]) {
-  color: #a8b3c2 !important;
-}
-.dark ::placeholder { color: #8494ab !important; }
-.dark .placeholder-slate-500::placeholder, .dark .placeholder-slate-400::placeholder { color: #8494ab !important; }
-
-/* Light themes: white-opacity surfaces/borders vanish on white cards. */
-html:not(.dark) .bg-white\/5:not(.preserve-dark):not(.preserve-dark *) { background-color: rgba(15, 23, 42, 0.04) !important; }
-html:not(.dark) .bg-white\/10:not(.preserve-dark):not(.preserve-dark *) { background-color: rgba(15, 23, 42, 0.06) !important; }
-html:not(.dark) .hover\:bg-white\/10:not(.preserve-dark):not(.preserve-dark *):hover { background-color: rgba(15, 23, 42, 0.08) !important; }
-html:not(.dark) .border-white\/10:not(.preserve-dark):not(.preserve-dark *),
-html:not(.dark) .border-white\/20:not(.preserve-dark):not(.preserve-dark *) { border-color: #e2e8f0 !important; }
-html:not(.dark) .divide-white\/10:not(.preserve-dark):not(.preserve-dark *) > :not([hidden]) ~ :not([hidden]) { border-color: #e2e8f0 !important; }
-html:not(.dark) .ring-white\/10:not(.preserve-dark):not(.preserve-dark *) { --tw-ring-color: rgba(15, 23, 42, 0.08) !important; }
-
-/* Token-driven table header stays readable on every theme */
-.th { color: rgb(var(--c-muted)); }
-html:not(.dark) .th:not(.preserve-dark *) { color: #334155 !important; }
-
-
-/* ---------- Round 10 QA: Editions light mode + RTL polish ---------- */
-html:not(.dark) .editions-root {
-  background: linear-gradient(135deg, #eef4ff 0%, #f0fdf7 55%, #fffbeb 100%) !important;
-}
-html:not(.dark) .editions-root .bg-\[\#061533\]\/95 { background-color: rgba(255,255,255,0.95) !important; }
-html:not(.dark) .editions-root .bg-\[\#061533\]\/80 { background-color: rgba(255,255,255,0.92) !important; }
-html:not(.dark) .editions-root .text-blue-200\/80, html:not(.dark) .editions-root .text-blue-200 { color: #1e40af !important; }
-html:not(.dark) .editions-root .text-indigo-300 { color: #4338ca !important; }
-html:not(.dark) .editions-root .text-indigo-200 { color: #3730a3 !important; }
-html:not(.dark) .editions-root .bg-slate-950\/70, html:not(.dark) .editions-root .bg-slate-950 { background-color: #ffffff !important; }
-html:not(.dark) .editions-root input { color: #0f172a !important; }
-html:not(.dark) .editions-root input::placeholder { color: #94a3b8 !important; }
-html:not(.dark) .editions-root .from-emerald-950\/40, html:not(.dark) .editions-root .from-indigo-950\/50 { --tw-gradient-from: rgba(209,250,229,0.65) !important; }
-html:not(.dark) .editions-root .text-slate-500 { color: #64748b !important; }
-
-
-html:not(.dark) .editions-root .bg-slate-800\/95 { background-color: rgba(255,255,255,0.97) !important; }
-html:not(.dark) .editions-root .bg-slate-900\/50 { background-color: rgba(255,255,255,0.75) !important; }
-html:not(.dark) .editions-root .bg-slate-800\/60, html:not(.dark) .editions-root .bg-slate-800\/80 { background-color: rgba(255,255,255,0.85) !important; }
-html:not(.dark) .editions-root .border-slate-700\/50, html:not(.dark) .editions-root .border-slate-700\/60 { border-color: #cbd5e1 !important; }
-html:not(.dark) .editions-root .bg-white\/5 { background-color: rgba(15,23,42,0.04) !important; }
-html:not(.dark) .editions-root .bg-white\/10 { background-color: rgba(15,23,42,0.06) !important; }
-html:not(.dark) .editions-root .border-white\/10 { border-color: #e2e8f0 !important; }
-
-/* Urdu Nastaliq needs tall line-height or glyphs overlap */
-.font-urdu { line-height: 2.15; }
-.font-urdu input, input.font-urdu { line-height: 1.9; }
-[dir="rtl"] .font-urdu { padding-block: 0.08em; }
-/* Prices/numbers keep LTR order inside RTL text */
-.font-mono { unicode-bidi: isolate; direction: ltr; }
-
-/* ---------- Round 8 design polish ---------- */
-/* Collapsible sidebar icon-rail tooltips */
-.rail-tip { position: relative; }
-.rail-tip::after {
-  content: attr(data-tip);
-  position: absolute; inset-inline-start: calc(100% + 10px); top: 50%;
-  transform: translateY(-50%) translateX(-4px);
-  background: rgba(8, 16, 13, 0.94); color: #ecfdf5;
-  border: 1px solid rgba(212, 175, 55, 0.35);
-  padding: 4px 10px; border-radius: 8px; font-size: 11px; font-weight: 700;
-  white-space: nowrap; opacity: 0; pointer-events: none; z-index: 60;
-  transition: opacity 160ms ease, transform 160ms ease;
-}
-.rail-tip:hover::after, .rail-tip:focus-visible::after { opacity: 1; transform: translateY(-50%) translateX(0); }
-.sidebar-rail { transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1); }
-
-/* KPI gradient top accent */
-.kpi-grad::before {
-  content: ''; position: absolute; inset-inline: 0; top: 0; height: 3px;
-  background: linear-gradient(90deg, var(--kpi-a, #10b981), var(--kpi-b, #d4af37));
-  opacity: 0.9;
-}
-.kpi-grad-emerald { --kpi-a: #10b981; --kpi-b: #bdf246; }
-.kpi-grad-cyan { --kpi-a: #06b6d4; --kpi-b: #10b981; }
-.kpi-grad-blue { --kpi-a: #3b82f6; --kpi-b: #06b6d4; }
-.kpi-grad-gold { --kpi-a: #d4af37; --kpi-b: #f59e0b; }
-.kpi-grad-rose { --kpi-a: #f43f5e; --kpi-b: #f59e0b; }
-.kpi-grad-violet { --kpi-a: #8b5cf6; --kpi-b: #d4af37; }
-
-/* Staggered card entrance */
-@keyframes card-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-.card-rise { animation: card-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.card-rise-1 { animation-delay: 40ms; } .card-rise-2 { animation-delay: 90ms; }
-.card-rise-3 { animation-delay: 140ms; } .card-rise-4 { animation-delay: 190ms; }
-.card-rise-5 { animation-delay: 240ms; } .card-rise-6 { animation-delay: 290ms; }
-
-/* Animated tab pill (dashboard chart switchers) */
-.tab-pill { position: relative; transition: color 180ms ease, background 220ms ease, transform 160ms ease; }
-.tab-pill:active { transform: scale(0.96); }
-
-/* Global search dropdown */
-.search-drop { animation: card-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.search-item-active { background: rgba(16, 185, 129, 0.14); }
-
-/* Skeleton shimmer block */
-.skel { position: relative; overflow: hidden; background: rgba(148, 163, 184, 0.16); border-radius: 10px; }
-.skel::after {
-  content: ''; position: absolute; inset: 0; transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
-  animation: shimmer 1.4s infinite;
-}
-
-/* Chart bars grow in */
-@keyframes bar-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-.bar-grow { transform-origin: bottom; animation: bar-grow 600ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-
-@media (prefers-reduced-motion: reduce) {
-  .card-rise, .search-drop, .bar-grow, .skel::after { animation: none !important; }
-  .sidebar-rail, .tab-pill, .rail-tip::after { transition: none !important; }
-}
-
-/* ---------- Round 11 QA fixes ---------- */
-/* Keyboard shortcut badges: token-driven so the light-mode dark-bg
-   remap can never turn them white-on-white. */
-.kbd-badge {
-  padding: 2px 6px;
-  border-radius: 6px;
-  font-family: ui-monospace, monospace;
-  font-size: 10px;
-  font-weight: 700;
-  background: rgb(var(--c-ink));
-  color: rgb(var(--c-bg));
-  border: 1px solid rgb(var(--c-ink));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
-  white-space: nowrap;
-}
-
-/* Active sidebar tab: label + icon always light on the dark-green
-   fill, in every theme (the generic text-white remap must not win). */
-.sidebar-tab-active,
-.sidebar-tab-active *,
-.dark .sidebar-tab-active,
-.dark .sidebar-tab-active * {
-  color: #ecfdf5 !important;
-}
-
-/* Rail tooltips in RTL open toward the content (inline-end side),
-   never off the right edge of the screen. */
-[dir="rtl"] .rail-tip::after {
-  inset-inline-start: auto;
-  inset-inline-end: calc(100% + 10px);
-  transform: translateY(-50%) translateX(4px);
-}
-[dir="rtl"] .rail-tip:hover::after,
-[dir="rtl"] .rail-tip:focus-visible::after {
-  transform: translateY(-50%) translateX(0);
-}
-
-/* Native select dropdowns: options follow the theme (dark themes got
-   white-on-white option lists). */
-.dark select option,
-.dark select optgroup {
-  background-color: #151b22;
-  color: #f1f5f9;
-}
-html:not(.dark) select option,
-html:not(.dark) select optgroup {
-  background-color: #ffffff;
-  color: #0f172a;
-}
-.dark select { color-scheme: dark; }
-html.dark { color-scheme: dark; }
-
-/* Themed file picker button (khata proof uploads). */
-.file-input::file-selector-button {
-  margin-inline-end: 10px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(16, 185, 129, 0.45);
-  background: rgba(16, 185, 129, 0.12);
-  color: #047857;
-  font-weight: 700;
-  font-size: 12px;
-  cursor: pointer;
-}
-.dark .file-input::file-selector-button {
-  color: #6ee7b7;
-  background: rgba(16, 185, 129, 0.16);
-}
-.file-input::file-selector-button:hover { background: rgba(16, 185, 129, 0.22); }
-
-/* Any disabled button reads as disabled, even one-off styled ones. */
-button:disabled {
-  cursor: not-allowed;
-}
-button:disabled:not(.keep-disabled-style) {
-  filter: saturate(0.55);
-}
