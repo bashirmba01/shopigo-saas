@@ -330,7 +330,7 @@ function EmployeesTab({ t, toast }) {
                   {e.photo_url ? (
                     <img src={resolveUploadUrl(e.photo_url)} alt={e.name} className="w-12 h-12 rounded-full object-cover shrink-0" />
                   ) : (
-                    <div className="w-12 h-12 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent shrink-0">
+                    <div className="w-12 h-12 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent-strong shrink-0">
                       <IconUser className="w-6 h-6" />
                     </div>
                   )}
@@ -364,7 +364,7 @@ function EmployeesTab({ t, toast }) {
                 <span className="font-mono font-bold">{fmtRs(e.salary)}</span>
               </div>
               <div className="flex gap-2 pt-1">
-                <button onClick={() => openEdit(e)} className="min-h-[44px] flex-1 rounded-[8px] border border-line dark:border-white/10 text-sm font-bold text-accent hover:bg-gray-50 dark:hover:bg-white/5">
+                <button onClick={() => openEdit(e)} className="min-h-[44px] flex-1 rounded-[8px] border border-line dark:border-white/10 text-sm font-bold text-accent-strong hover:bg-gray-50 dark:hover:bg-white/5">
                   {t('common.edit')}
                 </button>
                 <button onClick={() => setToDelete(e)} className="min-h-[44px] flex-1 rounded-[8px] border border-line dark:border-white/10 text-sm font-bold text-danger hover:bg-red-50 dark:hover:bg-red-500/10">
@@ -453,12 +453,12 @@ function EmployeesTab({ t, toast }) {
                 {form.photo_url ? (
                   <img src={resolveUploadUrl(form.photo_url)} alt="" className="w-14 h-14 rounded-full object-cover border border-line dark:border-white/10" />
                 ) : (
-                  <div className="w-14 h-14 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent">
+                  <div className="w-14 h-14 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent-strong">
                     <IconUser className="w-6 h-6" />
                   </div>
                 )}
                 <div className="flex gap-2">
-                  <label className="min-h-[44px] px-4 inline-flex items-center rounded-[8px] border border-line dark:border-white/10 text-sm font-bold text-accent cursor-pointer hover:bg-gray-50 dark:hover:bg-white/5">
+                  <label className="min-h-[44px] px-4 inline-flex items-center rounded-[8px] border border-line dark:border-white/10 text-sm font-bold text-accent-strong cursor-pointer hover:bg-gray-50 dark:hover:bg-white/5">
                     {uploadingPhoto ? '…' : t('staff.photo')}
                     <input type="file" accept="image/*" className="hidden" onChange={onPhotoPick} disabled={uploadingPhoto} />
                   </label>
@@ -594,7 +594,7 @@ function AttendanceTab({ t, toast }) {
                   d === date
                     ? 'bg-accent text-white'
                     : d === dayISO(new Date())
-                      ? 'border border-accent text-accent'
+                      ? 'border border-accent text-accent-strong'
                       : 'hover:bg-gray-100 dark:hover:bg-white/10 text-ink dark:text-gray-200'
                 )}
               >
@@ -806,7 +806,7 @@ function PayrollTab({ t, toast }) {
                           className="font-mono max-w-[120px]" />
                         {!r.paid && (
                           <button onClick={() => saveDeductions(r)} disabled={savingId === r.id}
-                            className="min-h-[44px] px-3 text-sm font-bold text-accent hover:underline disabled:opacity-50">
+                            className="min-h-[44px] px-3 text-sm font-bold text-accent-strong hover:underline disabled:opacity-50">
                             {t('staff.saveDeductions')}
                           </button>
                         )}
@@ -819,7 +819,7 @@ function PayrollTab({ t, toast }) {
                     <td className="td text-end whitespace-nowrap">
                       {!r.paid && (
                         <button onClick={() => markPaid(r)} disabled={savingId === r.id}
-                          className="min-h-[40px] px-3 text-sm font-bold text-accent hover:underline disabled:opacity-50">
+                          className="min-h-[40px] px-3 text-sm font-bold text-accent-strong hover:underline disabled:opacity-50">
                           {t('staff.markPaid')}
                         </button>
                       )}
@@ -991,7 +991,7 @@ export default function Staff() {
             className={cx(
               'min-h-[44px] px-5 text-sm font-bold border-b-2 -mb-px transition whitespace-nowrap',
               tab === tb
-                ? 'border-accent text-accent'
+                ? 'border-accent text-accent-strong'
                 : 'border-transparent text-muted hover:text-ink dark:hover:text-gray-200'
             )}
           >
