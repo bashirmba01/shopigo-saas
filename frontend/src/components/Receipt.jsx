@@ -1,4 +1,5 @@
 import { fmtRs, assetUrl } from '../api';
+import { logoScaleFromSettings, scaledLogoDims } from '../utils/logo.js';
 import CashMemoInvoice from './CashMemoInvoice';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -36,6 +37,7 @@ export default function Receipt({ sale, store, format }) {
 
   const logoPath = store?.store_logo || store?.logo_url || store?.school_logo || store?.logo || localStorage.getItem('shopigo_store_logo');
   const showLogo = store?.logo_enabled !== false && !!logoPath;
+  const logoDims = scaledLogoDims(150, 48, logoScaleFromSettings(store));
   const storeTitle = store?.store_name || store?.school_name || localStorage.getItem('shopigo_store_name') || 'Shopigo';
 
   return (
@@ -46,7 +48,8 @@ export default function Receipt({ sale, store, format }) {
             <img
               src={assetUrl(logoPath)}
               alt="Logo"
-              className="max-h-12 max-w-[150px] object-contain"
+              className="object-contain"
+              style={{ height: logoDims.height, maxWidth: logoDims.width }}
             />
           </div>
         )}
