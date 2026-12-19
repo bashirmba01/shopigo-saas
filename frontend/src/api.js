@@ -361,7 +361,50 @@ export const uploadsApi = {
     const data = await res.json().catch(() => ({}));
     return data?.url ? data : { url: await fileToCompressedDataUrl(file) };
   },
+
+  // POST /api/uploads/proof — khata proof (cheque/bill photo, <=5MB).
+  // Stored tenant-scoped on the server; on static SaaS hosting falls back
+  // to a compressed data URL (backend caps its size on save).
+  uploadProof: async (file) => {
+    if (isStaticSaasHost()) {
+      const url = await fileToCompressedDataUrl(file);
+      return { url };
+    }
+    const token = getToken();
+    const form = new FormData();
+    form.append('image', file);
+    const res = await fetch(`${API_BASE}/api/uploads/proof`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    if (res.status === 401) {
+      const e = new Error('UNAUTHORIZED');
+      e.status = 401;
+      throw e;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.url) {
+      const e = new Error(data?.error || 'Proof upload failed');
+      e.status = res.status;
+      throw e;
+    }
+    return data;
+  },
 };
+
+/** Build a viewable URL for a stored khata proof. Server proofs are
+ * tenant-checked; <img> tags cannot send headers, so the JWT rides as ?t=. */
+export function proofSrc(url) {
+  if (!url) return null;
+  if (url.startsWith('data:')) return url;
+  const base = assetUrl(url);
+  if (url.startsWith('/api/uploads/proof/')) {
+    const token = getToken();
+    return token ? `${base}?t=${encodeURIComponent(token)}` : base;
+  }
+  return base;
+}
 
 // ---- Bulk Excel/CSV import & export ------------------------------------
 async function importPost(type, file, { dryRun = false, mode = 'skip' } = {}) {
