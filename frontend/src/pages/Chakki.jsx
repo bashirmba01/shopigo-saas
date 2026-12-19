@@ -298,7 +298,7 @@ export default function Chakki() {
           className={cx(
             'py-2.5 px-4 rounded-xl font-bold text-sm transition flex items-center gap-2',
             activeTab === 'dashboard'
-              ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20'
+              ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
               : 'hover:bg-gray-100 dark:hover:bg-white/5 text-muted'
           )}
         >
@@ -309,7 +309,7 @@ export default function Chakki() {
           className={cx(
             'py-2.5 px-4 rounded-xl font-bold text-sm transition flex items-center gap-2',
             activeTab === 'peesai'
-              ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20'
+              ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
               : 'hover:bg-gray-100 dark:hover:bg-white/5 text-muted'
           )}
         >
@@ -320,7 +320,7 @@ export default function Chakki() {
           className={cx(
             'py-2.5 px-4 rounded-xl font-bold text-sm transition flex items-center gap-2',
             activeTab === 'milling'
-              ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20'
+              ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
               : 'hover:bg-gray-100 dark:hover:bg-white/5 text-muted'
           )}
         >
@@ -331,7 +331,7 @@ export default function Chakki() {
           className={cx(
             'py-2.5 px-4 rounded-xl font-bold text-sm transition flex items-center gap-2',
             activeTab === 'bagging'
-              ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20'
+              ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
               : 'hover:bg-gray-100 dark:hover:bg-white/5 text-muted'
           )}
         >

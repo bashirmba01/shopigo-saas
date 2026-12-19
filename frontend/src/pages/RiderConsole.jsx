@@ -291,7 +291,7 @@ export default function RiderConsole() {
   };
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-white font-sans pb-24 select-none">
+    <div className="preserve-dark min-h-screen bg-neutral-950 text-white font-sans pb-24 select-none">
       {/* Top Header */}
       <header className="sticky top-0 z-30 bg-neutral-900/90 backdrop-blur-md border-b border-neutral-800 px-4 py-3 shadow-lg">
         <div className="max-w-2xl mx-auto flex items-center justify-between">

@@ -600,7 +600,7 @@ export default function Customers() {
                             💬 WA
                           </button>
                         )}
-                        <button onClick={() => openEdit(c)} className="min-h-[40px] px-3 text-sm font-bold text-accent hover:underline">
+                        <button onClick={() => openEdit(c)} className="min-h-[40px] px-3 text-sm font-bold text-accent-strong hover:underline">
                           {t('common.edit')}
                         </button>
                         {!isWalkInCustomer(c) ? (
@@ -768,7 +768,7 @@ export default function Customers() {
                             <button
                               type="button"
                               onClick={() => { setAttachEntry(r); setAttachFile(null); setAttachType('cheque'); }}
-                              className="min-h-[36px] px-2.5 rounded-lg text-xs font-bold text-muted hover:text-accent hover:underline transition cursor-pointer"
+                              className="min-h-[36px] px-2.5 rounded-lg text-xs font-bold text-muted hover:text-accent-strong hover:underline transition cursor-pointer"
                             >
                               + {t('cust.attachProof')}
                             </button>
@@ -912,7 +912,7 @@ export default function Customers() {
                 href={proofSrc(proofView.url)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 font-bold text-accent hover:underline"
+                className="inline-flex items-center gap-2 font-bold text-accent-strong hover:underline"
               >
                 {t('cust.viewProof')} ↗
               </a>

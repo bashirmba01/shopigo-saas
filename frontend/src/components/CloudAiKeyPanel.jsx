@@ -178,7 +178,7 @@ export default function CloudAiKeyPanel({ product = 'shopigo', isUrdu = false, o
                     text: sampleText,
                   });
                 }}
-                className="w-full p-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-[11px] cursor-pointer"
+                className="w-full p-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-[11px] cursor-pointer"
               >
                 🔊 Test {agentPersona === 'male' ? 'APEX' : 'MIRA'} ({voiceEmotion})
               </button>
@@ -323,7 +323,7 @@ export default function CloudAiKeyPanel({ product = 'shopigo', isUrdu = false, o
             <button type="button" disabled={testing} onClick={handleTest} className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-600 text-neutral-200 font-bold text-[11px] cursor-pointer">
               {testing ? 'Testing...' : '⚡ Test Key'}
             </button>
-            <button type="button" disabled={saving} onClick={handleSave} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] cursor-pointer">
+            <button type="button" disabled={saving} onClick={handleSave} className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-600 text-white font-bold text-[11px] cursor-pointer">
               {saving ? 'Saving...' : isUrdu ? '✓ کیز محفوظ کریں' : '✓ Save Portal AI Keys'}
             </button>
           </div>

@@ -173,7 +173,7 @@ export default function ParentPortal() {
               className={cx(
                 'inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border transition',
                 livePulse
-                  ? 'bg-emerald-500 text-white scale-105 border-emerald-400'
+                  ? 'bg-emerald-700 text-white scale-105 border-emerald-400'
                   : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
               )}
             >

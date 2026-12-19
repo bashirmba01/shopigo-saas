@@ -69,7 +69,7 @@ export default function SyncBadge() {
       {pending > 0 && (
         <span
           title={`${pending} sale${pending === 1 ? '' : 's'} waiting to sync`}
-          className="ms-1 inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full bg-amber-500 text-white text-[11px] font-extrabold"
+          className="ms-1 inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full bg-amber-600 text-white text-[11px] font-extrabold"
         >
           {pending}
         </span>

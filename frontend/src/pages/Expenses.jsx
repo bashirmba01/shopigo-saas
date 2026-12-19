@@ -399,7 +399,7 @@ export default function Expenses() {
                     <tr key={item.id} className="hover:bg-gray-50/50 dark:hover:bg-white/[0.02]">
                       <td className="font-mono text-xs">{fmtDate(item.date || item.created_at)}</td>
                       <td>
-                        <span className="font-mono font-bold text-accent text-xs">
+                        <span className="font-mono font-bold text-accent-strong text-xs">
                           {item.voucher_no || `VCH-${item.id}`}
                         </span>
                       </td>
@@ -524,7 +524,7 @@ export default function Expenses() {
                     className={cx(
                       'p-2 rounded-xl border text-start flex items-center gap-2 transition cursor-pointer text-xs',
                       form.category === c.id
-                        ? 'border-accent bg-accent/10 font-bold text-accent'
+                        ? 'border-accent bg-accent/10 font-bold text-accent-strong'
                         : 'border-line dark:border-white/10 text-muted hover:border-gray-400'
                     )}
                   >

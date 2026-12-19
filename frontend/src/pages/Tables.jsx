@@ -91,7 +91,7 @@ function ProductPicker({ products, onAdd }) {
                       key={v.id}
                       type="button"
                       onClick={() => onAdd(p, v)}
-                      className="w-full px-2 py-1 rounded-[6px] bg-accent/10 hover:bg-accent hover:text-white text-accent-dark dark:text-accent font-semibold text-xs flex justify-between items-center transition"
+                      className="w-full px-2 py-1 rounded-[6px] bg-accent/10 hover:bg-accent hover:text-white text-accent-dark dark:text-accent-strong font-semibold text-xs flex justify-between items-center transition"
                     >
                       <span className="truncate">{v.variant_name}</span>
                       <span className="font-mono font-bold ms-1">{fmtRs(v.price ?? p.sale_rate)}</span>
@@ -105,7 +105,7 @@ function ProductPicker({ products, onAdd }) {
                   className="w-full mt-1 flex justify-between items-center text-start"
                 >
                   <span className="text-xs text-muted font-mono">{fmtRs(p.sale_rate)}</span>
-                  <span className="text-xs font-bold text-accent">+ Add</span>
+                  <span className="text-xs font-bold text-accent-strong">+ Add</span>
                 </button>
               )}
             </div>
@@ -730,7 +730,7 @@ function TablesInner() {
           <div className="bg-white dark:bg-[#151b22] p-3 rounded-2xl border border-line dark:border-white/10 shadow-sm">
             <div className="text-xs font-bold text-muted mb-2 flex items-center justify-between">
               <span>ٹیبل منتخب کریں (Select Table):</span>
-              <span className="text-[11px] text-accent font-semibold">
+              <span className="text-[11px] text-accent-strong font-semibold">
                 {tables.length} Total Tables
               </span>
             </div>
@@ -938,7 +938,7 @@ function TablesInner() {
 
                 {/* Waiter Alert on this table if any */}
                 {waiterAlertsByTable[selectedWaiterTable.id] && (
-                  <div className="p-3 rounded-xl bg-rose-500 text-white flex items-center justify-between text-xs font-bold shadow-md animate-pulse">
+                  <div className="p-3 rounded-xl bg-rose-600 text-white flex items-center justify-between text-xs font-bold shadow-md animate-pulse">
                     <span>🛎️ {waiterAlertsByTable[selectedWaiterTable.id].title}</span>
                     <button
                       type="button"
@@ -1113,7 +1113,7 @@ function TablesInner() {
                   <div key={tb.id} className={cx('card p-4 border-2 transition', statusTone(tb.status), alertItem && 'border-rose-500 shadow-md ring-2 ring-rose-400/40')}>
                     {/* Waiter Alert Callout on Table Card */}
                     {alertItem && (
-                      <div className="mb-2 p-1.5 rounded-lg bg-rose-500 text-white flex items-center justify-between text-xs font-bold animate-pulse shadow-sm">
+                      <div className="mb-2 p-1.5 rounded-lg bg-rose-600 text-white flex items-center justify-between text-xs font-bold animate-pulse shadow-sm">
                         <span className="truncate">🛎️ {alertItem.title || 'ویٹر سروس'}</span>
                         <button
                           type="button"
@@ -1160,7 +1160,7 @@ function TablesInner() {
                       <div className="flex items-center gap-2">
                         {tb.status === 'free' && (
                           <>
-                            <button onClick={() => occupyTable(tb)} className="text-xs font-bold text-accent-dark dark:text-accent hover:underline">
+                            <button onClick={() => occupyTable(tb)} className="text-xs font-bold text-accent-dark dark:text-accent-strong hover:underline">
                               {t('tables.occupy')}
                             </button>
                             <button onClick={() => setStatus(tb, 'dirty')} className="text-xs font-bold text-muted hover:text-gray-700 dark:hover:text-gray-300">
@@ -1169,7 +1169,7 @@ function TablesInner() {
                           </>
                         )}
                         {tb.status === 'occupied' && (
-                          <button onClick={() => openBill(tb)} className="text-xs font-bold text-accent-dark dark:text-accent hover:underline">
+                          <button onClick={() => openBill(tb)} className="text-xs font-bold text-accent-dark dark:text-accent-strong hover:underline">
                             {t('tables.bill')}
                           </button>
                         )}
@@ -1234,7 +1234,7 @@ function TablesInner() {
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {splitOpen && (
-                <p className="text-sm font-bold text-accent-dark dark:text-accent">{t('tables.selectItems')} ({splitCount})</p>
+                <p className="text-sm font-bold text-accent-dark dark:text-accent-strong">{t('tables.selectItems')} ({splitCount})</p>
               )}
               {tableKots.map((k) => (
                 <div key={k.id} className="card p-3">
@@ -1242,7 +1242,7 @@ function TablesInner() {
                     <span className="font-bold">#{k.id} · <span className="capitalize">{k.status}</span></span>
                     <div className="flex items-center gap-2">
                       <span className="font-mono">{mmss(k.created_at)}</span>
-                      <button onClick={() => openTransfer(k)} className="font-bold text-accent-dark dark:text-accent hover:underline">
+                      <button onClick={() => openTransfer(k)} className="font-bold text-accent-dark dark:text-accent-strong hover:underline">
                         {t('tables.transfer')}
                       </button>
                     </div>
@@ -1332,7 +1332,7 @@ function TablesInner() {
                       className={cx(
                         'flex-1 min-h-[44px] rounded-[8px] border font-bold text-sm flex items-center justify-center gap-2',
                         payMethod === m.id
-                          ? 'border-accent bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent'
+                          ? 'border-accent bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent-strong'
                           : 'border-line dark:border-white/10 text-gray-500 dark:text-gray-400'
                       )}
                     >

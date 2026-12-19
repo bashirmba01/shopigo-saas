@@ -117,7 +117,7 @@ export function ImportModal({ open, onClose, type, onDone, initialPreview = null
         {/* Step 1 — template */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[10px] border border-line dark:border-white/10 p-3 bg-gray-50/50 dark:bg-white/[0.02]">
           <div className="flex items-center gap-3">
-            <span className="w-7 h-7 grid place-items-center rounded-full bg-accent-light dark:bg-accent/15 text-accent font-extrabold text-sm shrink-0">1</span>
+            <span className="w-7 h-7 grid place-items-center rounded-full bg-accent-light dark:bg-accent/15 text-accent-strong font-extrabold text-sm shrink-0">1</span>
             <div>
               <p className="text-sm font-bold text-gray-800 dark:text-gray-200">
                 Download formatted Excel template (سانچہ ڈاؤنلوڈ کریں)
@@ -227,7 +227,7 @@ export function ImportModal({ open, onClose, type, onDone, initialPreview = null
 
         {/* Step 2 — file */}
         <div className="flex items-center gap-3 rounded-[10px] border border-line dark:border-white/10 p-3">
-          <span className="w-7 h-7 grid place-items-center rounded-full bg-accent-light dark:bg-accent/15 text-accent font-extrabold text-sm shrink-0">2</span>
+          <span className="w-7 h-7 grid place-items-center rounded-full bg-accent-light dark:bg-accent/15 text-accent-strong font-extrabold text-sm shrink-0">2</span>
           <p className="text-sm text-gray-600 dark:text-gray-300 flex-1">
             {file ? <span className="font-bold text-[#111418] dark:text-gray-100">{file.name}</span> : 'Choose your .xlsx or .csv file (max 5 MB).'}
           </p>
@@ -253,7 +253,7 @@ export function ImportModal({ open, onClose, type, onDone, initialPreview = null
         {preview && !result && (
           <div className="space-y-3">
             <div className="flex items-center gap-3 rounded-[10px] border border-line dark:border-white/10 p-3">
-              <span className="w-7 h-7 grid place-items-center rounded-full bg-accent-light dark:bg-accent/15 text-accent font-extrabold text-sm shrink-0">3</span>
+              <span className="w-7 h-7 grid place-items-center rounded-full bg-accent-light dark:bg-accent/15 text-accent-strong font-extrabold text-sm shrink-0">3</span>
               <p className="text-sm flex-1">
                 <span className="font-extrabold text-success">{preview.ok}</span> valid
                 {' · '}

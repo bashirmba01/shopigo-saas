@@ -23,7 +23,8 @@ export default function Login() {
   const { t, lang, cycleLang } = useLang();
   const { dark, setTheme } = useTheme();
   const navigate = useNavigate();
-  const [mode, setMode] = useState('password'); // 'password' | 'pin'
+  const [mode, setModeState] = useState(() => { try { return sessionStorage.getItem('shopigo_login_mode') === 'pin' ? 'pin' : 'password'; } catch { return 'password'; } }); // 'password' | 'pin'
+  const setMode = (m) => { setModeState(m); try { sessionStorage.setItem('shopigo_login_mode', m); } catch { /* noop */ } };
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
@@ -195,7 +196,7 @@ export default function Login() {
   })();
 
   return (
-    <div className="preserve-dark min-h-screen w-full flex items-center justify-center p-3 sm:p-4 relative overflow-x-hidden bg-[#0b0f0e]">
+    <div className="min-h-screen w-full flex items-center justify-center p-3 sm:p-4 relative overflow-x-hidden bg-bg text-ink">
       {/* Charcoal backdrop with emerald + gold glows (no heavy 3D — shop PCs) */}
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="absolute inset-0 bg-gradient-to-br from-[#0b0f0e] via-[#0e1713] to-[#0b0f0e]" />
@@ -220,7 +221,7 @@ export default function Login() {
           <button
             type="button"
             onClick={() => setTheme(dark ? 'light' : 'awais')}
-            className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-xl bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 border border-slate-900/10 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
           >
             <span aria-hidden>{dark ? '☀️' : '🌙'}</span>
             <span className={fontCls}>{dark ? t('login.light') : t('login.dark')}</span>
@@ -228,7 +229,7 @@ export default function Login() {
           <button
             type="button"
             onClick={cycleLang}
-            className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-xl bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 border border-slate-900/10 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
           >
             🌐 <span>{LANG_LABEL[lang] || 'English'}</span>
           </button>
@@ -237,7 +238,7 @@ export default function Login() {
         {/* Remembered shop identity */}
         <div className="text-center space-y-2 mb-5">
           {storeLogo ? (
-            <div className="w-16 h-16 mx-auto rounded-2xl overflow-hidden shadow-lg shadow-emerald-500/20 ring-1 ring-[#d4af37]/40 bg-white/5 flex items-center justify-center p-1">
+            <div className="w-16 h-16 mx-auto rounded-2xl overflow-hidden shadow-lg shadow-emerald-500/20 ring-1 ring-[#d4af37]/40 bg-slate-900/5 dark:bg-white/5 flex items-center justify-center p-1">
               <img src={assetUrl(storeLogo)} alt="Store Logo" className="w-full h-full object-contain rounded-xl" />
             </div>
           ) : (
@@ -247,20 +248,20 @@ export default function Login() {
               </svg>
             </div>
           )}
-          <h1 className="font-display text-2xl font-bold tracking-tight text-white break-words">
-            {storeName || 'Shopigo ERP'}
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink break-words">
+            {storeName || 'Shopigo Enterprise POS'}
           </h1>
-          <div className={`inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-bold text-emerald-300 uppercase tracking-wider ${fontCls}`}>
+          <div className={`inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider ${fontCls}`}>
             {t('login.authorized')}
           </div>
-          <h2 className={`text-base font-bold text-slate-200 ${fontCls}`}>{t('login.title')}</h2>
+          <h2 className={`text-base font-bold text-slate-700 dark:text-slate-200 ${fontCls}`}>{t('login.title')}</h2>
         </div>
 
         {trialShop && (
           <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-[#d4af37]/10 border border-[#d4af37]/35 text-xs flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="font-bold text-white truncate">{trialShop}</div>
-              <div className={`text-[10px] text-[#e3c565] mt-0.5 ${fontCls}`}>
+              <div className="font-bold text-ink truncate">{trialShop}</div>
+              <div className={`text-[10px] text-amber-700 dark:text-[#e3c565] mt-0.5 ${fontCls}`}>
                 {isUr ? 'سائن اپ کے وقت بنایا گیا پاس ورڈ استعمال کریں · Settings میں بدل سکتے ہیں' : lang === 'ur-roman' ? 'Signup wala password use karein · Settings me badal sakte hain' : 'Use the password you set at signup · Change it in Settings'}
               </div>
             </div>
@@ -269,7 +270,7 @@ export default function Login() {
         )}
 
         {/* Mode tabs */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-black/30 border border-white/10 mb-5" role="tablist">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-900/5 dark:bg-black/30 border border-slate-900/10 dark:border-white/10 mb-5" role="tablist">
           {[
             { id: 'password', label: t('login.passwordMode') },
             { id: 'pin', label: t('login.pinMode') },
@@ -283,7 +284,7 @@ export default function Login() {
               className={`py-2.5 rounded-xl text-xs font-black tracking-wide transition-all cursor-pointer ${fontCls} ${
                 mode === tab.id
                   ? 'bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-lg shadow-emerald-600/25'
-                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/5'
               }`}
             >
               {tab.label}
@@ -294,13 +295,13 @@ export default function Login() {
         {mode === 'password' ? (
           <>
             {error && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs flex items-start gap-2" role="alert">
+              <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2" role="alert">
                 <span className="leading-tight">{error}</span>
               </div>
             )}
             <form onSubmit={submit} className="space-y-4 text-xs">
               <div>
-                <label htmlFor="login-username" className={`block text-slate-300 font-bold mb-1.5 ${fontCls}`}>{t('login.username')}</label>
+                <label htmlFor="login-username" className={`block text-slate-700 dark:text-slate-300 font-bold mb-1.5 ${fontCls}`}>{t('login.username')}</label>
                 <input
                   id="login-username"
                   type="text"
@@ -310,12 +311,12 @@ export default function Login() {
                   autoComplete="username"
                   autoFocus
                   placeholder={t('login.usernamePh')}
-                  className="w-full py-3 px-3.5 rounded-xl bg-black/30 border border-white/10 text-white placeholder-slate-500 font-medium focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-mono"
+                  className="w-full py-3 px-3.5 rounded-xl bg-white dark:bg-black/30 border border-slate-300 dark:border-white/10 text-ink placeholder:text-muted font-medium focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-mono"
                 />
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="login-password" className={`block text-slate-300 font-bold ${fontCls}`}>{t('login.password')}</label>
+                  <label htmlFor="login-password" className={`block text-slate-700 dark:text-slate-300 font-bold ${fontCls}`}>{t('login.password')}</label>
                   <button
                     type="button"
                     onClick={() => {
@@ -325,7 +326,7 @@ export default function Login() {
                       setRecoveryNewPwd('');
                       setRecoveryMsg(null);
                     }}
-                    className={`text-[11px] font-bold text-[#e3c565] hover:underline cursor-pointer ${fontCls}`}
+                    className={`text-[11px] font-bold text-amber-700 dark:text-[#e3c565] hover:underline cursor-pointer ${fontCls}`}>
                   >
                     {t('login.forgot')}
                   </button>
@@ -339,14 +340,14 @@ export default function Login() {
                     onChange={(e) => setPassword(e.target.value)}
                     onKeyUp={(e) => setCaps(e.getModifierState && e.getModifierState('CapsLock'))}
                     autoComplete="current-password"
-                    placeholder="••••••••"
-                    className="w-full py-3 ps-3.5 pe-10 rounded-xl bg-black/30 border border-white/10 text-white placeholder-slate-400 font-medium focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-mono"
+                    placeholder={t('login.passwordPh')}
+                    className="w-full py-3 ps-3.5 pe-10 rounded-xl bg-white dark:bg-black/30 border border-slate-300 dark:border-white/10 text-ink placeholder:text-muted font-medium focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-mono"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPwd(!showPwd)}
                     aria-label={showPwd ? 'Hide password' : 'Show password'}
-                    className="absolute inset-y-0 end-0 pe-3 flex items-center text-slate-300 hover:text-white cursor-pointer"
+                    className="absolute inset-y-0 end-0 pe-3 flex items-center text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                   >
                     {showPwd ? (
                       <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -361,12 +362,12 @@ export default function Login() {
                     )}
                   </button>
                 </div>
-                {caps && <p className={`text-amber-400 text-[11px] mt-1 font-semibold ${fontCls}`}>{t('login.caps')}</p>}
+                {caps && <p className={`text-amber-700 dark:text-amber-400 text-[11px] mt-1 font-semibold ${fontCls}`}>{t('login.caps')}</p>}
               </div>
               <button
                 type="submit"
                 disabled={busy || !username || !password}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 disabled:from-slate-700 disabled:to-slate-700 disabled:text-slate-300 disabled:shadow-none disabled:cursor-not-allowed text-white font-black text-xs tracking-wider uppercase shadow-xl shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 disabled:from-slate-300 disabled:to-slate-300 disabled:text-slate-500 dark:disabled:from-slate-700 dark:disabled:to-slate-700 dark:disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed disabled:opacity-70 text-white font-black text-xs tracking-wider uppercase shadow-xl shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 {busy ? (
                   <>
@@ -391,26 +392,27 @@ export default function Login() {
                   {(lastUser.name || lastUser.username).substring(0, 2).toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <div className={`text-[10px] font-bold uppercase tracking-wider text-emerald-300 ${fontCls}`}>{t('login.welcomeBack')}</div>
-                  <div className="text-sm font-black text-white truncate">{lastUser.name || lastUser.username}</div>
-                  {lastUser.role && <div className="text-[10px] text-slate-400 uppercase tracking-wider font-mono">{lastUser.role}</div>}
+                  <div className={`text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 ${fontCls}`}>{t('login.welcomeBack')}</div>
+                  <div className="text-sm font-black text-ink truncate">{lastUser.name || lastUser.username}</div>
+                  {lastUser.role && <div className="text-[10px] text-muted uppercase tracking-wider font-mono">{lastUser.role}</div>}
                 </div>
               </div>
             )}
-            <p className={`text-center text-xs text-slate-300 mb-4 ${fontCls}`}>{t('login.pinHint')}</p>
+            <p className={`text-center text-xs text-slate-600 dark:text-slate-300 mb-1 ${fontCls}`}>{t('login.pinHint')}</p>
+            <p className={`text-center text-[11px] text-muted mb-4 ${fontCls}`}>{t('login.pinAuto')}</p>
 
             {/* PIN dots */}
             <div className="flex justify-center gap-4 mb-5" aria-hidden>
               {[0, 1, 2, 3].map((i) => (
                 <span
                   key={i}
-                  className={`w-4 h-4 rounded-full border-2 transition-colors ${pin.length > i ? 'bg-[#d4af37] border-[#d4af37]' : 'border-white/25 bg-transparent'}`}
+                  className={`w-4 h-4 rounded-full border-2 transition-colors ${pin.length > i ? 'bg-[#d4af37] border-[#d4af37]' : 'border-slate-400 dark:border-white/40 bg-slate-900/5 dark:bg-white/5'}`}
                 />
               ))}
             </div>
 
             {pinError && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs text-center" role="alert">{pinError}</div>
+              <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs text-center" role="alert">{pinError}</div>
             )}
 
             <div className="grid grid-cols-3 gap-2.5" dir="ltr">
@@ -420,7 +422,7 @@ export default function Login() {
                   type="button"
                   onClick={() => pressPin(k)}
                   disabled={pinBusy}
-                  className="h-[60px] rounded-xl text-2xl font-bold font-mono bg-white/5 border border-white/10 text-white hover:bg-white/10 hover:border-emerald-500/40 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                  className="h-[60px] rounded-xl text-2xl font-bold font-mono bg-slate-900/5 dark:bg-white/5 border border-slate-300 dark:border-white/10 text-ink hover:bg-slate-900/10 dark:hover:bg-white/10 hover:border-emerald-500/40 active:scale-95 transition disabled:opacity-50 cursor-pointer"
                 >
                   {k}
                 </button>
@@ -429,7 +431,7 @@ export default function Login() {
                 type="button"
                 onClick={() => { setPin(''); setPinError(''); }}
                 disabled={pinBusy}
-                className={`h-[60px] rounded-xl text-sm font-bold bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 active:scale-95 transition disabled:opacity-50 cursor-pointer ${fontCls}`}
+                className={`h-[60px] rounded-xl text-sm font-bold bg-slate-900/5 dark:bg-white/5 border border-slate-300 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-900/10 dark:hover:bg-white/10 active:scale-95 transition disabled:opacity-50 cursor-pointer ${fontCls}`}>
               >
                 {t('pin.clear')}
               </button>
@@ -437,7 +439,7 @@ export default function Login() {
                 type="button"
                 onClick={() => pressPin('0')}
                 disabled={pinBusy}
-                className="h-[60px] rounded-xl text-2xl font-bold font-mono bg-white/5 border border-white/10 text-white hover:bg-white/10 hover:border-emerald-500/40 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                className="h-[60px] rounded-xl text-2xl font-bold font-mono bg-slate-900/5 dark:bg-white/5 border border-slate-300 dark:border-white/10 text-ink hover:bg-slate-900/10 dark:hover:bg-white/10 hover:border-emerald-500/40 active:scale-95 transition disabled:opacity-50 cursor-pointer"
               >
                 0
               </button>
@@ -446,7 +448,7 @@ export default function Login() {
                 onClick={() => { setPin((p) => p.slice(0, -1)); setPinError(''); }}
                 disabled={pinBusy}
                 aria-label={t('pin.delete')}
-                className="h-[60px] rounded-xl bg-white/5 border border-white/10 text-white hover:bg-white/10 active:scale-95 transition disabled:opacity-50 grid place-items-center cursor-pointer"
+                className="h-[60px] rounded-xl bg-slate-900/5 dark:bg-white/5 border border-slate-300 dark:border-white/10 text-ink hover:bg-slate-900/10 dark:hover:bg-white/10 active:scale-95 transition disabled:opacity-50 grid place-items-center cursor-pointer"
               >
                 <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M21 5H8l-5 7 5 7h13a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z" />
@@ -458,7 +460,7 @@ export default function Login() {
 
             {pinBusy && (
               <div className="flex items-center justify-center mt-4">
-                <svg className="w-5 h-5 animate-spin text-emerald-400" viewBox="0 0 24 24" fill="none">
+                <svg className="w-5 h-5 animate-spin text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none">
                   <circle cx="12" cy="12" r="10" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
                   <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                 </svg>
@@ -480,16 +482,16 @@ export default function Login() {
         {/* Footer */}
         <div className="mt-6 pt-4 border-t border-white/10 text-center space-y-2">
           <div className="flex items-center justify-center gap-2 text-xs">
-            <span className="font-extrabold text-white">MBA SoftHub</span>
+            <span className="font-extrabold text-ink">MBA SoftHub</span>
             <span className="text-slate-600">•</span>
             <a href="https://mbasofthub.com" target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:text-emerald-300 font-black font-mono underline underline-offset-4 decoration-emerald-500/50 cursor-pointer">mbasofthub.com</a>
           </div>
-          <div className="flex items-center justify-center flex-wrap gap-2 text-[10px] text-slate-400 font-medium" dir="ltr">
+          <div className="flex items-center justify-center flex-wrap gap-2 text-[10px] text-muted font-medium" dir="ltr">
             <span>WhatsApp: <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-400 font-mono font-bold hover:underline" dir="ltr">+92 303 7700067</a></span>
             <span>•</span>
-            <span><a href="mailto:support@mbasofthub.com" className="text-emerald-400 hover:underline" dir="ltr">support@mbasofthub.com</a></span>
+            <span><a href="mailto:support@mbasofthub.com" className="text-emerald-700 dark:text-emerald-400 hover:underline" dir="ltr">support@mbasofthub.com</a></span>
           </div>
-          <Link to="/editions" className={`inline-block text-[11px] font-bold text-slate-400 hover:text-[#e3c565] transition-colors cursor-pointer ${fontCls}`}>
+          <Link to="/editions" className={`inline-block text-[11px] font-bold text-slate-400 hover:text-amber-700 dark:hover:text-[#e3c565] transition-colors cursor-pointer ${fontCls}`}>
             {t('login.editions')}
           </Link>
         </div>
@@ -498,56 +500,60 @@ export default function Login() {
       {/* Password & User ID Recovery Modal */}
       {showRecovery && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#101613] border border-emerald-500/30 p-5 shadow-2xl space-y-3.5 text-xs text-slate-200">
-            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-              <h3 className={`font-black text-sm text-white ${fontCls}`}>{t('login.recoveryTitle')}</h3>
-              <button type="button" onClick={() => setShowRecovery(false)} className="px-2 py-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 font-bold cursor-pointer" aria-label={t('common.close')}>×</button>
+          <div className="w-full max-w-md rounded-2xl bg-surface border border-emerald-500/30 p-5 shadow-2xl space-y-3.5 text-xs text-ink">
+            <div className="flex items-center justify-between border-b border-line pb-2.5">
+              <h3 className={`font-black text-sm text-ink ${fontCls}`}>{t('login.recoveryTitle')}</h3>
+              <button type="button" onClick={() => setShowRecovery(false)} className="px-2 py-1 rounded-lg text-muted hover:text-ink hover:bg-slate-900/5 dark:hover:bg-white/10 font-bold cursor-pointer" aria-label={t('common.close')}>×</button>
             </div>
-            <p className={`text-[11px] text-slate-400 leading-relaxed ${fontCls}`}>{t('login.recoveryHint')}</p>
+            <p className={`text-[11px] text-muted leading-relaxed ${fontCls}`}>{t('login.recoveryHint')}</p>
             {!recoveryVerified ? (
               <form onSubmit={handleVerifyRecovery} className="space-y-2.5">
+                <label htmlFor="recovery-key" className={`block font-bold text-slate-700 dark:text-slate-300 ${fontCls}`}>{t('login.recoveryKeyLabel')}</label>
                 <input
+                  id="recovery-key"
                   type="text"
                   required
                   value={recoveryInput}
                   onChange={(e) => setRecoveryInput(e.target.value)}
                   placeholder="MBA-REC-... or MBA-SAAS-SHP-..."
-                  className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-white font-mono"
+                  className="w-full bg-white dark:bg-black/40 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2.5 text-ink placeholder:text-muted font-mono"
                 />
-                <button type="submit" disabled={recoveryBusy || !recoveryInput.trim()} className={`w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black cursor-pointer disabled:opacity-50 ${fontCls}`}>
+                <button type="submit" disabled={recoveryBusy || !recoveryInput.trim()} className={`w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer disabled:bg-slate-300 disabled:text-slate-500 dark:disabled:bg-slate-700 dark:disabled:text-slate-400 disabled:cursor-not-allowed disabled:opacity-70 ${fontCls}`}>>
                   {recoveryBusy ? t('login.verifying') : t('login.verifyContinue')}
                 </button>
               </form>
             ) : (
               <form onSubmit={handleSaveRecoveredPwd} className="space-y-2.5">
                 <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
-                  <span className={`text-slate-300 ${fontCls}`}>{t('login.adminId')}</span>
-                  <strong className="font-mono text-emerald-300 text-sm">admin</strong>
+                  <span className={`text-slate-600 dark:text-slate-300 ${fontCls}`}>{t('login.adminId')}</span>
+                  <strong className="font-mono text-emerald-700 dark:text-emerald-300 text-sm">admin</strong>
                 </div>
+                <label htmlFor="recovery-new-pwd" className={`block font-bold text-slate-700 dark:text-slate-300 ${fontCls}`}>{t('login.newPwdLabel')}</label>
                 <input
+                  id="recovery-new-pwd"
                   type="password"
                   required
                   minLength={4}
                   value={recoveryNewPwd}
                   onChange={(e) => setRecoveryNewPwd(e.target.value)}
                   placeholder={t('login.newPwdPh')}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-white font-mono"
+                  className="w-full bg-white dark:bg-black/40 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2.5 text-ink placeholder:text-muted font-mono"
                 />
-                <button type="submit" className={`w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black cursor-pointer ${fontCls}`}>
+                <button type="submit" className={`w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer ${fontCls}`}>
                   {t('login.saveNewPwd')}
                 </button>
               </form>
             )}
             {recoveryMsg && (
-              <div className={`p-2.5 rounded-xl border text-[11px] font-semibold ${recoveryMsg.ok ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'bg-rose-500/10 border-rose-500/40 text-rose-300'}`}>
+              <div className={`p-2.5 rounded-xl border text-[11px] font-semibold ${recoveryMsg.ok ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/10 border-rose-500/40 text-rose-700 dark:text-rose-300'}`}>
                 {recoveryMsg.text}
               </div>
             )}
-            <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+            <div className="pt-2 border-t border-line flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted">
               <span className={fontCls}>{t('login.support')}</span>
               <div className="flex items-center gap-2 font-bold">
-                <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:underline">+92 303 7700067</a>
-                <a href="mailto:support@mbasofthub.com" className="text-emerald-400 hover:underline">support@mbasofthub.com</a>
+                <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-700 dark:text-emerald-400 hover:underline">+92 303 7700067</a>
+                <a href="mailto:support@mbasofthub.com" className="text-emerald-700 dark:text-emerald-400 hover:underline">support@mbasofthub.com</a>
               </div>
             </div>
           </div>

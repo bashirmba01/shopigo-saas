@@ -105,7 +105,7 @@ export default function PinLogin() {
   };
 
   return (
-    <div className="preserve-dark min-h-screen grid place-items-center bg-[#0b0f0e] px-4 py-10 relative overflow-hidden">
+    <div className="min-h-screen grid place-items-center bg-bg text-ink px-4 py-10 relative overflow-hidden">
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="absolute -top-32 start-1/4 w-96 h-96 rounded-full bg-emerald-500/15 blur-3xl" />
         <div className="absolute -bottom-40 end-1/5 w-96 h-96 rounded-full bg-[#d4af37]/10 blur-3xl" />
@@ -120,10 +120,10 @@ export default function PinLogin() {
                 ⚡
               </div>
             )}
-            <h1 className={cx('font-display text-xl font-bold text-white', fontCls)}>
+            <h1 className={cx('font-display text-xl font-bold text-ink', fontCls)}>
               {storeName || t('pin.title')}
             </h1>
-            <p className={cx('text-xs text-slate-400 mt-0.5', fontCls)}>{t('pin.subtitle')}</p>
+            <p className={cx('text-xs text-muted mt-0.5', fontCls)}>{t('pin.subtitle')}</p>
           </div>
 
           {/* PIN dots */}
@@ -135,7 +135,7 @@ export default function PinLogin() {
                   'w-5 h-5 rounded-full border-2 transition-colors',
                   pin.length > i
                     ? 'bg-[#d4af37] border-[#d4af37]'
-                    : 'border-white/25 bg-transparent'
+                    : 'border-slate-400 dark:border-white/40 bg-slate-900/5 dark:bg-white/5'
                 )}
               />
             ))}
@@ -155,7 +155,7 @@ export default function PinLogin() {
                 type="button"
                 onClick={() => press(k)}
                 disabled={busy}
-                className="h-[64px] rounded-[12px] text-2xl font-bold font-mono bg-white/5 border border-white/10 text-white hover:bg-white/10 hover:border-emerald-500/40 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                className="h-[64px] rounded-[12px] text-2xl font-bold font-mono bg-slate-900/5 dark:bg-white/5 border border-slate-300 dark:border-white/10 text-ink hover:bg-slate-900/10 dark:hover:bg-white/10 hover:border-emerald-500/40 active:scale-95 transition disabled:opacity-50 cursor-pointer"
               >
                 {k}
               </button>
@@ -164,7 +164,7 @@ export default function PinLogin() {
               type="button"
               onClick={clear}
               disabled={busy}
-              className="h-[64px] rounded-[12px] text-sm font-bold bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+              className="h-[64px] rounded-[12px] text-sm font-bold bg-slate-900/5 dark:bg-white/5 border border-slate-300 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-900/10 dark:hover:bg-white/10 active:scale-95 transition disabled:opacity-50 cursor-pointer"
             >
               {t('pin.clear')}
             </button>
@@ -172,7 +172,7 @@ export default function PinLogin() {
               type="button"
               onClick={() => press('0')}
               disabled={busy}
-              className="h-[64px] rounded-[12px] text-2xl font-bold font-mono bg-white/5 border border-white/10 text-white hover:bg-white/10 hover:border-emerald-500/40 active:scale-95 transition disabled:opacity-50 cursor-pointer"
+              className="h-[64px] rounded-[12px] text-2xl font-bold font-mono bg-slate-900/5 dark:bg-white/5 border border-slate-300 dark:border-white/10 text-ink hover:bg-slate-900/10 dark:hover:bg-white/10 hover:border-emerald-500/40 active:scale-95 transition disabled:opacity-50 cursor-pointer"
             >
               0
             </button>
@@ -181,7 +181,7 @@ export default function PinLogin() {
               onClick={backspace}
               disabled={busy}
               aria-label={t('pin.delete')}
-              className="h-[64px] rounded-[12px] bg-white/5 border border-white/10 text-white hover:bg-white/10 active:scale-95 transition disabled:opacity-50 grid place-items-center cursor-pointer"
+              className="h-[64px] rounded-[12px] bg-slate-900/5 dark:bg-white/5 border border-slate-300 dark:border-white/10 text-ink hover:bg-slate-900/10 dark:hover:bg-white/10 active:scale-95 transition disabled:opacity-50 grid place-items-center cursor-pointer"
             >
               <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M21 5H8l-5 7 5 7h13a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z" />
@@ -192,7 +192,7 @@ export default function PinLogin() {
           </div>
 
           {busy && (
-            <div className="flex items-center justify-center gap-2 mt-5 text-sm text-accent font-semibold">
+            <div className="flex items-center justify-center gap-2 mt-5 text-sm text-accent-strong font-semibold">
               <svg className="w-5 h-5 animate-spin" viewBox="0 0 24 24" fill="none">
                 <circle cx="12" cy="12" r="10" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
                 <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />

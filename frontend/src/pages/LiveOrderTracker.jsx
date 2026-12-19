@@ -89,7 +89,7 @@ export default function LiveOrderTracker() {
     : null;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white font-sans selection:bg-amber-500 selection:text-black pb-24">
+    <div className="preserve-dark min-h-screen bg-slate-950 text-white font-sans selection:bg-amber-500 selection:text-black pb-24">
       {/* 1. TOP HEADER */}
       <header className="bg-slate-900 border-b border-slate-800 p-4 sticky top-0 z-30 shadow-xl">
         <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
@@ -353,7 +353,7 @@ export default function LiveOrderTracker() {
                     <>
                       <a
                         href={`tel:${order.rider.phone}`}
-                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-600/25 transition cursor-pointer"
+                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-600/25 transition cursor-pointer"
                       >
                         <IconPhone className="w-3.5 h-3.5" />
                         <span>Call Rider</span>

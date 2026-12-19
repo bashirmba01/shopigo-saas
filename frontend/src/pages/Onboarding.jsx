@@ -284,7 +284,7 @@ export default function Onboarding() {
                 key={key}
                 className={cx(
                   'text-xs font-bold',
-                  i <= step ? 'text-accent' : 'text-muted'
+                  i <= step ? 'text-accent-strong' : 'text-muted'
                 )}
               >
                 {t(key)}
@@ -415,7 +415,7 @@ export default function Onboarding() {
           {step === 3 && (
             <div className="space-y-5">
               <div className="text-center">
-                <div className="w-16 h-16 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent mx-auto mb-3">
+                <div className="w-16 h-16 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent-strong mx-auto mb-3">
                   <IconCheck className="w-8 h-8" />
                 </div>
                 <h2 className={cx('text-xl font-extrabold text-[#111418] dark:text-gray-100', fontCls)}>

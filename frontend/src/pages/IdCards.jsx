@@ -124,7 +124,7 @@ export default function IdCards() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className={cx('text-2xl font-extrabold text-[#111418] dark:text-gray-100 flex items-center gap-2', fontCls)}>
-            <IconIdCard className="w-7 h-7 text-accent" /> {lang === 'ur' ? 'شناختی کارڈز (طلباء و عملہ)' : 'ID Cards (Student & Staff)'}
+            <IconIdCard className="w-7 h-7 text-accent-strong" /> {lang === 'ur' ? 'شناختی کارڈز (طلباء و عملہ)' : 'ID Cards (Student & Staff)'}
           </h1>
           <p className="text-xs text-muted mt-0.5">
             {lang === 'ur'
@@ -141,12 +141,12 @@ export default function IdCards() {
             className={cx(
               'px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5',
               activeTab === 'student'
-                ? 'bg-white dark:bg-neutral-700 text-accent shadow-sm'
+                ? 'bg-white dark:bg-neutral-700 text-accent-strong shadow-sm'
                 : 'text-muted hover:text-gray-900 dark:hover:text-white'
             )}
           >
             🎓 {lang === 'ur' ? 'طلباء کارڈز' : 'Student Cards'}
-            <span className="px-1.5 py-0.2 rounded-full bg-accent/10 text-accent text-[10px]">
+            <span className="px-1.5 py-0.2 rounded-full bg-accent/10 text-accent-strong text-[10px]">
               {students.length}
             </span>
           </button>
@@ -156,12 +156,12 @@ export default function IdCards() {
             className={cx(
               'px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5',
               activeTab === 'staff'
-                ? 'bg-white dark:bg-neutral-700 text-accent shadow-sm'
+                ? 'bg-white dark:bg-neutral-700 text-accent-strong shadow-sm'
                 : 'text-muted hover:text-gray-900 dark:hover:text-white'
             )}
           >
             💼 {lang === 'ur' ? 'اسٹاف / اساتذہ کارڈز' : 'Staff Cards'}
-            <span className="px-1.5 py-0.2 rounded-full bg-accent/10 text-accent text-[10px]">
+            <span className="px-1.5 py-0.2 rounded-full bg-accent/10 text-accent-strong text-[10px]">
               {employees.length}
             </span>
           </button>
@@ -310,7 +310,7 @@ export default function IdCards() {
                       <Link
                         to="/students"
                         onClick={(ev) => ev.stopPropagation()}
-                        className="min-h-[38px] flex-1 rounded-[8px] border border-line dark:border-white/10 text-xs font-bold text-accent hover:bg-gray-50 dark:hover:bg-white/5 grid place-items-center"
+                        className="min-h-[38px] flex-1 rounded-[8px] border border-line dark:border-white/10 text-xs font-bold text-accent-strong hover:bg-gray-50 dark:hover:bg-white/5 grid place-items-center"
                       >
                         {lang === 'ur' ? 'ترمیم' : 'Edit'}
                       </Link>
@@ -378,7 +378,7 @@ export default function IdCards() {
                         {src ? (
                           <img src={src} alt={e.name} className="w-12 h-12 rounded-full object-cover shrink-0" />
                         ) : (
-                          <div className="w-12 h-12 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent font-extrabold shrink-0">
+                          <div className="w-12 h-12 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent-strong font-extrabold shrink-0">
                             {initials(e.name)}
                           </div>
                         )}
@@ -413,7 +413,7 @@ export default function IdCards() {
                       <Link
                         to="/staff"
                         onClick={(ev) => ev.stopPropagation()}
-                        className="min-h-[44px] flex-1 rounded-[8px] border border-line dark:border-white/10 text-sm font-bold text-accent hover:bg-gray-50 dark:hover:bg-white/5 grid place-items-center"
+                        className="min-h-[44px] flex-1 rounded-[8px] border border-line dark:border-white/10 text-sm font-bold text-accent-strong hover:bg-gray-50 dark:hover:bg-white/5 grid place-items-center"
                       >
                         {t('common.edit')}
                       </Link>

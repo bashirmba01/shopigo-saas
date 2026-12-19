@@ -344,7 +344,7 @@ function ProductTile({ p, onAdd, pulse }) {
         </div>
         <div className="space-y-1">
           <div className="flex items-baseline justify-between gap-1 flex-wrap">
-            <span className="font-mono font-black text-accent-dark dark:text-accent text-sm whitespace-nowrap">
+            <span className="font-mono font-black text-accent-dark dark:text-accent-strong text-sm whitespace-nowrap">
               {fmtRs(p.sale_rate)}
             </span>
             {p.unit && (
@@ -1773,14 +1773,14 @@ export default function POS() {
             className={cx(
               'px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 relative cursor-pointer',
               posStation === 'cashier'
-                ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-slate-950 shadow-md font-black'
+                ? 'bg-emerald-600 dark:bg-emerald-700 text-white dark:text-slate-950 shadow-md font-black'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5'
             )}
           >
             <span>💰</span>
             <span className={fontCls}>{lang === 'ur' ? 'مین کیشئر / ایڈمن ڈیسک' : 'Cashier Desk (Collect & Pay)'}</span>
             {pendingSlips.length > 0 && (
-              <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center animate-pulse">
+              <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center animate-pulse">
                 {pendingSlips.length}
               </span>
             )}
@@ -2320,7 +2320,7 @@ export default function POS() {
 
             <div className="flex justify-between items-baseline pt-0.5">
               <span className={cx('font-extrabold text-sm', fontCls)}>{t('pos.total')}</span>
-              <span className="font-mono font-black text-2xl text-accent-dark dark:text-accent leading-none">
+              <span className="font-mono font-black text-2xl text-accent-dark dark:text-accent-strong leading-none">
                 {fmtRs(total)}
               </span>
             </div>
@@ -2395,7 +2395,7 @@ export default function POS() {
               <div className="flex items-center gap-3 mt-1 text-xs text-muted">
                 <span>Category: <strong className="text-gray-700 dark:text-gray-300">{variantFor?.category || 'General'}</strong></span>
                 <span>•</span>
-                <span>Base Rate: <strong className="font-mono text-accent">{fmtRs(variantFor?.sale_rate)}</strong></span>
+                <span>Base Rate: <strong className="font-mono text-accent-strong">{fmtRs(variantFor?.sale_rate)}</strong></span>
                 <span>•</span>
                 <span>Total Stock: <strong className="font-mono">{variantFor?.stock_qty || 0}</strong></span>
               </div>
@@ -2431,7 +2431,7 @@ export default function POS() {
                           <span className="font-mono text-[9px] text-muted truncate">{v.barcode}</span>
                         )}
                       </div>
-                      <div className="font-mono text-accent-dark dark:text-accent font-black text-base mt-1">
+                      <div className="font-mono text-accent-dark dark:text-accent-strong font-black text-base mt-1">
                         {fmtRs(v.price)}
                       </div>
                     </div>
@@ -2439,7 +2439,7 @@ export default function POS() {
                       <span className={cx('font-bold', out ? 'text-danger' : 'text-success')}>
                         {out ? t('pos.outOfStock') : `${v.stock_qty} in stock`}
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent font-bold text-[10px]">
+                      <span className="px-2 py-0.5 rounded-md bg-accent/10 text-accent-strong font-bold text-[10px]">
                         + Add
                       </span>
                     </div>
@@ -2539,7 +2539,7 @@ export default function POS() {
                   className={cx(
                     'min-h-[46px] rounded-xl border font-bold text-xs flex flex-col items-center justify-center gap-1 transition cursor-pointer',
                     payMethod === m.id
-                      ? 'border-accent bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent shadow-xs'
+                      ? 'border-accent bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent-strong shadow-xs'
                       : 'border-line dark:border-white/10 text-gray-500 dark:text-gray-400 hover:border-gray-300'
                   )}
                 >
@@ -3087,10 +3087,10 @@ export default function POS() {
                       </span>
                     </div>
                     <div className="mt-2">
-                      <div className="text-xs font-bold text-white truncate">{slip.customer || 'Walk-in'}</div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{slip.customer || 'Walk-in'}</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">By: {slip.counterName || 'Counter 1'}</div>
                     </div>
-                    <div className="mt-2 text-xs text-slate-300 line-clamp-2">
+                    <div className="mt-2 text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
                       {slip.items.map((x) => `${x.qty}x ${x.name}`).join(', ')}
                     </div>
                   </div>
@@ -3215,7 +3215,7 @@ export default function POS() {
                         {lang === 'ur' ? suite.titleUr : suite.titleEn}
                       </span>
                       {isAct && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-mono text-[9px] font-black">
+                        <span className="px-1.5 py-0.5 rounded-full bg-emerald-700 text-white font-mono text-[9px] font-black">
                           Active
                         </span>
                       )}
@@ -3230,7 +3230,7 @@ export default function POS() {
           </div>
           <div className="pt-2 border-t border-line dark:border-white/10 flex justify-between items-center text-xs">
             <span className="text-muted">Need custom settings, logo or receipt change?</span>
-            <Link to="/settings" className="text-accent hover:underline font-bold">
+            <Link to="/settings" className="text-accent-strong hover:underline font-bold">
               Open Full Settings →
             </Link>
           </div>
@@ -3448,7 +3448,7 @@ export default function POS() {
                         <div className={cx('font-black text-xs leading-tight', fontCls)}>
                           {lang === 'ur' ? preset.labelUr : preset.labelEn}
                         </div>
-                        <div className={cx('font-mono font-bold text-xs mt-1', isSelected ? 'text-white' : 'text-accent-dark dark:text-accent')}>
+                        <div className={cx('font-mono font-bold text-xs mt-1', isSelected ? 'text-white' : 'text-accent-dark dark:text-accent-strong')}>
                           {fmtRs(presetPrice)}
                         </div>
                       </button>
@@ -3546,27 +3546,27 @@ export default function POS() {
               )}
 
               {/* Real-time Financial Breakdown & Add Button */}
-              <div className="p-4 rounded-2xl bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4 shadow-lg">
                 <div>
                   <div className="text-xs text-slate-400">
                     {isScaleItem ? 'Selected Product & Weight:' : 'Selected Product & Variant:'}
                   </div>
-                  <div className="font-extrabold text-base text-white flex items-center gap-2 mt-0.5">
+                  <div className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-2 mt-0.5">
                     <span>{groceryWeightModal.name}</span>
-                    <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 font-mono text-xs">
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono text-xs">
                       [{weightLabel}]
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-3">
-                    <span>Rate: <strong className="font-mono text-white">{fmtRs(targetRate)}/{explicitPackKg > 1 ? 'kg' : (groceryWeightModal.unit || 'pcs')}</strong>{explicitPackKg > 1 ? <em className="text-[10px] text-amber-300 ms-1">({explicitPackKg}kg pack {fmtRs(rawRate)})</em> : null}</span>
+                    <span>Rate: <strong className="font-mono text-slate-900 dark:text-white">{fmtRs(targetRate)}/{explicitPackKg > 1 ? 'kg' : (groceryWeightModal.unit || 'pcs')}</strong>{explicitPackKg > 1 ? <em className="text-[10px] text-amber-700 dark:text-amber-300 ms-1">({explicitPackKg}kg pack {fmtRs(rawRate)})</em> : null}</span>
                     {isScaleItem && (
                       <>
                         <span>•</span>
-                        <span>Weight Qty: <strong className="font-mono text-emerald-400">{resolvedKg} kg</strong></span>
+                        <span>Weight Qty: <strong className="font-mono text-emerald-700 dark:text-emerald-400">{resolvedKg} kg</strong></span>
                       </>
                     )}
                     <span>•</span>
-                    <span>Stock: <strong className="font-mono text-white">{currentStock}</strong></span>
+                    <span>Stock: <strong className="font-mono text-slate-900 dark:text-white">{currentStock}</strong></span>
                   </div>
                 </div>
 

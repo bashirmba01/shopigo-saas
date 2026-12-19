@@ -569,7 +569,7 @@ export default function FieldOrderBooker() {
           <IconTruck className="h-4 w-4" />
           <span>{t('2. My Orders', '2. میرے آرڈرز')}</span>
           {bookerOrders.length > 0 && (
-            <span className="h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-mono flex items-center justify-center font-bold">
+            <span className="h-5 px-1.5 rounded-full bg-rose-600 text-white text-[10px] font-mono flex items-center justify-center font-bold">
               {bookerOrders.length}
             </span>
           )}
@@ -995,7 +995,7 @@ export default function FieldOrderBooker() {
                 >
                   <div className="h-11 w-11 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center font-black relative shadow-lg shadow-amber-500/25">
                     <IconReceipt className="h-5 w-5" />
-                    <span className="absolute -top-1.5 -end-1.5 h-5 w-5 rounded-full bg-rose-500 text-white text-[10px] flex items-center justify-center font-bold">
+                    <span className="absolute -top-1.5 -end-1.5 h-5 w-5 rounded-full bg-rose-600 text-white text-[10px] flex items-center justify-center font-bold">
                       {cart.length}
                     </span>
                   </div>
@@ -1536,7 +1536,7 @@ export default function FieldOrderBooker() {
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/30"
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/30"
                 >
                   <IconShare className="h-4 w-4" />
                   <span>{t('Send Order Slip on WhatsApp', 'واٹس ایپ پر رسید بھیجیں')}</span>

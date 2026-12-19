@@ -5,15 +5,18 @@ export default {
   theme: {
     extend: {
       colors: {
-        bg: '#F6F7F9',
-        surface: '#FFFFFF',
-        ink: '#111418',
-        muted: '#6B7280',
-        line: '#E5E7EB',
+        // Theme tokens: values live in CSS vars per [data-theme] (index.css),
+        // so bg/surface/ink/muted/line/accent stay readable in every theme.
+        bg: 'rgb(var(--c-bg) / <alpha-value>)',
+        surface: 'rgb(var(--c-surface) / <alpha-value>)',
+        ink: 'rgb(var(--c-ink) / <alpha-value>)',
+        muted: 'rgb(var(--c-muted) / <alpha-value>)',
+        line: 'rgb(var(--c-line) / <alpha-value>)',
         accent: {
-          DEFAULT: '#0E9F6E',
-          dark: '#0B7A56',
-          light: '#E6F6EF',
+          DEFAULT: 'rgb(var(--c-accent) / <alpha-value>)',
+          dark: 'rgb(var(--c-accent-dark) / <alpha-value>)',
+          light: 'rgb(var(--c-accent-light) / <alpha-value>)',
+          strong: 'rgb(var(--c-accent-strong) / <alpha-value>)',
         },
         success: '#16A34A',
         warn: '#D97706',
