@@ -7,7 +7,7 @@ import { QRCodeSVG } from 'qrcode.react';
  * Receipt Component.
  * Supports both 80mm thermal receipt and A4 Commercial Cash Memo/Invoice.
  */
-export default function Receipt({ sale, store, format }) {
+export default function Receipt({ sale, store, format, configOverride }) {
   if (!sale) return null;
 
   const activeFormat =
@@ -18,7 +18,7 @@ export default function Receipt({ sale, store, format }) {
     '80mm';
 
   if (activeFormat === 'A4' || activeFormat === 'cashmemo_a4' || activeFormat === 'cashmemo') {
-    return <CashMemoInvoice sale={sale} store={store} />;
+    return <CashMemoInvoice sale={sale} store={store} configOverride={configOverride} isPreview={!!configOverride} />;
   }
 
   const s = sale;
