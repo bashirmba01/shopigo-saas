@@ -3,6 +3,7 @@
 // multi-tenant store snapshots cleanly with https://api.mbasofthub.com/api/shopigo/sync*.
 import { db, metaGet, metaSet } from './db';
 import { getShopigoTenantDomain } from '../services/saasSubscriptionService';
+import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 import {
   SAMPLE_PRODUCTS,
@@ -417,44 +418,53 @@ export async function handleCloudFallback(path, method, body) {
   const { cleanPath, params } = parseUrl(path);
   const m = String(method || 'GET').toUpperCase();
 
-  // 1. Auth Login
+  // 1. Auth Login — fail closed. There are NO hardcoded or guessable
+  // credentials. Two legitimate paths only:
+  //   a) Cloud tenant verification (server-side check at api.mbasofthub.com)
+  //      — on success the offline verifier is provisioned for later
+  //      offline logins.
+  //   b) Offline verifier (salted hash provisioned at the last successful
+  //      online login, with lockout + expiry).
+  // A network error on (a) falls through to (b); it never grants a session
+  // by itself.
   if (cleanPath === '/api/auth/login' && m === 'POST') {
     const { username, password } = body || {};
     const u = String(username || '').trim().toLowerCase();
-    const p = String(password || '').trim();
+    const p = String(password || '');
 
-    const isMasterAdmin = u === 'admin' || u === 'owner';
-    const isCashier = u === 'cashier';
-    const isBooker = u === 'booker' || u === 'order_booker' || u === 'orderbooker' || u === 'dsr';
-    const isDistributor = u === 'rider' || u === 'distributor' || u === 'delivery' || u === 'delivery_boy' || u === 'van';
-    const isManager = u === 'manager';
-
-    const customAdminPwd = localStorage.getItem('shopigo_admin_custom_pwd');
-    const validPwd = (isMasterAdmin && customAdminPwd)
-      ? p === customAdminPwd
-      : (p === 'admin123' || p === '123456' || p === 'admin' || p === `${u}123` || p === u);
-
-    if (validPwd || (!customAdminPwd && (isMasterAdmin || isCashier || isBooker || isDistributor || isManager))) {
-      let role = 'admin';
-      let displayName = username.trim() || 'Admin';
-      if (isCashier) { role = 'cashier'; displayName = 'Counter Cashier'; }
-      else if (isBooker) { role = 'order_booker'; displayName = 'Muhammad Ali (Order Booker DSR)'; }
-      else if (isDistributor) { role = 'distributor'; displayName = 'Tariq Mehmood (Delivery & Rider Dispatch)'; }
-      else if (isManager) { role = 'manager'; displayName = 'Branch Manager'; }
-
-      const user = {
-        id: `usr_${u || 'admin'}`,
-        username: displayName,
-        role,
-        tenant_id: getShopigoTenantDomain(),
-        branch_id: 'br_main',
-        phone: '+92 303 7700067',
-      };
-      return { token: `shopigo_cloud_jwt_${u}_${Date.now()}`, user };
+    if (u && p) {
+      try {
+        const res = await fetch(`${CLOUD_SYNC_BASE}/api/saas/verify-tenant-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ domain: getShopigoTenantDomain(), username: u, password: p }),
+        });
+        const d = await res.json().catch(() => null);
+        if (res.ok && d?.authenticated) {
+          const user = {
+            id: d.user?.id || d.id || `usr_${u}`,
+            username: d.username || d.user?.username || String(username).trim(),
+            role: d.role || d.user?.role || 'admin',
+            tenant_id: d.tenant_id || d.tenant?.id || getShopigoTenantDomain(),
+            branch_id: d.branch_id || 'br_main',
+            phone: d.phone || d.tenant?.phone || null,
+          };
+          await provisionOfflineVerifier(u, p, user);
+          return { token: `shopigo_cloud_session_${u}_${Date.now()}`, user, cloud_verified: true };
+        }
+        if (res.status === 401 || res.status === 403 || d?.rejected) {
+          const err = new Error('Invalid username or password');
+          err.status = 401;
+          throw err;
+        }
+      } catch (err) {
+        if (err && err.status === 401) throw err;
+        // Network/unexpected error: fall through to the offline verifier.
+      }
     }
-    const err = new Error('Invalid username or password');
-    err.status = 401;
-    throw err;
+
+    const profile = await verifyOfflineLogin(u, p);
+    return { token: `shopigo_offline_session_${u}_${Date.now()}`, user: profile, offline: true };
   }
 
   // 2. Settings
