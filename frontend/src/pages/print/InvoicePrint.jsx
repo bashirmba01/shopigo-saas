@@ -7,6 +7,7 @@ import { salesApi, settingsApi, fmtRs, fmtDateTime, API_BASE } from '../../api';
 import { useLang } from '../../lang';
 import { useToast } from '../../toast';
 import { amountToWords } from '../../utils/num2words';
+import { logoScaleFromSettings, scaledLogoDims } from '../../utils/logo.js';
 import { IconPrint, IconChevronLeft } from '../../components/icons';
 import CashMemoInvoice from '../../components/CashMemoInvoice';
 import { QRCodeSVG } from 'qrcode.react';
@@ -56,6 +57,7 @@ export default function InvoicePrint() {
 
   const logo = store.logo || store.logo_url || null;
   const logoSrc = logo ? (String(logo).startsWith('http') || String(logo).startsWith('data:') ? logo : `${API_BASE}${logo}`) : null;
+  const logoDims = scaledLogoDims(56, 56, logoScaleFromSettings(store));
 
   const items = (sale?.items || []).map((it) => ({
     name: it.product_name || it.name || '—',
@@ -137,7 +139,7 @@ export default function InvoicePrint() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '3px solid #0ea5e9', paddingBottom: 12, marginBottom: 12 }}>
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                 {logoSrc && (
-                  <img src={logoSrc} alt="logo" style={{ width: 56, height: 56, objectFit: 'contain' }} />
+                  <img src={logoSrc} alt="logo" style={{ width: logoDims.width, height: logoDims.height, objectFit: 'contain' }} />
                 )}
                 <div>
                   <div style={{ fontSize: 20, fontWeight: 800 }} className={fontCls}>{store.store_name || 'Shopigo'}</div>
