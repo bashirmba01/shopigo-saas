@@ -245,7 +245,7 @@ router.get('/pull', async (req, res) => {
      LEFT JOIN promo_codes pc ON pc.id = s.promo_code_id AND pc.tenant_id = $1
      WHERE s.tenant_id = $1
      ORDER BY s.id DESC
-     LIMIT 200`,
+     LIMIT 2000`,
     [tid]
   );
   const ids = sar.rows.map((s) => s.id);

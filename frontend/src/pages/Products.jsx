@@ -523,13 +523,31 @@ export default function Products() {
                 }
                 return `<svg viewBox="0 0 ${Math.max(40, Math.ceil(x + 2))} 24" width="130" height="24" style="display:block;margin:4px auto">${bars}</svg>`;
               };
+              const esc = (v) => String(v || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
               const labels = visible.slice(0, 60).map((p) => {
                 const code = p.barcode || p.sku || `SKU-${p.id}`;
-                return `<div style="border:1px dashed #666;padding:8px;text-align:center;width:168px;border-radius:6px;background:#fff;color:#000"><div style="font-weight:800;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</div>${makeBarsSvg(code)}<div style="font-family:monospace;font-size:10px;letter-spacing:1.2px">${code}</div><div style="font-weight:800;font-size:12px;margin-top:2px">${fmtRs(p.sale_rate)}</div></div>`;
+                return `<div style="border:1px dashed #666;padding:8px;text-align:center;width:168px;border-radius:6px;background:#fff;color:#000"><div style="font-weight:800;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.name)}</div>${makeBarsSvg(code)}<div style="font-family:monospace;font-size:10px;letter-spacing:1.2px">${esc(code)}</div><div style="font-weight:800;font-size:12px;margin-top:2px">${esc(fmtRs(p.sale_rate))}</div></div>`;
               }).join('');
-              const html = `<!doctype html><html><head><title>Barcode Labels</title></head><body style="font-family:sans-serif;padding:16px"><div style="display:flex;flex-wrap:wrap;gap:10px">${labels}</div><script>window.print()</script></body></html>`;
-              const w = window.open('', '_blank', 'width=820,height=640');
-              if (w) { w.document.write(html); w.document.close(); }
+              const iframe = document.createElement('iframe');
+              iframe.style.position = 'fixed';
+              iframe.style.right = '0';
+              iframe.style.bottom = '0';
+              iframe.style.width = '0';
+              iframe.style.height = '0';
+              iframe.style.border = '0';
+              document.body.appendChild(iframe);
+              const doc = iframe.contentWindow?.document;
+              if (doc) {
+                doc.open();
+                doc.write(`<!doctype html><html><head><title>Barcode Labels</title></head><body style="font-family:sans-serif;padding:12px"><div style="display:flex;flex-wrap:wrap;gap:10px">${labels}</div></body></html>`);
+                doc.close();
+                setTimeout(() => {
+                  try { iframe.contentWindow?.focus(); iframe.contentWindow?.print(); } catch {}
+                  setTimeout(() => { try { document.body.removeChild(iframe); } catch {} }, 1500);
+                }, 150);
+              } else {
+                toast.error('Popup/print frame blocked. Please allow printing.');
+              }
             }}
             className="flex items-center gap-1.5"
           >

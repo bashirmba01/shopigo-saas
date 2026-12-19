@@ -1327,9 +1327,9 @@ export default function POS() {
     if (!cart.length) return;
     setPayMethod(method);
     const exactAmt = String(Math.round(total * 100) / 100);
-    if (method === 'credit') {
-      setPaidInput('0');
-      setTendered('0');
+    if (method === 'credit' || method === 'split') {
+      setPaidInput('');
+      setTendered('');
     } else {
       setPaidInput(exactAmt);
       setTendered(exactAmt);
@@ -1358,12 +1358,23 @@ export default function POS() {
     }
   };
 
+  const splitNonCreditTotal = splitRows
+    .filter((r) => r.method !== 'credit')
+    .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const splitCreditTotal = splitRows
+    .filter((r) => r.method === 'credit')
+    .reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const splitSumAll = Math.round((splitNonCreditTotal + splitCreditTotal) * 100) / 100;
+
   const tenderedTotal =
     payMethod === 'split'
-      ? splitRows.reduce((s, r) => s + (Number(r.amount) || 0), 0)
+      ? splitNonCreditTotal
       : (tendered !== '' ? Number(tendered) || 0 : (Number(paidInput) || 0));
 
-  const resolvedPaidAmount = Math.max(0, Math.min(total, paidInput !== '' ? Number(paidInput) || 0 : (payMethod === 'credit' ? 0 : tenderedTotal)));
+  const resolvedPaidAmount =
+    payMethod === 'split'
+      ? Math.max(0, Math.min(total, splitNonCreditTotal))
+      : Math.max(0, Math.min(total, paidInput !== '' ? Number(paidInput) || 0 : (payMethod === 'credit' ? 0 : tenderedTotal)));
   const dueAmount = Math.max(0, Math.round((total - resolvedPaidAmount) * 100) / 100);
   const change = Math.max(0, tenderedTotal - resolvedPaidAmount);
 
@@ -1371,9 +1382,11 @@ export default function POS() {
   const canComplete =
     cart.length > 0 &&
     !placing &&
-    (dueAmount > 0
-      ? hasCustomer
-      : (payMethod === 'credit' ? hasCustomer : (tenderedTotal >= total || resolvedPaidAmount >= total)));
+    (payMethod === 'split'
+      ? splitSumAll > 0 && Math.abs(splitSumAll - total) <= 0.05 && (splitCreditTotal > 0 ? hasCustomer : true)
+      : (dueAmount > 0
+          ? hasCustomer
+          : (payMethod === 'credit' ? hasCustomer : (tenderedTotal >= total || resolvedPaidAmount >= total))));
 
   // ---- Charge to table / room ----
   const openCharge = async (kind) => {

@@ -169,7 +169,7 @@ export async function pushSnapshotToCloud() {
         tenant_id: tenantId,
         tables,
         products: tables.products || [],
-        sales: (tables.sales_cache || []).slice(-500),
+        sales: tables.sales_cache || [],
       }),
     });
     if (!res.ok) return { ok: false, status: res.status };
@@ -232,6 +232,9 @@ async function normalizeAndBackfillCatalog() {
   // Upgrade legacy tenant rows (service SKUs, Lipstick shade variants, PO-2026-001 subtotal reconciliation)
   for (const p of allProds) {
     const nm = String(p.name || '').toLowerCase();
+    if (p.id === 'prd_gro_3' && p.category === 'Pulses & Oil') {
+      await db.products.update(p.id, { category: 'Rice & Flour' });
+    }
     if (p.id === 'prd_chk_4' || p.sku === 'CHK-008' || nm.includes('grinding service') || nm.includes('پسائی اجرت')) {
       if (!p.is_service || Number(p.stock_qty || 0) >= 9000) {
         await db.products.update(p.id, { is_service: true, stock_qty: 0 });
@@ -285,8 +288,26 @@ export async function pullRemoteShopigoSnapshot() {
             await db.settings.bulkPut(srows);
           }
         } else if (Array.isArray(rows) && rows.length > 0) {
-          await db[k].clear();
-          await db[k].bulkPut(rows);
+          // Non-destructive merge by primary key (never wipe local rows missing from remote snapshot — N1)
+          const existing = await db[k].toArray().catch(() => []);
+          const byId = new Map(existing.map((x) => [x.id ?? x.key, x]));
+          const merged = [...existing];
+          for (const row of rows) {
+            const rid = row?.id ?? row?.key;
+            if (rid === undefined || rid === null) continue;
+            const prev = byId.get(rid);
+            if (!prev) {
+              merged.push(row);
+            } else {
+              const pTs = new Date(prev.updated_at || prev.created_at || 0).getTime();
+              const rTs = new Date(row.updated_at || row.created_at || 0).getTime();
+              if (rTs >= pTs) {
+                const idx = merged.findIndex((m) => (m.id ?? m.key) === rid);
+                if (idx >= 0) merged[idx] = row;
+              }
+            }
+          }
+          await db[k].bulkPut(merged);
         }
       }
       await normalizeAndBackfillCatalog();
@@ -1017,13 +1038,17 @@ export async function handleCloudFallback(path, method, body) {
   // 13. Expenses
   if (cleanPath === '/api/expenses' || cleanPath.startsWith('/api/expenses/')) {
     if (m === 'POST') {
+      const allExps = await db.expenses.toArray();
+      const dateTag = (body?.date || todayKey()).replace(/-/g, '');
+      const seq = String(allExps.length + 1).padStart(3, '0');
       const exp = {
         id: `exp_${Date.now()}`,
+        voucher_no: `VCH-${dateTag}-${seq}`,
         title: body?.note || body?.title || body?.category || 'Expense',
         category: body?.category || 'Other',
         amount: Number(body?.amount) || 0,
         payment_mode: body?.payment_mode || 'cash',
-        paid_to: body?.paid_to || '',
+        paid_to: body?.paid_to || 'General',
         note: body?.note || '',
         date: body?.date || todayKey(),
         created_at: new Date().toISOString(),
@@ -1826,7 +1851,11 @@ export async function handleCloudFallback(path, method, body) {
 
     if (m === 'POST') {
       const settings = await getSettingsMap();
-      const invNo = body?.invoice_no || `INV-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(Math.floor(Math.random() * 9000 + 1000))}`;
+      const localTag = todayKey().replace(/-/g, '');
+      const existingToday = (await db.sales_cache.toArray().catch(() => []))
+        .filter((x) => String(x.invoice_no || '').startsWith(`INV-${localTag}-`));
+      const nextSeq = String(existingToday.length + 1).padStart(4, '0');
+      const invNo = body?.invoice_no || `INV-${localTag}-${nextSeq}`;
       const subtotal = Number(body?.subtotal ?? (body?.items || []).reduce((s, x) => s + Number(x.qty || 0) * Number(x.rate || 0), 0)) || 0;
       const total = Number(body?.total ?? Math.max(0, subtotal - Number(body?.discount || 0) - Number(body?.promo_discount || 0) + Number(body?.tax || 0))) || 0;
       const paidAmt = Number(body?.paid_amount ?? (body?.payment_method === 'khata' ? 0 : total)) || 0;

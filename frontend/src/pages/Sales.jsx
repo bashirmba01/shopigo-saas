@@ -206,7 +206,7 @@ export default function Sales() {
         id: src.id ?? sale.id,
         invoice_no: src.invoice_no || sale.invoice_no,
         date: fmtDateTime(src.created_at || src.date || sale.created_at),
-        cashier: src.cashier_name || src.cashier || sale.cashier || '',
+        cashier: src.cashier_name || src.cashier || sale.cashier || 'Admin',
         customer_id: src.customer_id ?? sale.customer_id ?? null,
         customer_name: src.customer_name || '',
         payment_method: src.payment_method || sale.payment_method,

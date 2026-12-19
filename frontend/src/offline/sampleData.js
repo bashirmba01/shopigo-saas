@@ -150,7 +150,7 @@ export const SAMPLE_PRODUCTS = [
     variants: [
       { id: 'var_gar_s', variant_name: 'Small (White)', price: 3200, wholesale_price: 2750, stock_qty: 8 },
       { id: 'var_gar_m', variant_name: 'Medium (Black)', price: 3200, wholesale_price: 2750, stock_qty: 12 },
-      { id: 'var_gar_l', variant_name: 'Large (Navy)', price: 3200, wholesale_price: 2750, stock_qty: 10 },
+      { id: 'var_gar_l', variant_name: 'Large (Navy Blue)', price: 3200, wholesale_price: 2750, stock_qty: 10 },
     ],
   },
   {

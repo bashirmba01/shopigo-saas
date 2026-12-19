@@ -283,39 +283,47 @@ export default function Shell() {
                     <span>{lang === 'ur' ? group.titleUr : group.titleEn}</span>
                   </div>
                   <div className="space-y-1">
-                    {visible.map((item) => (
+                    {visible.map((item) => {
+                      const [targetPath, targetSearch = ''] = item.to.split('?');
+                      const curPath = location.pathname;
+                      const curSearch = (location.search || '').replace(/^\?/, '');
+                      const isExactActive = targetSearch
+                        ? curPath === targetPath && curSearch === targetSearch
+                        : (item.end ? curPath === targetPath : curPath === targetPath || curPath.startsWith(targetPath + '/')) && curSearch === '';
+                      return (
                       <NavLink
                         key={item.to}
                         to={item.to}
                         end={item.end}
-                        className={({ isActive }) =>
+                        className={() =>
                           cx(
                             'sidebar-tab-item group relative flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-bold cursor-pointer border',
-                            isActive
+                            isExactActive
                               ? 'sidebar-tab-active font-black border-emerald-500 shadow-md shadow-emerald-600/30'
                               : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 border-transparent hover:border-slate-200 dark:hover:border-slate-700'
                           )
                         }
                       >
-                        {({ isActive }) => (
+                        {() => (
                           <>
-                            {isActive && <div className="sidebar-indicator-bar" />}
+                            {isExactActive && <div className="sidebar-indicator-bar" />}
                             <div className="flex items-center gap-3 min-w-0 ps-1.5">
                               <item.icon className={cx(
                                 'w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110',
-                                isActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-500 dark:group-hover:text-emerald-400'
+                                isExactActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-500 dark:group-hover:text-emerald-400'
                               )} />
                               <span className={cx('truncate font-bold', lang === 'ur' ? 'font-urdu text-sm' : '')}>
                                 {lang === 'ur' && item.labelUr ? item.labelUr : (item.labelEn || t(item.label))}
                               </span>
                             </div>
-                            {isActive && (
+                            {isExactActive && (
                               <span className="w-2 h-2 rounded-full bg-white animate-ping shrink-0 ms-2" />
                             )}
                           </>
                         )}
                       </NavLink>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               );

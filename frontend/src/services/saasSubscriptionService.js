@@ -8,11 +8,14 @@ export function getShopigoTenantDomain() {
     const pt = params.get('tenant');
     if (pt && pt.trim()) {
       const clean = pt.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0];
-      try { sessionStorage.setItem('mba_shopigo_tenant', clean); } catch {}
+      try {
+        sessionStorage.setItem('mba_shopigo_tenant', clean);
+        localStorage.setItem('mba_shopigo_tenant', clean);
+      } catch {}
       return clean;
     }
     try {
-      const st = sessionStorage.getItem('mba_shopigo_tenant');
+      const st = sessionStorage.getItem('mba_shopigo_tenant') || localStorage.getItem('mba_shopigo_tenant');
       if (st && st.trim()) return st.trim();
     } catch {}
     const host = (window.location.hostname || '').toLowerCase().trim();

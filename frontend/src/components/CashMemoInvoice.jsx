@@ -221,8 +221,8 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
 
   const customerName = s.customer_name || s.customer || 'Walk-in Customer';
   const customerCode = s.customer_code || s.store_code || (s.customer_id ? String(s.customer_id).toUpperCase() : 'WALK-IN');
-  const customerAddress = s.customer_address || s.address || distributorAddress || '';
-  const customerPhone = s.customer_phone || s.phone || distributorContact || '';
+  const customerAddress = s.customer_address || s.address || '';
+  const customerPhone = s.customer_phone || s.phone || '';
 
   const invoiceNo = s.invoice_no || 'INV-DRAFT';
   const invoiceDate = s.date ? String(s.date).split(' ')[0] : new Date().toLocaleDateString('en-PK');
@@ -336,7 +336,9 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
       {/* DOCUMENT TITLE */}
       <div className="text-center py-2 relative">
         <h1 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-black">
-          {cfg.title || 'Cash Memo/Invoice'}
+          {(s.payment_method === 'credit' || Number(s.due_amount) > 0)
+            ? 'KHATA / UDHAR INVOICE'
+            : (cfg.title || 'Cash Memo/Invoice')}
         </h1>
         {showLogo && (
           <div className="absolute right-0 top-1 hidden sm:block">
@@ -530,13 +532,15 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
             <span className="text-end font-extrabold">{overallDiscount.toFixed(2)}</span>
           </div>
           <div className="grid grid-cols-[140px_1fr] border-b border-black p-1 bg-gray-50">
-            <span className="font-sans font-bold">Net Invoice Amount:</span>
-            <span className="text-end font-extrabold">{netInvoiceAmount.toLocaleString('en-PK', { maximumFractionDigits: 2 })}</span>
+            <span className="font-sans font-bold">Subtotal After Discount:</span>
+            <span className="text-end font-extrabold">{(grossFinal - overallDiscount).toLocaleString('en-PK', { maximumFractionDigits: 2 })}</span>
           </div>
-          <div className="grid grid-cols-[140px_1fr] border-b border-black p-1">
-            <span className="font-sans font-bold">Special TO:</span>
-            <span className="text-end font-bold">{specialTo.toFixed(2)}</span>
-          </div>
+          {specialTo > 0 && (
+            <div className="grid grid-cols-[140px_1fr] border-b border-black p-1">
+              <span className="font-sans font-bold">Special TO:</span>
+              <span className="text-end font-bold">{specialTo.toFixed(2)}</span>
+            </div>
+          )}
           <div className="grid grid-cols-[140px_1fr] p-1 bg-gray-100 font-extrabold text-[11.5px]">
             <span className="font-sans font-black">Net Invoice Amount:</span>
             <span className="text-end font-black">{netInvoiceAmount.toLocaleString('en-PK', { maximumFractionDigits: 2 })}</span>
@@ -549,8 +553,14 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
           )}
           {Number(s.due_amount) > 0 && (
             <div className="grid grid-cols-[140px_1fr] border-t border-black p-1 text-rose-700 bg-rose-50">
-              <span className="font-sans font-black">Remaining Due:</span>
+              <span className="font-sans font-black">This Bill Due:</span>
               <span className="text-end font-black">{Number(s.due_amount).toLocaleString('en-PK', { minimumFractionDigits: 2 })}</span>
+            </div>
+          )}
+          {s.customer_balance !== undefined && Number(s.customer_balance) > 0 && (
+            <div className="grid grid-cols-[140px_1fr] border-t border-black p-1 text-rose-900 bg-rose-100">
+              <span className="font-sans font-black">Total Khata Balance:</span>
+              <span className="text-end font-black">{Number(s.customer_balance).toLocaleString('en-PK', { minimumFractionDigits: 2 })}</span>
             </div>
           )}
         </div>

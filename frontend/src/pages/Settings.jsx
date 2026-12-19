@@ -2361,10 +2361,10 @@ export default function Settings() {
                     channel: cashmemoChannel || 'Retail',
                     order_booker: cashmemoOrderBooker || 'Counter Staff',
                     delivered_by: cashmemoDeliveredBy || 'Store Delivery',
-                    customer_name: `${storeName || 'Walk-in'} Customer`,
+                    customer_name: 'Walk-in Sample Buyer',
                     customer_code: 'CUST-SAMPLE',
-                    customer_address: storeAddress || localStorage.getItem('shopigo_store_address') || 'Main Market',
-                    customer_phone: storePhone || localStorage.getItem('shopigo_store_phone') || '0300-0000000',
+                    customer_address: 'Sample Customer Street',
+                    customer_phone: '0311-0000000',
                     items: [
                       {
                         name: 'Sample Item A (Preview)',
@@ -2391,7 +2391,7 @@ export default function Settings() {
                     ],
                     subtotal: 1550,
                     discount: 50,
-                    total: 1500,
+                    total: 1450,
                   }}
                   store={{
                     store_name: storeName || localStorage.getItem('shopigo_store_name') || 'Sample Store',

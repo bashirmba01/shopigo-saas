@@ -52,7 +52,7 @@ export default function Expenses() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     date: todayStr(),
-    category: 'Tea & Food',
+    category: 'Other',
     amount: '',
     payment_mode: 'cash',
     paid_to: '',
@@ -158,7 +158,7 @@ export default function Expenses() {
       setAddModalOpen(false);
       setForm({
         date: todayStr(),
-        category: 'Tea & Food',
+        category: 'Other',
         amount: '',
         payment_mode: 'cash',
         paid_to: '',

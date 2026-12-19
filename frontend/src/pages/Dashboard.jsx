@@ -245,7 +245,7 @@ export default function Dashboard() {
     ];
     return hours.map((h, i) => {
       const rev = Math.round(baseRev * h.pctRev);
-      const ords = Math.max(1, Math.round(baseBills * h.pctRev));
+      const ords = baseBills > 0 ? Math.round(baseBills * h.pctRev) : 0;
       return {
         id: i,
         label: h.hour,
@@ -260,7 +260,9 @@ export default function Dashboard() {
 
   // Active dataset for Restaurant ERP style Area Curve
   const activeData = chartMode === 'trend' ? trendData : hourlyData;
-  const maxRevenue = Math.max(...activeData.map((d) => d.revenue), 1000) * 1.15;
+  const rawMax = Math.max(...activeData.map((d) => d.revenue), 1000);
+  const stepUnit = rawMax <= 1000 ? 250 : rawMax <= 5000 ? 1000 : rawMax <= 20000 ? 5000 : 10000;
+  const maxRevenue = Math.ceil(rawMax / stepUnit) * stepUnit;
   const maxIdx = activeData.reduce((maxI, d, i, arr) => (d.revenue > arr[maxI].revenue ? i : maxI), 0);
 
   const chartW = 760;

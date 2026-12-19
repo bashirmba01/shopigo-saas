@@ -519,7 +519,7 @@ export function fmtDate(iso) {
     const s = String(iso);
     const dt = /^\d{4}-\d{2}$/.test(s) ? new Date(`${s}-28T00:00:00`) : /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00`) : new Date(s);
     if (Number.isNaN(dt.getTime())) return String(iso);
-    return dt.toLocaleDateString('en-PK', { day: '2-digit', month: 'short' });
+    return dt.toLocaleDateString('en-PK', { day: '2-digit', month: 'short', year: 'numeric' });
   } catch {
     return iso || '—';
   }
