@@ -1,0 +1,179 @@
+// License key cryptography — Ed25519 signed keys (v2), verify-only here.
+//
+// WHY: the old MBA key scheme signed with a salt string literal in this
+// public repo and a custom hash truncated to 24 bits — anyone could mint
+// lifetime keys. V2 keys are Ed25519 signatures over a JSON payload:
+//
+//   MBA2.<base64url(payloadJSON)>.<base64url(signature)>
+//   payload = { v:2, code:'GRO', exp: 2147483647 (unix days) | null,
+//               counters: 3, hwid: 'ABCD1234', iat: <unix seconds> }
+//
+// The PRIVATE key never ships with the app. The vendor signs keys on their
+// own machine/server with scripts/sign-license.mjs (private key via env or
+// file path argument). The app only VERIFIES, using the public key from
+// env LICENSE_PUBLIC_KEY (PEM) — owner step: generate a keypair once,
+// set LICENSE_PUBLIC_KEY on the installer build/server env, keep the
+// private key offline. Until LICENSE_PUBLIC_KEY is set, MBA2 activation
+// fails closed with a clear "not configured" error.
+//
+// Legacy MBA-XXXX keys (old scheme) verify ONLY when the owner explicitly
+// sets ALLOW_LEGACY_LICENSE_KEYS=1 (migration grace for existing
+// customers). The old salt below exists solely for that legacy path —
+// treat every key minted under it as compromised and reissue MBA2 keys.
+import crypto from 'node:crypto';
+
+export const CODE_TO_PACK = {
+  CHK: 'chakki',
+  SCH: 'school',
+  MAD: 'madrasa',
+  PHM: 'pharmacy',
+  GAR: 'garments',
+  GRO: 'grocery',
+  RET: 'retail',
+  RES: 'restaurant',
+  HOT: 'hotel',
+  SRV: 'services',
+  SHP: 'shopigo',
+  HOS: 'hospitality',
+  ALL: 'all',
+};
+
+function b64urlDecode(s) {
+  return Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+}
+
+export function licensePublicKey() {
+  const pem = process.env.LICENSE_PUBLIC_KEY || '';
+  return pem.includes('BEGIN PUBLIC KEY') ? pem : '';
+}
+
+// Verify an MBA2 key. Returns {ok, payload} or {ok:false, reason}.
+export function verifyLicenseKeyV2(key, deviceId) {
+  const parts = String(key || '').trim().split('.');
+  if (parts.length !== 3 || parts[0] !== 'MBA2') return { ok: false, reason: 'invalid_format' };
+  const pem = licensePublicKey();
+  if (!pem) return { ok: false, reason: 'public_key_not_configured' };
+
+  let payload;
+  try {
+    payload = JSON.parse(b64urlDecode(parts[1]).toString('utf8'));
+  } catch {
+    return { ok: false, reason: 'invalid_format' };
+  }
+  if (!payload || payload.v !== 2 || !CODE_TO_PACK[String(payload.code || '').toUpperCase()]) {
+    return { ok: false, reason: 'invalid_format' };
+  }
+
+  let sigOk = false;
+  try {
+    sigOk = crypto.verify(
+      null,
+      Buffer.from(parts[1], 'utf8'),
+      crypto.createPublicKey(pem),
+      b64urlDecode(parts[2])
+    );
+  } catch {
+    sigOk = false;
+  }
+  if (!sigOk) return { ok: false, reason: 'invalid_signature' };
+
+  const cleanDeviceId = String(deviceId || '').replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase();
+  const hwid = String(payload.hwid || '').toUpperCase();
+  if (hwid && cleanDeviceId && hwid !== cleanDeviceId) {
+    return { ok: false, reason: 'hwid_mismatch', expected_hwid: hwid, machine_hwid: cleanDeviceId };
+  }
+
+  let expiresAt = null;
+  if (payload.exp !== null && payload.exp !== undefined) {
+    const days = Number(payload.exp);
+    if (!Number.isFinite(days)) return { ok: false, reason: 'invalid_format' };
+    expiresAt = new Date(days * 86400 * 1000).toISOString();
+    if (Date.now() > new Date(expiresAt).getTime()) {
+      return { ok: false, reason: 'expired', expires_at: expiresAt };
+    }
+  }
+
+  return {
+    ok: true,
+    pack: CODE_TO_PACK[String(payload.code).toUpperCase()],
+    product_code: String(payload.code).toUpperCase(),
+    expires_at: expiresAt,
+    counters: Math.max(1, Math.min(255, Number(payload.counters) || 3)),
+  };
+}
+
+export function isV2Key(key) {
+  return String(key || '').trim().startsWith('MBA2.');
+}
+
+// --- Legacy MBA-XXXX scheme (compromised; grace only) ---------------------
+
+const LEGACY_SALT = 'MBA_SEC_2026_MASTER_SALT_9874';
+
+export function legacyEnabled() {
+  return process.env.ALLOW_LEGACY_LICENSE_KEYS === '1';
+}
+
+function legacySignature(productCode, expHex, limitsHex, hwidHex) {
+  const raw = `${productCode.toUpperCase()}|${expHex.toUpperCase()}|${limitsHex.toUpperCase()}|${hwidHex.toUpperCase()}|${LEGACY_SALT}`;
+  let h1 = 0xdeadbeef ^ raw.length;
+  let h2 = 0x41c6ce57 ^ raw.length;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const combined = 4294967296 * (2097151 & h2) + (h1 >>> 0);
+  return (combined % 0xffffff).toString(16).toUpperCase().padStart(6, '0');
+}
+
+// Verify a legacy MBA-CODE-EXP-LIMITS-HWID-SIG key. Caller MUST check
+// legacyEnabled() first.
+export function verifyLegacyKey(key, deviceId) {
+  const parts = String(key || '').trim().split('-');
+  if (parts.length !== 6 || parts[0].toUpperCase() !== 'MBA') return { ok: false, reason: 'invalid_format' };
+  const [, prodCodeRaw, expHexRaw, limitsHexRaw, hwidRaw, sigRaw] = parts;
+  const prodCode = prodCodeRaw.toUpperCase();
+  const expHex = expHexRaw.toUpperCase();
+  const limitsHex = limitsHexRaw.toUpperCase();
+  const hwid = hwidRaw.toUpperCase();
+  if (sigRaw.toUpperCase() !== legacySignature(prodCode, expHex, limitsHex, hwid)) {
+    return { ok: false, reason: 'invalid_signature' };
+  }
+  const cleanDeviceId = String(deviceId || '').replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase();
+  if (cleanDeviceId && hwid !== cleanDeviceId) {
+    return { ok: false, reason: 'hwid_mismatch', expected_hwid: hwid, machine_hwid: cleanDeviceId };
+  }
+  let expiresAt = null;
+  if (expHex !== 'FFFF') {
+    const days = parseInt(expHex, 16);
+    if (!Number.isNaN(days)) {
+      expiresAt = new Date(days * 86400 * 1000).toISOString();
+      if (Date.now() > new Date(expiresAt).getTime()) {
+        return { ok: false, reason: 'expired', expires_at: expiresAt };
+      }
+    }
+  }
+  const limitsVal = parseInt(limitsHex, 16) || 0;
+  return {
+    ok: true,
+    pack: CODE_TO_PACK[prodCode] || 'retail',
+    product_code: prodCode,
+    expires_at: expiresAt,
+    counters: (limitsVal & 0xff) || 3,
+    legacy: true,
+  };
+}
+
+// Keys are stored hashed (never raw) in the licenses table.
+export function licenseKeyHash(key) {
+  return crypto.createHash('sha256').update(String(key || '').trim()).digest('hex');
+}
+
+export function maskLicenseKey(key) {
+  const k = String(key || '');
+  if (k.length <= 8) return '****';
+  return `${k.slice(0, 4)}${'*'.repeat(Math.max(4, k.length - 8))}${k.slice(-4)}`;
+}
