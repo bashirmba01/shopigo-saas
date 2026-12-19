@@ -378,7 +378,7 @@ export default function Sales() {
                           onClick={() => openDetail(s)}
                           className="hover:bg-gray-50/70 dark:hover:bg-white/5 transition cursor-pointer"
                         >
-                          <td className="td font-mono font-bold text-accent-dark dark:text-accent">
+                          <td className="td font-mono font-bold text-accent-dark dark:text-accent-strong">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span>{s.invoice_no}</span>
                               {s._pending && <Badge tone="amber">Pending</Badge>}
