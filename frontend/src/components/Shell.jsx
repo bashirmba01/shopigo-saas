@@ -145,7 +145,42 @@ export default function Shell() {
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
   const [showScanner, setShowScanner] = useState(false);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const themeMenuRef = useRef(null);
+  // Theme palette menu closes on navigation, Escape, and outside click —
+  // never lingers over the next screen.
+  useEffect(() => { setShowThemeMenu(false); setShowSuiteMenu(false); }, [pathname]);
+  useEffect(() => {
+    if (!showThemeMenu) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setShowThemeMenu(false); };
+    const onDown = (e) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target)) setShowThemeMenu(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+    };
+  }, [showThemeMenu]);
   const [showSuiteMenu, setShowSuiteMenu] = useState(false);
+  const suiteMenuRef = useRef(null);
+  useEffect(() => {
+    if (!showSuiteMenu) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setShowSuiteMenu(false); };
+    const onDown = (e) => {
+      if (suiteMenuRef.current && !suiteMenuRef.current.contains(e.target)) setShowSuiteMenu(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+    };
+  }, [showSuiteMenu]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('shopigo_sidebar_collapsed') === '1');
   const toggleCollapsed = () => setCollapsed((c) => {
@@ -471,8 +506,8 @@ export default function Shell() {
                 <span>Cloud POS Vault</span>
                 <span className="text-emerald-600 dark:text-lime-400 font-bold">● Sync Active</span>
               </div>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-sm font-black tracking-tight truncate">
+              <div className="mt-1 flex items-start justify-between gap-2">
+                <span className="text-sm font-black tracking-tight leading-snug break-words min-w-0">
                   {lang === 'ur' ? (currentSuite?.titleUr || 'Shopigo') : (currentSuite?.titleEn || 'Shopigo Suite')}
                 </span>
                 <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 shrink-0">↗ Reports</span>
@@ -707,10 +742,12 @@ export default function Shell() {
 
             <div className="ms-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
               {/* Prominent Business Suite Switcher Dropdown */}
-              <div className="relative shrink-0">
+              <div className="relative shrink-0" ref={suiteMenuRef}>
                 <button
                   type="button"
                   onClick={() => setShowSuiteMenu((m) => !m)}
+                  aria-expanded={showSuiteMenu}
+                  aria-haspopup="menu"
                   className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700/80 border border-slate-300 dark:border-slate-700 text-xs font-bold transition shadow-xs cursor-pointer whitespace-nowrap"
                   title={lang === 'ur' ? 'کاروباری ماڈل تبدیل کریں' : 'Switch Business Suite'}
                 >
@@ -820,9 +857,11 @@ export default function Shell() {
               </button>
 
               {/* 5-Theme Selector Menu */}
-              <div className="relative shrink-0">
+              <div className="relative shrink-0" ref={themeMenuRef}>
                 <button
                   onClick={() => setShowThemeMenu((m) => !m)}
+                  aria-expanded={showThemeMenu}
+                  aria-haspopup="menu"
                   className="min-h-[36px] px-2 sm:px-2.5 rounded-[8px] text-xs font-bold text-muted hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1.5 border border-line dark:border-white/10 cursor-pointer whitespace-nowrap"
                   aria-label="Select theme"
                   title={`Change Theme (${THEMES.length} Themes)`}
