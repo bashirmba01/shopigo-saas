@@ -93,7 +93,7 @@
 } */
 
 import { useEffect, useMemo, useState } from 'react';
-import { api, fmtRs, fmtNum, fmtDate, fmtDateTime, importApi } from '../api';
+import { api, fmtRs, fmtNum, fmtDate, fmtDateTime, importApi, uploadsApi, proofSrc } from '../api';
 import { useLang } from '../lang';
 import { useToast } from '../toast';
 import {
@@ -184,8 +184,17 @@ export default function Customers() {
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
-  const [payForm, setPayForm] = useState({ amount: '', ref: '', note: '' });
+  const [payForm, setPayForm] = useState({ amount: '', ref: '', note: '', method: 'cash' });
   const [paying, setPaying] = useState(false);
+  // Khata proof (cheque/bill photo) attached to a payment or ledger entry.
+  const [proofFile, setProofFile] = useState(null);
+  const [proofType, setProofType] = useState('cheque');
+  const [proofPreview, setProofPreview] = useState('');
+  const [proofView, setProofView] = useState(null); // {url, type}
+  const [attachEntry, setAttachEntry] = useState(null); // ledger entry getting a proof
+  const [attachFile, setAttachFile] = useState(null);
+  const [attachType, setAttachType] = useState('cheque');
+  const [attaching, setAttaching] = useState(false);
   const [stmtOpen, setStmtOpen] = useState(false);
 
   // Bulk udhar reminders: id -> true for selected rows.
@@ -325,21 +334,46 @@ export default function Customers() {
     }
   };
 
+  const pickProof = (file, setFile, setPreview) => {
+    setFile(file || null);
+    if (setPreview) {
+      if (file && file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = () => setPreview(String(reader.result || ''));
+        reader.readAsDataURL(file);
+      } else {
+        setPreview('');
+      }
+    }
+  };
+
   const savePayment = async (e) => {
     e?.preventDefault?.();
     if (!detail?.customer?.id) return;
     setPaying(true);
     try {
+      // Upload the proof photo first (tenant-scoped server storage);
+      // the payment then records its URL so ledger + statement agree.
+      let proofUrl = null;
+      if (proofFile) {
+        const up = await uploadsApi.uploadProof(proofFile);
+        proofUrl = up?.url || null;
+        if (!proofUrl) throw new Error(t('cust.proofFailed'));
+      }
       await api(`/api/customers/${detail.customer.id}/pay`, {
         method: 'POST',
         body: {
           amount: Number(payForm.amount) || 0,
           ref: payForm.ref.trim(),
           note: payForm.note.trim(),
+          method: payForm.method,
+          ...(proofUrl ? { proof_url: proofUrl, proof_type: proofType } : {}),
         },
       });
       setPayOpen(false);
-      setPayForm({ amount: '', ref: '', note: '' });
+      setPayForm({ amount: '', ref: '', note: '', method: 'cash' });
+      setProofFile(null);
+      setProofPreview('');
       toast.success(t('cust.paymentSaved'));
       openDetail(detail.customer.id);
       load();
@@ -349,6 +383,35 @@ export default function Customers() {
       setPaying(false);
     }
   };
+
+  const saveAttachProof = async (e) => {
+    e?.preventDefault?.();
+    if (!detail?.customer?.id || !attachEntry?.id || !attachFile) return;
+    setAttaching(true);
+    try {
+      const up = await uploadsApi.uploadProof(attachFile);
+      if (!up?.url) throw new Error(t('cust.proofFailed'));
+      await api(`/api/customers/${detail.customer.id}/ledger/${attachEntry.id}/proof`, {
+        method: 'POST',
+        body: { proof_url: up.url, proof_type: attachType },
+      });
+      setAttachEntry(null);
+      setAttachFile(null);
+      toast.success(t('cust.proofSaved'));
+      openDetail(detail.customer.id);
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setAttaching(false);
+    }
+  };
+
+  const proofTypeLabel = (type) => t(
+    type === 'cheque' ? 'cust.proofCheque'
+      : type === 'bill' ? 'cust.proofBill'
+        : type === 'receipt' ? 'cust.proofReceipt'
+          : 'cust.proofOther'
+  );
 
   const customer = detail?.customer;
   const ledger = detail?.ledger || [];
@@ -374,7 +437,7 @@ export default function Customers() {
       `${t('cust.balance')}: ${fmtRs(balance)}`,
       '',
       ...ledgerRows.slice(-10).map((r) =>
-        `${fmtDate(r.date || r.created_at)} · ${r.description || r.ref || ''} · ${r.debit ? `-${fmtNum(r.debit)}` : `+${fmtNum(r.credit)}`} · ${fmtNum(r.running)}`),
+        `${fmtDate(r.date || r.created_at)} · ${r.description || r.ref || ''} · ${r.debit ? `-${fmtNum(r.debit)}` : `+${fmtNum(r.credit)}`} · ${fmtNum(r.running)}${r.proof_url ? ` · ${t('cust.proof')}: ${proofTypeLabel(r.proof_type)}` : ''}`),
     ];
     const url = `https://wa.me/${toWaNumber(customer?.phone)}?text=${encodeURIComponent(lines.join('\n'))}`;
     window.open(url, '_blank', 'noopener');
@@ -674,6 +737,7 @@ export default function Customers() {
                       <th className="th text-end">{t('cust.debit')}</th>
                       <th className="th text-end">{t('cust.credit')}</th>
                       <th className="th text-end">{t('cust.runningBalance')}</th>
+                      <th className="th text-end">{t('cust.proof')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line dark:divide-white/10">
@@ -687,6 +751,29 @@ export default function Customers() {
                         <td className="td text-end font-mono">{r.debit ? fmtRs(r.debit) : '—'}</td>
                         <td className="td text-end font-mono text-success">{r.credit ? fmtRs(r.credit) : '—'}</td>
                         <td className="td text-end font-mono font-bold">{fmtRs(r.running)}</td>
+                        <td className="td text-end whitespace-nowrap">
+                          {r.proof_url ? (
+                            <button
+                              type="button"
+                              onClick={() => setProofView({ url: r.proof_url, type: r.proof_type })}
+                              className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition cursor-pointer"
+                              title={t('cust.viewProof')}
+                            >
+                              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="m9 15 2 2 4-4" />
+                              </svg>
+                              {proofTypeLabel(r.proof_type)}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => { setAttachEntry(r); setAttachFile(null); setAttachType('cheque'); }}
+                              className="min-h-[36px] px-2.5 rounded-lg text-xs font-bold text-muted hover:text-accent hover:underline transition cursor-pointer"
+                            >
+                              + {t('cust.attachProof')}
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -717,13 +804,127 @@ export default function Customers() {
               onChange={(e) => setPayForm((f) => ({ ...f, amount: e.target.value }))}
               className="font-mono" required autoFocus />
           </Field>
+          <Field label={t('cust.method')}>
+            <select
+              value={payForm.method}
+              onChange={(e) => setPayForm((f) => ({ ...f, method: e.target.value }))}
+              className="input"
+            >
+              <option value="cash">{t('cust.methodCash')}</option>
+              <option value="card">{t('cust.methodCard')}</option>
+              <option value="transfer">{t('cust.methodTransfer')}</option>
+            </select>
+          </Field>
           <Field label={t('cust.ref')}>
             <Input value={payForm.ref} onChange={(e) => setPayForm((f) => ({ ...f, ref: e.target.value }))} className="font-mono" />
           </Field>
           <Field label={t('cust.note')}>
             <Input value={payForm.note} onChange={(e) => setPayForm((f) => ({ ...f, note: e.target.value }))} />
           </Field>
+          <Field label={t('cust.proof')}>
+            <div className="grid gap-2">
+              <select
+                value={proofType}
+                onChange={(e) => setProofType(e.target.value)}
+                className="input"
+                aria-label={t('cust.proofType')}
+              >
+                <option value="cheque">{t('cust.proofCheque')}</option>
+                <option value="bill">{t('cust.proofBill')}</option>
+                <option value="receipt">{t('cust.proofReceipt')}</option>
+                <option value="other">{t('cust.proofOther')}</option>
+              </select>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                onChange={(e) => pickProof(e.target.files?.[0], setProofFile, setProofPreview)}
+                className="input !py-2 text-sm"
+              />
+              <p className="text-xs text-muted">{t('cust.proofHint')}</p>
+              {proofPreview && (
+                <img src={proofPreview} alt={t('cust.proof')} className="max-h-40 rounded-xl border border-line dark:border-white/10 object-contain" />
+              )}
+              {proofFile && !proofPreview && (
+                <p className="text-xs font-mono text-muted truncate">{proofFile.name}</p>
+              )}
+            </div>
+          </Field>
         </form>
+      </Modal>
+
+      {/* Attach proof to an existing ledger entry */}
+      <Modal
+        open={!!attachEntry}
+        onClose={() => setAttachEntry(null)}
+        title={t('cust.attachProof')}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAttachEntry(null)} disabled={attaching}>{t('common.cancel')}</Button>
+            <Button onClick={saveAttachProof} disabled={attaching || !attachFile}>
+              {attaching ? '…' : t('cust.attachProof')}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={saveAttachProof} className="grid gap-4">
+          <Field label={t('cust.proofType')}>
+            <select
+              value={attachType}
+              onChange={(e) => setAttachType(e.target.value)}
+              className="input"
+            >
+              <option value="cheque">{t('cust.proofCheque')}</option>
+              <option value="bill">{t('cust.proofBill')}</option>
+              <option value="receipt">{t('cust.proofReceipt')}</option>
+              <option value="other">{t('cust.proofOther')}</option>
+            </select>
+          </Field>
+          <Field label={t('cust.proof')}>
+            <div className="grid gap-2">
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                onChange={(e) => pickProof(e.target.files?.[0], setAttachFile, null)}
+                className="input !py-2 text-sm"
+              />
+              <p className="text-xs text-muted">{t('cust.proofHint')}</p>
+              {attachFile && <p className="text-xs font-mono text-muted truncate">{attachFile.name}</p>}
+            </div>
+          </Field>
+        </form>
+      </Modal>
+
+      {/* Proof viewer */}
+      <Modal
+        open={!!proofView}
+        onClose={() => setProofView(null)}
+        title={`${t('cust.proof')} — ${proofView ? proofTypeLabel(proofView.type) : ''}`}
+        wide
+        footer={
+          <Button variant="secondary" onClick={() => setProofView(null)}>{t('cust.close')}</Button>
+        }
+      >
+        {proofView && (
+          proofView.url.endsWith('.pdf') ? (
+            <div className="grid gap-3">
+              <p className="text-sm text-muted">{t('cust.proofBill')} (PDF)</p>
+              <a
+                href={proofSrc(proofView.url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 font-bold text-accent hover:underline"
+              >
+                {t('cust.viewProof')} ↗
+              </a>
+            </div>
+          ) : (
+            <img
+              src={proofSrc(proofView.url)}
+              alt={t('cust.proof')}
+              className="w-full max-h-[70vh] object-contain rounded-xl border border-line dark:border-white/10"
+            />
+          )
+        )}
       </Modal>
 
       {/* Print statement preview */}

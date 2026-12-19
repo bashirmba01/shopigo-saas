@@ -1,9 +1,14 @@
-// Day close: expected cash = cash-method sales today (not voided) minus
-// expenses today. Closing sets settings.last_close_date, which blocks new sales.
+// Day close: expected cash is the cash that should physically be in the
+// drawer for the business day (tenant timezone):
+//   + cash tendered on sales (sale_payments method='cash', non-voided)
+//   + khata cash receipts (customer_ledger cash credits that are NOT the
+//     POS-checkout credit rows — those already count via sale_payments)
+//   − cash expenses (expenses.payment_mode = 'cash')
+// Closing sets settings.last_close_date, which blocks new sales and voids.
 import { query, getClient, nowIso } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
-import { todayKey } from '../saleService.js';
+import { businessTodayFor, businessDateSql, tenantTimezone } from '../businessDate.js';
 import { notify } from '../notify.js';
 import { sendAlert } from '../alerts/index.js';
 import { logAudit } from '../audit.js';
@@ -12,24 +17,41 @@ const router = newRouter();
 router.use(requireAuth, requireTenant);
 
 async function expectedCash(clientOrQuery, tenantId, date) {
+  const tz = await tenantTimezone(clientOrQuery, tenantId);
+  const saleDate = businessDateSql('s.created_at', tz);
+  // Cash tendered at checkout (includes the cash leg of split payments).
   const sr = await clientOrQuery.query(
-    `SELECT COALESCE(SUM(total), 0) AS t FROM sales
-     WHERE tenant_id = $1 AND payment_method = 'cash' AND COALESCE(voided, false) = false AND created_at::date = $2`,
+    `SELECT COALESCE(SUM(sp.amount), 0) AS t
+     FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id AND s.tenant_id = $1
+     WHERE sp.tenant_id = $1 AND sp.method = 'cash'
+       AND COALESCE(s.voided, false) = false AND ${saleDate} = $2`,
     [tenantId, date]
   );
-  const cashSales = sr.rows[0].t;
+  const cashSales = Number(sr.rows[0].t) || 0;
+  // Khata cash received today, excluding POS-checkout credit rows
+  // (note 'POS Payment (...)') and write-offs (method='writeoff').
+  // Legacy rows have method NULL and are treated as cash.
+  const kr = await clientOrQuery.query(
+    `SELECT COALESCE(SUM(credit), 0) AS t FROM customer_ledger
+     WHERE tenant_id = $1 AND date = $2 AND credit > 0
+       AND COALESCE(method, 'cash') = 'cash'
+       AND COALESCE(note, '') NOT LIKE 'POS Payment%'`,
+    [tenantId, date]
+  );
+  const khataCash = Number(kr.rows[0].t) || 0;
   const er = await clientOrQuery.query(
-    'SELECT COALESCE(SUM(amount), 0) AS t FROM expenses WHERE tenant_id = $1 AND date = $2',
+    `SELECT COALESCE(SUM(amount), 0) AS t FROM expenses
+     WHERE tenant_id = $1 AND date = $2 AND COALESCE(payment_mode, 'cash') = 'cash'`,
     [tenantId, date]
   );
-  const expenses = er.rows[0].t;
-  return (Number(cashSales) || 0) - (Number(expenses) || 0);
+  const expenses = Number(er.rows[0].t) || 0;
+  return Math.round((cashSales + khataCash - expenses) * 100) / 100;
 }
 
 // GET /api/dayclose?date= — close record if closed, else a preview
 router.get('/', async (req, res) => {
   const tid = req.user.tenantId;
-  const date = req.query.date || todayKey();
+  const date = req.query.date || (await businessTodayFor({ query }, tid));
   const r = await query('SELECT * FROM day_closes WHERE tenant_id = $1 AND date = $2', [tid, date]);
   const row = r.rows[0];
   if (row) return res.json({ ...row, closed: true });
@@ -39,7 +61,7 @@ router.get('/', async (req, res) => {
 // POST /api/dayclose {counted_cash}
 router.post('/', async (req, res) => {
   const tid = req.user.tenantId;
-  const date = todayKey();
+  const date = await businessTodayFor({ query }, tid);
   const counted = Number((req.body || {}).counted_cash);
   if (!(counted >= 0)) return res.status(400).json({ error: 'counted_cash must be >= 0' });
   const er = await query('SELECT id FROM day_closes WHERE tenant_id = $1 AND date = $2', [tid, date]);

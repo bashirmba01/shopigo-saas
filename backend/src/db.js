@@ -244,6 +244,32 @@ export async function initSchema() {
     );
     CREATE INDEX IF NOT EXISTS idx_sale_items_tenant ON sale_items(tenant_id);
 
+    -- Round-7 money fixes: tender breakdown per sale (split payments),
+    -- unit multipliers + serial numbers on sale lines, khata payment method.
+    CREATE TABLE IF NOT EXISTS sale_payments (
+      id SERIAL PRIMARY KEY,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+      method TEXT NOT NULL,
+      amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_sale_payments_tenant ON sale_payments(tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_sale_payments_sale ON sale_payments(sale_id);
+    ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS unit_multiplier NUMERIC(12,2) NOT NULL DEFAULT 1;
+    ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS serial_no TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_sale_items_tenant_serial
+      ON sale_items(tenant_id, serial_no) WHERE serial_no IS NOT NULL AND serial_no <> '';
+    -- Backfill tender rows for pre-existing sales (idempotent).
+    INSERT INTO sale_payments (tenant_id, sale_id, method, amount, created_at)
+    SELECT s.tenant_id, s.id,
+           CASE WHEN s.payment_method = 'credit' THEN 'credit' ELSE COALESCE(s.payment_method, 'cash') END,
+           CASE WHEN s.payment_method = 'credit' THEN COALESCE(s.total, 0) ELSE COALESCE(s.paid_amount, s.total, 0) END,
+           s.created_at
+    FROM sales s
+    WHERE NOT EXISTS (SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id)
+      AND COALESCE(s.paid_amount, s.total, 0) > 0;
+
     CREATE TABLE IF NOT EXISTS settings (
       tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
       key TEXT NOT NULL,
@@ -347,6 +373,9 @@ export async function initSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS idx_customer_ledger_tenant ON customer_ledger(tenant_id);
+    ALTER TABLE customer_ledger ADD COLUMN IF NOT EXISTS method TEXT;
+    ALTER TABLE customer_ledger ADD COLUMN IF NOT EXISTS proof_url TEXT;
+    ALTER TABLE customer_ledger ADD COLUMN IF NOT EXISTS proof_type TEXT;
 
     CREATE TABLE IF NOT EXISTS employees (
       id SERIAL PRIMARY KEY,

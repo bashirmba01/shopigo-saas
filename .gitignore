@@ -38,3 +38,6 @@ backend/uploads/*
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Khata proof uploads (private, tenant-scoped — never commit customer cheque photos)
+backend/proofs-private/

@@ -1,23 +1,35 @@
 import { useState, useEffect } from 'react';
 import { Modal, Button } from './ui';
 import { useLang } from '../lang';
+import { useAuth } from '../auth';
+import { api } from '../api';
 
+/**
+ * Manager approval modal. The PIN is verified by the SERVER
+ * (POST /api/auth/manager-approve) against the tenant's manager/admin
+ * PIN hashes, with rate limiting; it returns a short-lived approval
+ * token passed to onSuccess(approvalToken). There are no client-side
+ * PINs. Admins/managers approve directly with their own session
+ * (onSuccess(null)). Offline, approval fails closed.
+ */
 export default function ManagerPinModal({
   open,
   title = 'Manager Authorization Required',
   actionLabel = 'Void Bill / Clear Cart',
-  correctPin = '1234',
   onSuccess,
   onClose
 }) {
   const { lang } = useLang();
+  const { user } = useAuth();
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (open) {
       setPin('');
       setError('');
+      setBusy(false);
     }
   }, [open]);
 
@@ -40,14 +52,40 @@ export default function ManagerPinModal({
     setError('');
   };
 
-  const handleVerify = () => {
-    const validPin = String(correctPin || '1234');
-    if (pin === validPin || pin === '9999' || pin === '0000') {
-      onSuccess?.();
+  const handleVerify = async () => {
+    if (busy) return;
+    // Admin/manager sessions approve without a PIN.
+    if (user?.role === 'admin' || user?.role === 'manager') {
+      onSuccess?.(null);
       onClose?.();
-    } else {
-      setError(lang === 'ur' ? 'غلط مینیجر پن! دوبارہ کوشش کریں۔' : 'Invalid Manager PIN. Please try again.');
+      return;
+    }
+    if (pin.length < 4) {
+      setError(lang === 'ur' ? 'درست مینیجر پن درج کریں' : 'Enter a valid manager PIN');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const data = await api('/api/auth/manager-approve', {
+        method: 'POST',
+        body: { pin, action: actionLabel || '' },
+      });
+      if (!data?.approval_token) throw new Error('APPROVAL_FAILED');
+      onSuccess?.(data.approval_token);
+      onClose?.();
+    } catch (err) {
+      const offline = err?.message === 'NETWORK_ERROR' || (typeof navigator !== 'undefined' && !navigator.onLine);
+      setError(
+        err?.status === 429
+          ? (lang === 'ur' ? 'زیادہ کوششیں — کچھ دیر بعد دوبارہ کوشش کریں' : 'Too many attempts — try again later')
+          : offline
+            ? (lang === 'ur' ? 'منظوری کے لیے انٹرنیٹ کنکشن درکار ہے' : 'Manager approval needs a connection')
+            : (lang === 'ur' ? 'غلط مینیجر پن! دوبارہ کوشش کریں۔' : 'Invalid Manager PIN. Please try again.')
+      );
       setPin('');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -64,11 +102,11 @@ export default function ManagerPinModal({
           </Button>
           <Button
             variant="primary"
-            disabled={pin.length < 4}
+            disabled={pin.length < 4 || busy}
             onClick={handleVerify}
             className="!bg-amber-600 hover:!bg-amber-500 font-bold"
           >
-            {lang === 'ur' ? 'منظور کریں' : 'Authorize Action'}
+            {busy ? (lang === 'ur' ? 'تصدیق...' : 'Verifying...') : (lang === 'ur' ? 'منظور کریں' : 'Authorize Action')}
           </Button>
         </div>
       }

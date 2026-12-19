@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { useLang } from '../lang';
@@ -40,6 +40,7 @@ export const NAV_GROUPS = [
   {
     titleEn: 'Core Operations',
     titleUr: 'بنیادی آپریشنز',
+    titleRoman: 'Roz Ka Kaam',
     items: [
       { to: '/', end: true, icon: IconDashboard, label: 'nav.dashboard', roles: ALL },
       { to: '/pos', icon: IconPOS, label: 'nav.pos', roles: OPS },
@@ -48,6 +49,7 @@ export const NAV_GROUPS = [
   {
     titleEn: 'Industry Workflow',
     titleUr: 'کاروباری ماڈیولز',
+    titleRoman: 'Karobari Modules',
     items: [
       // Multi-Industry Distribution & Order Booker
       { to: '/order-booker', icon: IconClipboard, label: 'nav.orderBooker', roles: ALL, packs: ['distribution', 'grocery', 'all'] },
@@ -57,8 +59,8 @@ export const NAV_GROUPS = [
       // Garments Size & Color Matrix
       { to: '/uniform-matrix', icon: IconGrid, label: 'nav.uniformMatrix', roles: ALL, packs: ['garments'] },
       // Hardware & Garments: Quotations & Barcode Labels
-      { to: '/pos?mode=quotation', icon: IconReceipt, label: 'nav.quotation', labelEn: 'Quotations', labelUr: 'مٹیریل کوٹیشن', roles: OPS, packs: ['hardware', 'all'] },
-      { to: '/products?action=barcodes', icon: IconClipboard, label: 'nav.barcodes', labelEn: 'Barcode Labels', labelUr: 'بارکوڈ لیبلز', roles: MGT, packs: ['hardware', 'garments', 'grocery', 'cosmetics', 'all'] },
+      { to: '/pos?mode=quotation', icon: IconReceipt, label: 'nav.quotation', labelEn: 'Quotations', labelUr: 'مٹیریل کوٹیشن', labelRoman: 'Quotation', roles: OPS, packs: ['hardware', 'all'] },
+      { to: '/products?action=barcodes', icon: IconClipboard, label: 'nav.barcodes', labelEn: 'Barcode Labels', labelUr: 'بارکوڈ لیبلز', labelRoman: 'Barcode Labels', roles: MGT, packs: ['hardware', 'garments', 'grocery', 'cosmetics', 'all'] },
       // Atta Chakki & Flour Mill
       { to: '/chakki', icon: IconBox, label: 'nav.chakki', roles: ALL, packs: ['chakki'] },
     ],
@@ -66,6 +68,7 @@ export const NAV_GROUPS = [
   {
     titleEn: 'Catalog & Inventory',
     titleUr: 'اسٹاک و انوینٹری',
+    titleRoman: 'Stock aur Inventory',
     items: [
       { to: '/products', icon: IconBox, label: 'nav.products', roles: MGT, packs: ['retail', 'hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'all'] },
       { to: '/purchase-orders', icon: IconReceipt, label: 'nav.purchaseOrders', roles: MGT, packs: ['retail', 'hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'all'] },
@@ -75,6 +78,7 @@ export const NAV_GROUPS = [
   {
     titleEn: 'Ledgers & Accounts',
     titleUr: 'کھاتہ و رپورٹنگ',
+    titleRoman: 'Khata aur Reports',
     items: [
       { to: '/sales', icon: IconReceipt, label: 'nav.sales', roles: MGT },
       { to: '/customers', icon: IconUsers, label: 'nav.customers', roles: ALL },
@@ -86,6 +90,7 @@ export const NAV_GROUPS = [
   {
     titleEn: 'System & Configuration',
     titleUr: 'سسٹم ترتیبات',
+    titleRoman: 'System Settings',
     items: [
       { to: '/staff', icon: IconUsers, label: 'nav.staff', roles: MGT },
       { to: '/alerts', icon: IconBell, label: 'nav.alerts', roles: MGT },
@@ -122,7 +127,7 @@ function Logo({ storeName, storeLogo, currentSuite, lang }) {
 
 export default function Shell() {
   const { user, logout } = useAuth();
-  const { t, lang, setLang } = useLang();
+  const { t, lang, setLang, cycleLang } = useLang();
   const { theme, setTheme, dark, toggle } = useTheme();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -135,6 +140,41 @@ export default function Shell() {
   const [showSuiteMenu, setShowSuiteMenu] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState('connected');
+  // Sliding gold indicator for the desktop sidebar: one bar that glides
+  // to the active item (transform transition in CSS; reduced-motion safe).
+  const navRef = useRef(null);
+  const itemRefs = useRef(new Map());
+  const [indicator, setIndicator] = useState({ top: 0, height: 0, visible: false });
+  const { search } = useLocation();
+
+  useEffect(() => {
+    const measure = () => {
+      const nav = navRef.current;
+      if (!nav) return;
+      let activeEl = null;
+      for (const [to, el] of itemRefs.current.entries()) {
+        const [targetPath, targetSearch = ''] = to.split('?');
+        const curSearch = (search || '').replace(/^\?/, '');
+        const item = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.to === to);
+        const active = targetSearch
+          ? pathname === targetPath && curSearch === targetSearch
+          : (item?.end ? pathname === targetPath : pathname === targetPath || pathname.startsWith(targetPath + '/')) && curSearch === '';
+        if (active && el) { activeEl = el; break; }
+      }
+      if (!activeEl) { setIndicator((s) => ({ ...s, visible: false })); return; }
+      const navBox = nav.getBoundingClientRect();
+      const elBox = activeEl.getBoundingClientRect();
+      setIndicator({
+        top: elBox.top - navBox.top + nav.scrollTop + elBox.height * 0.14,
+        height: elBox.height * 0.72,
+        visible: true,
+      });
+    };
+    measure();
+    const raf = requestAnimationFrame(measure);
+    window.addEventListener('resize', measure);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', measure); };
+  }, [pathname, search, pack, lang]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -266,9 +306,19 @@ export default function Shell() {
     <SearchCtx.Provider value={{ q, setQ }}>
       <div className="flex h-screen overflow-hidden bg-bg dark:bg-[#0c1116] text-[#111418] dark:text-gray-100">
         {/* Desktop Sidebar */}
-        <aside className="hidden md:flex w-56 lg:w-64 shrink-0 bg-white dark:bg-slate-950 border-e border-slate-200 dark:border-slate-800/80 flex-col select-none transition-colors shadow-sm">
+        <aside className="glass-sidebar hidden md:flex w-56 lg:w-64 shrink-0 flex-col select-none transition-colors shadow-sm">
           <Logo storeName={storeName} storeLogo={storeLogo} currentSuite={currentSuite} lang={lang} />
-          <nav className="flex-1 px-3 py-2.5 space-y-3 overflow-y-auto custom-scrollbar">
+          <nav ref={navRef} className="relative flex-1 px-3 py-2.5 space-y-3 overflow-y-auto custom-scrollbar">
+            <div
+              aria-hidden
+              className="sidebar-slide-indicator"
+              style={{
+                transform: `translateY(${indicator.top}px)`,
+                height: `${indicator.height}px`,
+                opacity: indicator.visible ? 1 : 0,
+                top: 0,
+              }}
+            />
             {NAV_GROUPS.map((group, gi) => {
               const visible = group.items.filter(
                 (item) =>
@@ -280,7 +330,7 @@ export default function Shell() {
                 <div key={gi} className="space-y-1">
                   <div className="px-3 text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono mb-1.5 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_#10b981]" />
-                    <span>{lang === 'ur' ? group.titleUr : group.titleEn}</span>
+                    <span>{lang === 'ur' ? group.titleUr : lang === 'ur-roman' ? (group.titleRoman || group.titleEn) : group.titleEn}</span>
                   </div>
                   <div className="space-y-1">
                     {visible.map((item) => {
@@ -295,6 +345,10 @@ export default function Shell() {
                         key={item.to}
                         to={item.to}
                         end={item.end}
+                        ref={(el) => {
+                          if (el) itemRefs.current.set(item.to, el);
+                          else itemRefs.current.delete(item.to);
+                        }}
                         className={() =>
                           cx(
                             'sidebar-tab-item group relative flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-bold cursor-pointer border',
@@ -306,14 +360,13 @@ export default function Shell() {
                       >
                         {() => (
                           <>
-                            {isExactActive && <div className="sidebar-indicator-bar" />}
                             <div className="flex items-center gap-3 min-w-0 ps-1.5">
                               <item.icon className={cx(
                                 'w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110',
                                 isExactActive ? 'text-white' : 'text-slate-400 group-hover:text-emerald-500 dark:group-hover:text-emerald-400'
                               )} />
                               <span className={cx('truncate font-bold', lang === 'ur' ? 'font-urdu text-sm' : '')}>
-                                {lang === 'ur' && item.labelUr ? item.labelUr : (item.labelEn || t(item.label))}
+                                {lang === 'ur' && item.labelUr ? item.labelUr : lang === 'ur-roman' ? (item.labelRoman || t(item.label)) : (item.labelEn || t(item.label))}
                               </span>
                             </div>
                             {isExactActive && (
@@ -357,7 +410,7 @@ export default function Shell() {
             >
               <span className="flex items-center gap-2">
                 <span>🛒</span>
-                <span className={lang === 'ur' ? 'font-urdu' : ''}>{lang === 'ur' ? 'ایڈیشنز و پرائسنگ کیٹلاگ' : 'Editions & Pricing'}</span>
+                <span className={lang === 'ur' ? 'font-urdu' : ''}>{lang === 'ur' ? 'ایڈیشنز و پرائسنگ کیٹلاگ' : lang === 'ur-roman' ? 'Editions aur Pricing' : 'Editions & Pricing'}</span>
               </span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-600 dark:text-amber-300">4 Editions</span>
             </NavLink>
@@ -407,7 +460,7 @@ export default function Shell() {
               className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs"
               onClick={() => setMobileMenuOpen(false)}
             />
-            <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-white dark:bg-slate-950 border-e border-slate-200 dark:border-slate-800 flex flex-col shadow-2xl select-none">
+            <aside className="glass-sidebar relative z-10 w-72 max-w-[85vw] h-full flex flex-col shadow-2xl select-none">
               <div className="flex items-center justify-between pe-2 border-b border-line dark:border-slate-800/80">
                 <div className="flex-1 min-w-0">
                   <Logo storeName={storeName} storeLogo={storeLogo} currentSuite={currentSuite} lang={lang} />
@@ -433,7 +486,7 @@ export default function Shell() {
                     <div key={gi} className="space-y-1">
                       <div className="px-3 text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono mb-1 flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span>{lang === 'ur' ? group.titleUr : group.titleEn}</span>
+                        <span>{lang === 'ur' ? group.titleUr : lang === 'ur-roman' ? (group.titleRoman || group.titleEn) : group.titleEn}</span>
                       </div>
                       <div className="space-y-1">
                         {visible.map((item) => (
@@ -454,7 +507,7 @@ export default function Shell() {
                             <div className="flex items-center gap-2.5 min-w-0">
                               <item.icon className="w-5 h-5 shrink-0" />
                               <span className={cx('truncate', lang === 'ur' ? 'font-urdu text-sm' : '')}>
-                                {lang === 'ur' && item.labelUr ? item.labelUr : (item.labelEn || t(item.label))}
+                                {lang === 'ur' && item.labelUr ? item.labelUr : lang === 'ur-roman' ? (item.labelRoman || t(item.label)) : (item.labelEn || t(item.label))}
                               </span>
                             </div>
                           </NavLink>
@@ -470,7 +523,7 @@ export default function Shell() {
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30"
                 >
-                  <span>🛒 {lang === 'ur' ? 'ایڈیشنز و پرائسنگ' : 'Editions & Pricing'}</span>
+                  <span>🛒 {lang === 'ur' ? 'ایڈیشنز و پرائسنگ' : lang === 'ur-roman' ? 'Editions aur Pricing' : 'Editions & Pricing'}</span>
                   <span className="text-[10px] font-mono">4 Editions</span>
                 </NavLink>
                 <div className="flex items-center justify-between">
@@ -620,12 +673,13 @@ export default function Shell() {
 
               {/* Language switcher */}
               <button
-                onClick={() => setLang(lang === 'en' ? 'ur' : 'en')}
+                onClick={cycleLang}
                 className="min-h-[36px] px-2 rounded-[8px] text-xs font-bold text-muted hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1 border border-transparent hover:border-line dark:hover:border-white/10 cursor-pointer whitespace-nowrap shrink-0"
                 aria-label="Language"
+                title="English / Roman Urdu / اردو"
               >
                 <IconGlobe className="w-4 h-4 shrink-0" />
-                <span>{lang === 'en' ? 'اردو' : 'EN'}</span>
+                <span>{lang === 'en' ? 'Roman' : lang === 'ur-roman' ? 'اردو' : 'EN'}</span>
               </button>
 
               {/* 5-Theme Selector Menu */}

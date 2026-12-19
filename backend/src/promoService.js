@@ -4,11 +4,14 @@
 // AND saleService (which re-validates inside the sale transaction and bumps
 // used_count atomically) can import it without a circular import.
 import { query } from './db.js';
+import { businessToday } from './businessDate.js';
 
-// UTC YYYY-MM-DD. Matches the created_at stamps (nowIso is UTC) so SQL
-// date comparisons and this key always agree.
+// Business date (tenant timezone, default Asia/Karachi) — NOT UTC.
+// created_at stamps stay UTC instants; every "which day" comparison goes
+// through this key / businessDateSql so 00:00–05:00 PKT activity lands on
+// the correct shop day.
 export function todayKey() {
-  return new Date().toISOString().slice(0, 10);
+  return businessToday();
 }
 
 // clientOrQuery: a tx client (SELECT ... FOR UPDATE for locking) or { query }.

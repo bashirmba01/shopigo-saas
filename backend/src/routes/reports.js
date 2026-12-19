@@ -4,12 +4,18 @@ import { query } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
 import { todayKey } from '../saleService.js';
+import { businessDateSql, tenantTimezone } from '../businessDate.js';
 import { addDays, expiryReport } from './batches.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant);
 
 const NOT_VOID = 'COALESCE(s.voided, false) = false';
+
+// Business-date SQL in the tenant timezone (never UTC/server date).
+async function bizDate(tid, column = 's.created_at') {
+  return businessDateSql(column, await tenantTimezone({ query }, tid));
+}
 
 function range(req) {
   const to = req.query.to || todayKey();
@@ -22,9 +28,9 @@ router.get('/daily', async (req, res) => {
   const tid = req.user.tenantId;
   const { from, to } = range(req);
   const r = await query(
-    `SELECT s.created_at::date AS date, COUNT(*) AS transactions,
+    `SELECT ${await bizDate(tid)} AS date, COUNT(*) AS transactions,
             COALESCE(SUM(s.total), 0) AS revenue
-     FROM sales s WHERE s.tenant_id = $1 AND ${NOT_VOID} AND s.created_at::date BETWEEN $2 AND $3
+     FROM sales s WHERE s.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3
      GROUP BY 1 ORDER BY 1`,
     [tid, from, to]
   );
@@ -47,7 +53,7 @@ router.get('/product-wise', async (req, res) => {
      FROM sale_items si
      JOIN sales s ON s.id = si.sale_id AND s.tenant_id = $1
      JOIN products p ON p.id = si.product_id AND p.tenant_id = $1
-     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND s.created_at::date BETWEEN $2 AND $3
+     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3
      GROUP BY si.product_id, p.id, p.name ORDER BY revenue DESC`,
     [tid, from, to]
   );
@@ -61,7 +67,7 @@ router.get('/cashier-wise', async (req, res) => {
   const r = await query(
     `SELECT u.username AS cashier, COUNT(*) AS transactions, COALESCE(SUM(s.total), 0) AS revenue
      FROM sales s LEFT JOIN users u ON u.id = s.cashier_id AND u.tenant_id = $1
-     WHERE s.tenant_id = $1 AND ${NOT_VOID} AND s.created_at::date BETWEEN $2 AND $3
+     WHERE s.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3
      GROUP BY s.cashier_id, u.username ORDER BY revenue DESC`,
     [tid, from, to]
   );
@@ -73,7 +79,7 @@ router.get('/profit', async (req, res) => {
   const tid = req.user.tenantId;
   const { from, to } = range(req);
   const sr = await query(
-    `SELECT COALESCE(SUM(s.total), 0) AS revenue FROM sales s WHERE s.tenant_id = $1 AND ${NOT_VOID} AND s.created_at::date BETWEEN $2 AND $3`,
+    `SELECT COALESCE(SUM(s.total), 0) AS revenue FROM sales s WHERE s.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3`,
     [tid, from, to]
   );
   const cr = await query(
@@ -81,7 +87,7 @@ router.get('/profit', async (req, res) => {
      FROM sale_items si
      JOIN sales s ON s.id = si.sale_id AND s.tenant_id = $1
      JOIN products p ON p.id = si.product_id AND p.tenant_id = $1
-     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND s.created_at::date BETWEEN $2 AND $3`,
+     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3`,
     [tid, from, to]
   );
   const er = await query(
@@ -101,7 +107,7 @@ router.get('/tax', async (req, res) => {
   const r = await query(
     `SELECT COUNT(*) AS transactions, COALESCE(SUM(s.total), 0) AS revenue,
             COALESCE(SUM(s.tax), 0) AS tax, COALESCE(SUM(s.discount), 0) AS discount
-     FROM sales s WHERE s.tenant_id = $1 AND ${NOT_VOID} AND s.created_at::date BETWEEN $2 AND $3`,
+     FROM sales s WHERE s.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3`,
     [tid, from, to]
   );
   const row = r.rows[0];

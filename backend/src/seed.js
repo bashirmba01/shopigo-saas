@@ -11,7 +11,8 @@ await initSchema();
 const DEMO_TENANT_NAME = 'Demo Tenant';
 
 // ---------- Platform owner ----------
-const OWNER_PASSWORD = process.env.OWNER_PASSWORD || crypto.randomBytes(12).toString('hex');
+// No known default passwords: env override, else a random one printed once.
+const OWNER_PASSWORD = process.env.SEED_OWNER_PASSWORD || crypto.randomBytes(12).toString('base64url');
 const ownerR = await query('SELECT id FROM platform_users WHERE username = $1', ['owner']);
 if (!ownerR.rows[0]) {
   await query('INSERT INTO platform_users (username, password_hash, is_active) VALUES ($1, $2, true)',
@@ -73,7 +74,7 @@ if (!branchR.rows[0]) {
   branchId = branchR.rows[0].id;
 }
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || crypto.randomBytes(12).toString('base64url');
 const adminR = await query('SELECT id FROM users WHERE username = $1', ['admin']);
 if (!adminR.rows[0]) {
   await query(
@@ -116,15 +117,16 @@ try {
   const { initLicenseSchema } = await import('./routes/license.js');
   await initLicenseSchema();
   const DEMO_KEY = 'SHOPIGO-DEMO-INSTALLER-2026';
-  const licR = await query('SELECT id FROM licenses WHERE license_key = $1', [DEMO_KEY]);
+  const { licenseKeyHash } = await import('./licenseCrypto.js');
+  const licR = await query('SELECT id FROM licenses WHERE license_key = $1 OR license_key = $2', [licenseKeyHash(DEMO_KEY), DEMO_KEY]);
   if (!licR.rows[0]) {
     const exp = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
     await query(
       `INSERT INTO licenses (license_key, tenant_id, type, status, expires_at, max_devices)
        VALUES ($1, $2, 'installer', 'active', $3, 5)`,
-      [DEMO_KEY, tenantId, exp]
+      [licenseKeyHash(DEMO_KEY), tenantId, exp]
     );
-    console.log(`Seeded demo installer license: ${DEMO_KEY} (valid 1 year, 5 devices).`);
+    console.log('Seeded demo installer license (valid 1 year, 5 devices).');
   } else {
     console.log('Demo installer license already exists — skipping.');
   }

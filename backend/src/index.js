@@ -96,6 +96,17 @@ app.use('/api/owner', ownerRoutes);
 // no usable login). No-op (404 {mode:'saas'}) in SaaS mode.
 app.use('/api/license', licenseRoutes);
 
+// Khata proof images render in <img> tags, which cannot send Authorization
+// headers. For proof GETs only, accept the same JWT as ?t=<token> and hand
+// it to the normal auth/subscription verification unchanged. This must run
+// BEFORE the subscription gate, which resolves auth inline.
+app.use((req, res, next) => {
+  if (req.method === 'GET' && req.path.startsWith('/api/uploads/proof/') && !req.headers.authorization && req.query.t) {
+    req.headers.authorization = `Bearer ${String(req.query.t)}`;
+  }
+  next();
+});
+
 // Subscription gate (billing worker): 402 {expired:true} when a tenant is
 // past its 7-day grace window, 403 {suspended:true} for suspended tenants.
 // Skips /api/public/*, /api/auth/login, /api/auth/pin-login, /api/health,

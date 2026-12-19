@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 const ThemeCtx = createContext(null);
 
 export const THEMES = [
+  { id: 'awais', label: 'Awais Premium', labelUr: 'عوائس پریمیم', icon: '◆', color: '#0b0f0e', border: '#d4af37', isDark: true },
   { id: 'light', label: 'Light', labelUr: 'روشن', icon: '☀️', color: '#f8fafc', border: '#e2e8f0', isDark: false },
   { id: 'warm', label: 'Warm Sepia', labelUr: 'وارم پیپر', icon: '📜', color: '#faf7f2', border: '#e7dfd5', isDark: false },
   { id: 'dark', label: 'Dark Slate', labelUr: 'تاریک سلیٹ', icon: '🌙', color: '#020617', border: '#334155', isDark: true },
@@ -14,17 +15,18 @@ export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(() => {
     try {
       const saved = localStorage.getItem('shopigo_theme');
-      if (saved && ['light', 'warm', 'dark', 'navy', 'emerald'].includes(saved)) {
+      if (saved && ['awais', 'light', 'warm', 'dark', 'navy', 'emerald'].includes(saved)) {
         return saved;
       }
-      return 'navy';
+      // New installs start on the Awais charcoal/emerald/gold theme.
+      return 'awais';
     } catch {
-      return 'navy';
+      return 'awais';
     }
   });
 
   const setTheme = (t) => {
-    if (['light', 'warm', 'dark', 'navy', 'emerald'].includes(t)) {
+    if (['awais', 'light', 'warm', 'dark', 'navy', 'emerald'].includes(t)) {
       setThemeState(t);
       try {
         localStorage.setItem('shopigo_theme', t);
@@ -34,7 +36,7 @@ export function ThemeProvider({ children }) {
     }
   };
 
-  const isDark = theme === 'dark' || theme === 'navy' || theme === 'emerald';
+  const isDark = theme === 'awais' || theme === 'dark' || theme === 'navy' || theme === 'emerald';
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -44,7 +46,7 @@ export function ThemeProvider({ children }) {
   }, [theme, isDark]);
 
   const toggle = () => {
-    setTheme(isDark ? 'light' : 'dark');
+    setTheme(isDark ? 'light' : 'awais');
   };
 
   const value = useMemo(

@@ -1,25 +1,22 @@
 // Settings: read (auth) / upsert (admin only). Settings are per-tenant:
 // PRIMARY KEY (tenant_id, key).
-import { query, nowIso } from '../db.js';
+//
+// Secret values (tokens, license keys, PINs, gateway URLs...) are masked
+// on every read via ../secrets.js — the same masking sync pull and backup
+// export use. Reserved keys (license/trial/day-close machinery) cannot be
+// written through this endpoint.
+import { query } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireRole, requireTenant } from '../auth.js';
+import { maskSettingsObject, isReservedSettingKey } from '../secrets.js';
 
 const router = newRouter();
-
-// Settings keys whose values are secrets: never returned raw by GET
-// (frontends read a masked/saved flag from a dedicated endpoint instead).
-const SECRET_KEYS = new Set(['alerts.wa_access_token']);
-const MASK = '••••••';
 
 router.get('/', requireAuth, requireTenant, async (req, res) => {
   const r = await query('SELECT key, value FROM settings WHERE tenant_id = $1', [req.user.tenantId]);
   const out = {};
-  for (const row of r.rows) {
-    // Secret values are never echoed back raw: the Alerts tab reads the
-    // masked state via /api/alerts/config instead.
-    out[row.key] = SECRET_KEYS.has(row.key) && row.value ? MASK : row.value;
-  }
-  res.json(out);
+  for (const row of r.rows) out[row.key] = row.value;
+  res.json(maskSettingsObject(out));
 });
 
 router.put('/', requireAuth, requireTenant, requireRole('admin'), async (req, res) => {
@@ -36,6 +33,12 @@ router.put('/', requireAuth, requireTenant, requireRole('admin'), async (req, re
   }
   if (!pairs.length) {
     return res.status(400).json({ error: 'key is required' });
+  }
+  const reserved = pairs.map(([k]) => k).filter(isReservedSettingKey);
+  if (reserved.length) {
+    return res.status(403).json({
+      error: `These settings are managed by the system and cannot be edited directly: ${reserved.join(', ')}`,
+    });
   }
   for (const [k, v] of pairs) {
     await query(

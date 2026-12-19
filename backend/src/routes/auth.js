@@ -1,14 +1,62 @@
-// POST /api/auth/login  ·  POST /api/auth/change-password  ·  POST /api/auth/pin-login
-import { Router } from 'express';
+// POST /api/auth/login  ·  POST /api/auth/change-password
+// POST /api/auth/pin-login  ·  POST /api/auth/manager-approve
 import bcrypt from 'bcryptjs';
+import rateLimit from 'express-rate-limit';
 import { query, nowIso } from '../db.js';
 import { newRouter } from '../http.js';
-import { signToken, requireAuth, requireTenant } from '../auth.js';
+import { signToken, signManagerApproval, requireAuth, requireTenant } from '../auth.js';
 // installer license — login gating applies ONLY when MODE=installer
 // (isInstaller() guards everything; SaaS mode is a no-op).
 import { isInstaller, checkLicense, touchLicenseCheck } from './license.js';
 
 const router = newRouter();
+
+// --- Brute-force protection -------------------------------------------------
+// IP rate limits (express-rate-limit) plus per-account lockouts. Lockout
+// state is in-memory: correct for the single-instance Railway deployment;
+// move to Redis/DB if the API ever scales horizontally.
+const MAX_FAILURES = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+const failureState = new Map(); // key -> {count, lockedUntil}
+
+function lockoutKey(scope, id) {
+  return `${scope}:${String(id || '').toLowerCase()}`;
+}
+
+function isLockedOut(key) {
+  const s = failureState.get(key);
+  return !!(s && s.lockedUntil && s.lockedUntil > Date.now());
+}
+
+function recordFailure(key) {
+  const s = failureState.get(key) || { count: 0, lockedUntil: 0 };
+  s.count += 1;
+  if (s.count >= MAX_FAILURES) {
+    s.lockedUntil = Date.now() + LOCKOUT_MS;
+    s.count = 0;
+  }
+  failureState.set(key, s);
+}
+
+function clearFailures(key) {
+  failureState.delete(key);
+}
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts — try again later' },
+});
+
+const pinLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many PIN attempts — try again later' },
+});
 
 // Installer license gate: runs AFTER credential validation but BEFORE the
 // token is minted. Returns true when login may proceed; writes the 403
@@ -31,10 +79,14 @@ async function enforceInstallerLicense(res) {
 // Login is username + password. Usernames are GLOBALLY unique (UNIQUE on
 // users.username), so no tenant is needed up front — the minted token carries
 // the user's tenant_id.
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) {
     return res.status(401).json({ error: 'Invalid username or password' });
+  }
+  const lockKey = lockoutKey('login', username);
+  if (isLockedOut(lockKey)) {
+    return res.status(429).json({ error: 'Too many failed attempts — account temporarily locked. Try again in 15 minutes.' });
   }
   const r = await query(
     `SELECT u.id, u.username, u.password_hash, u.role, u.phone, u.assigned_route, u.vehicle_no, u.vehicle_type, u.is_active, u.tenant_id, u.branch_id,
@@ -45,12 +97,15 @@ router.post('/login', async (req, res) => {
   );
   const user = r.rows[0];
   if (!user || !user.is_active) {
+    recordFailure(lockKey);
     return res.status(401).json({ error: 'Invalid username or password' });
   }
-  const ok = bcrypt.compareSync(String(password), user.password_hash);
+  const ok = await bcrypt.compare(String(password), user.password_hash);
   if (!ok) {
+    recordFailure(lockKey);
     return res.status(401).json({ error: 'Invalid username or password' });
   }
+  clearFailures(lockKey);
   if (user.tenant_status === 'suspended') {
     return res.status(403).json({ error: 'Tenant account is suspended. Contact support.', suspended: true });
   }
@@ -78,45 +133,64 @@ router.post('/login', async (req, res) => {
 
 router.post('/change-password', requireAuth, requireTenant, async (req, res) => {
   const { oldPassword, newPassword } = req.body || {};
-  if (!oldPassword || !newPassword || String(newPassword).length < 6) {
-    return res.status(400).json({ error: 'New password must be at least 6 characters' });
+  if (!oldPassword || !newPassword || String(newPassword).length < 8) {
+    return res.status(400).json({ error: 'New password must be at least 8 characters' });
   }
   const r = await query('SELECT password_hash FROM users WHERE tenant_id = $1 AND id = $2', [req.user.tenantId, req.user.id]);
   const user = r.rows[0];
-  if (!user || !bcrypt.compareSync(String(oldPassword), user.password_hash)) {
+  if (!user || !(await bcrypt.compare(String(oldPassword), user.password_hash))) {
     return res.status(400).json({ error: 'Current password is incorrect' });
   }
-  const hash = bcrypt.hashSync(String(newPassword), 10);
+  const hash = await bcrypt.hash(String(newPassword), 10);
   await query('UPDATE users SET password_hash = $1 WHERE tenant_id = $2 AND id = $3', [hash, req.user.tenantId, req.user.id]);
   res.json({ ok: true });
 });
 
-// POST /api/auth/pin-login {pin, tenant_id?} — PIN login for employees
-// (and users with a PIN). The minted token always carries tenant_id, so the
-// login is tenant-aware. Passing tenant_id scopes the PIN search to that
-// tenant (recommended); without it, all tenants are scanned and the token
-// takes the tenant of the matching row.
-router.post('/pin-login', async (req, res) => {
-  const { pin, tenant_id } = req.body || {};
+// Resolve the tenant scope for PIN-based auth. SaaS requires an explicit
+// tenant_id (a PIN alone must never scan every tenant); installer boxes
+// hold exactly one tenant, so the scope is that tenant.
+async function resolvePinTenantId(req) {
+  const raw = (req.body || {}).tenant_id;
+  if (raw !== undefined && raw !== null && raw !== '') {
+    const n = Number(raw);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  }
+  if (isInstaller()) {
+    const r = await query('SELECT id FROM tenants ORDER BY id ASC LIMIT 1');
+    return r.rows[0] ? r.rows[0].id : null;
+  }
+  return null;
+}
+
+// POST /api/auth/pin-login {pin, tenant_id} — PIN login for employees
+// (and users with a PIN), always scoped to one tenant.
+router.post('/pin-login', pinLimiter, async (req, res) => {
+  const { pin } = req.body || {};
   if (pin === undefined || pin === null || String(pin) === '') {
     return res.status(401).json({ error: 'Invalid PIN' });
   }
+  const tenantId = await resolvePinTenantId(req);
+  if (tenantId == null) {
+    return res.status(400).json({ error: 'tenant_id is required for PIN login' });
+  }
+  const lockKey = lockoutKey('pin', `${tenantId}:${req.ip || ''}`);
+  if (isLockedOut(lockKey)) {
+    return res.status(429).json({ error: 'Too many failed PIN attempts — try again in 15 minutes.' });
+  }
   const p = String(pin);
-  const scoped = tenant_id !== undefined && tenant_id !== null && tenant_id !== ''
-    ? 'AND tenant_id = $1' : '';
 
   const usersR = await query(
     `SELECT id, username, role, pin_hash, tenant_id, branch_id FROM users
-     WHERE pin_hash IS NOT NULL AND is_active = true ${scoped}`,
-    scoped ? [Number(tenant_id)] : []
+     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1`,
+    [tenantId]
   );
   for (const u of usersR.rows) {
-    if (bcrypt.compareSync(p, u.pin_hash)) {
+    if (await bcrypt.compare(p, u.pin_hash)) {
+      clearFailures(lockKey);
       const t = await query('SELECT status FROM tenants WHERE id = $1', [u.tenant_id]);
       if (t.rows[0] && t.rows[0].status === 'suspended') {
         return res.status(403).json({ error: 'Tenant account is suspended. Contact support.', suspended: true });
       }
-      // installer license: blocked box refuses new logins (SaaS: no-op)
       if (!(await enforceInstallerLicense(res))) return;
       const token = signToken({ id: u.id, username: u.username, role: u.role, kind: 'user', tenant_id: u.tenant_id, branch_id: u.branch_id });
       return res.json({ token, user: { id: u.id, username: u.username, role: u.role, tenant_id: u.tenant_id } });
@@ -125,22 +199,66 @@ router.post('/pin-login', async (req, res) => {
 
   const empR = await query(
     `SELECT id, name, role, pin_hash, tenant_id, branch_id FROM employees
-     WHERE pin_hash IS NOT NULL AND is_active = true ${scoped}`,
-    scoped ? [Number(tenant_id)] : []
+     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1`,
+    [tenantId]
   );
   for (const e of empR.rows) {
-    if (bcrypt.compareSync(p, e.pin_hash)) {
+    if (await bcrypt.compare(p, e.pin_hash)) {
+      clearFailures(lockKey);
       const t = await query('SELECT status FROM tenants WHERE id = $1', [e.tenant_id]);
       if (t.rows[0] && t.rows[0].status === 'suspended') {
         return res.status(403).json({ error: 'Tenant account is suspended. Contact support.', suspended: true });
       }
-      // installer license: blocked box refuses new logins (SaaS: no-op)
       if (!(await enforceInstallerLicense(res))) return;
       const token = signToken({ id: e.id, username: e.name, role: e.role, kind: 'employee', tenant_id: e.tenant_id, branch_id: e.branch_id });
       return res.json({ token, user: { id: e.id, username: e.name, role: e.role, tenant_id: e.tenant_id } });
     }
   }
 
+  recordFailure(lockKey);
+  return res.status(401).json({ error: 'Invalid PIN' });
+});
+
+// POST /api/auth/manager-approve {pin} — server-verified manager approval
+// for restricted POS actions (big discounts, rate overrides, cart void).
+// The PIN is checked against admin/manager PIN hashes in the caller's
+// tenant; success mints a 5-minute approval token the sale endpoints
+// accept. There are no client-side or hardcoded PINs.
+router.post('/manager-approve', pinLimiter, requireAuth, requireTenant, async (req, res) => {
+  const { pin } = req.body || {};
+  if (pin === undefined || pin === null || String(pin) === '') {
+    return res.status(401).json({ error: 'Invalid PIN' });
+  }
+  const tenantId = req.user.tenantId;
+  const lockKey = lockoutKey('manager-pin', `${tenantId}:${req.user.id}`);
+  if (isLockedOut(lockKey)) {
+    return res.status(429).json({ error: 'Too many failed PIN attempts — try again in 15 minutes.' });
+  }
+  const p = String(pin);
+
+  const candidates = [];
+  const usersR = await query(
+    `SELECT id, username, role, pin_hash FROM users
+     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1 AND role IN ('admin', 'manager')`,
+    [tenantId]
+  );
+  for (const u of usersR.rows) candidates.push({ id: u.id, username: u.username, role: u.role, pin_hash: u.pin_hash });
+  const empR = await query(
+    `SELECT id, name, role, pin_hash FROM employees
+     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1 AND role IN ('admin', 'manager')`,
+    [tenantId]
+  );
+  for (const e of empR.rows) candidates.push({ id: e.id, username: e.name, role: e.role, pin_hash: e.pin_hash });
+
+  for (const c of candidates) {
+    if (await bcrypt.compare(p, c.pin_hash)) {
+      clearFailures(lockKey);
+      const approvalToken = signManagerApproval({ tenantId, approverId: c.id, approverRole: c.role });
+      return res.json({ ok: true, approval_token: approvalToken, approver: c.username, approver_role: c.role });
+    }
+  }
+
+  recordFailure(lockKey);
   return res.status(401).json({ error: 'Invalid PIN' });
 });
 
