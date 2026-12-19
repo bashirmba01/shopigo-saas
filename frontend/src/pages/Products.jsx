@@ -92,7 +92,7 @@ function VariantsEditor({ variants, setVariants, t, pack, lang }) {
           <button
             type="button"
             onClick={() => setVariants((vs) => [...vs, { variant_name: '', price: '', stock_qty: '' }])}
-            className="text-xs font-bold text-accent hover:underline"
+            className="text-xs font-bold text-accent-strong hover:underline"
           >
             + {t('prod.addVariant')}
           </button>
@@ -676,7 +676,7 @@ export default function Products() {
                   <div className="text-xs font-bold text-muted uppercase">{w.type}</div>
                   <div className="text-base font-extrabold mt-0.5">{lang === 'ur' && w.name_ur ? w.name_ur : w.name}</div>
                   <div className="text-xs text-muted">{w.location}</div>
-                  <div className="text-xl font-black font-mono text-accent mt-2">{Math.round(totalQty)} units</div>
+                  <div className="text-xl font-black font-mono text-accent-strong mt-2">{Math.round(totalQty)} units</div>
                 </div>
               );
             })}
@@ -743,7 +743,7 @@ export default function Products() {
                     <td className="td font-bold">{tr.product_name}</td>
                     <td className="td font-mono text-xs">{warehouses.find((w) => w.id === tr.from_warehouse)?.name || tr.from_warehouse}</td>
                     <td className="td font-mono text-xs">{warehouses.find((w) => w.id === tr.to_warehouse)?.name || tr.to_warehouse}</td>
-                    <td className="td text-end font-mono font-bold text-accent">{tr.qty}</td>
+                    <td className="td text-end font-mono font-bold text-accent-strong">{tr.qty}</td>
                     <td className="td text-xs text-muted">{new Date(tr.created_at).toLocaleString('en-PK')}</td>
                   </tr>
                 ))}
@@ -946,7 +946,7 @@ export default function Products() {
                         </span>
                       </td>
                       <td className="td text-end whitespace-nowrap">
-                        <button onClick={() => openEdit(p)} className="min-h-[40px] px-3 text-sm font-bold text-accent hover:underline">
+                        <button onClick={() => openEdit(p)} className="min-h-[40px] px-3 text-sm font-bold text-accent-strong hover:underline">
                           {t('common.edit')}
                         </button>
                         <button onClick={() => setToDelete(p)} className="min-h-[40px] px-3 text-sm font-bold text-danger hover:underline">
@@ -1235,7 +1235,7 @@ export default function Products() {
                 <button
                   type="button"
                   onClick={resetCatForm}
-                  className="text-xs text-muted hover:text-accent font-bold cursor-pointer"
+                  className="text-xs text-muted hover:text-accent-strong font-bold cursor-pointer"
                 >
                   {lang === 'ur' ? 'منسوخ' : 'Cancel'}
                 </button>
@@ -1344,7 +1344,7 @@ export default function Products() {
                       <button
                         type="button"
                         onClick={() => editCategory(c)}
-                        className="px-2 py-1 rounded text-xs font-bold text-accent hover:bg-accent/10 transition cursor-pointer"
+                        className="px-2 py-1 rounded text-xs font-bold text-accent-strong hover:bg-accent/10 transition cursor-pointer"
                       >
                         {lang === 'ur' ? 'ترمیم' : 'Edit'}
                       </button>
