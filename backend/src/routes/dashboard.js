@@ -103,8 +103,28 @@ router.get('/stats', async (req, res) => {
       'SELECT customer_id, debit, credit, created_at FROM customer_ledger WHERE tenant_id = $1 ORDER BY customer_id, created_at, id',
       [tid]
     );
-    ageingBuckets = computeKhataAgeing(lr.rows);
+    // Reconcile against customers.balance (the KPI source) so seeded /
+    // opening balances with no ledger rows still age correctly.
+    const cr = await query(
+      'SELECT id, balance, created_at FROM customers WHERE tenant_id = $1 AND COALESCE(balance, 0) > 0',
+      [tid]
+    ).catch(() => ({ rows: [] }));
+    ageingBuckets = computeKhataAgeing(lr.rows, Date.now(), cr.rows);
   } catch { /* ledger table may not exist on very old installs */ }
+
+  // Real hourly sales for today (from sale timestamps — no fabricated
+  // distribution). Hours with no sales stay 0.
+  const hourly = Array.from({ length: 24 }, (_, h) => ({ hour: h, total: 0, count: 0 }));
+  try {
+    const hr = await query(
+      'SELECT created_at, total FROM sales WHERE tenant_id = $1 AND created_at >= $2 AND created_at <= $3',
+      [tid, start, now]
+    );
+    for (const r of hr.rows) {
+      const h = new Date(r.created_at).getHours();
+      if (h >= 0 && h < 24) { hourly[h].total += Number(r.total) || 0; hourly[h].count += 1; }
+    }
+  } catch { /* hourly stays zeroed */ }
 
   res.json({
     todaySales,
@@ -113,6 +133,7 @@ router.get('/stats', async (req, res) => {
     lowStockCount: lowProducts + lowVariants,
     trend,
     trend30,
+    hourly,
     topProducts,
     paymentSplit,
     khataAgeing: ageingBuckets,
