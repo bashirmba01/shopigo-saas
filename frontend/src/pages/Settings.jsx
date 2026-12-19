@@ -944,8 +944,8 @@ export default function Settings() {
       toast.error(t('set.mismatch'));
       return;
     }
-    if ((newPw || '').trim().length < 4) {
-      toast.error(isUr ? 'نیا پاس ورڈ کم از کم 4 حروف کا ہو' : 'New password must be at least 4 characters');
+    if ((newPw || '').trim().length < 8) {
+      toast.error(isUr ? 'نیا پاس ورڈ کم از کم 8 حروف کا ہو' : 'New password must be at least 8 characters');
       return;
     }
     setPwBusy(true);
@@ -953,11 +953,15 @@ export default function Settings() {
       try {
         await authApi.changePassword(oldPw, newPw);
       } catch (err) {
-        if (err?.message === 'UNAUTHORIZED') throw err;
-        // Cloud serverless / offline fallback when no Express backend is present
+        // If the server answered, its verdict stands (wrong current
+        // password, weak password...). Only a network failure may fall
+        // through to the cloud password update below.
+        if (err?.status || err?.message === 'UNAUTHORIZED') throw err;
       }
       try {
-        localStorage.setItem('shopigo_admin_custom_pwd', newPw.trim());
+        // Offline verifier refresh (salted hash only — never plaintext).
+        const { provisionOfflineVerifier } = await import('../offline/offlineAuth');
+        await provisionOfflineVerifier(user?.username || 'admin', newPw.trim(), user || null).catch(() => {});
         const tenantDom = sessionStorage.getItem('mba_shopigo_tenant');
         if (tenantDom) {
           fetch('https://api.mbasofthub.com/api/saas/update-tenant-password', {
@@ -1652,7 +1656,7 @@ export default function Settings() {
                 <p className="text-xs text-muted">
                   {lang === 'ur' ? 'انگریزی یا اردو رسم الخط بمع دائیں سے بائیں (RTL) لے آؤٹ' : 'Switch between English and Urdu with instant RTL/LTR layout'}
                 </p>
-                <div className="grid grid-cols-2 gap-3 pt-1 max-w-md">
+                <div className="grid grid-cols-3 gap-3 pt-1 max-w-lg">
                   <button
                     type="button"
                     onClick={() => {
@@ -1684,6 +1688,22 @@ export default function Settings() {
                   >
                     <span>🇵🇰</span>
                     <span>اردو (Urdu)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLang('ur-roman');
+                      localStorage.setItem('shopigo_lang', 'ur-roman');
+                      toast.success('Zaban Roman Urdu me badal gayi');
+                    }}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-2 ${
+                      lang === 'ur-roman'
+                        ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-black ring-2 ring-emerald-500/30'
+                        : 'border-line dark:border-white/10 text-muted hover:text-foreground'
+                    }`}
+                  >
+                    <span>🇵🇰</span>
+                    <span>Roman Urdu</span>
                   </button>
                 </div>
               </div>
