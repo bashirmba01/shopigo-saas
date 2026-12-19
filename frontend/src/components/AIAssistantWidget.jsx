@@ -254,11 +254,36 @@ export default function AIAssistantWidget() {
 
   // Speech language preference ('auto' | 'roman_urdu' | 'en' | 'urdu' | 'ps' | 'ar')
   const [speechLang, setSpeechLang] = useState(() => getSavedLanguageMode('shopigo') || localStorage.getItem('shopigo_speech_lang') || 'auto');
+
+  // Keep the speech-language label honest: unless the user explicitly cycled
+  // the speech language, it follows the app language — a stale persisted
+  // 'roman_urdu' must not keep showing "Roman" while the app is in English.
+  useEffect(() => {
+    if (localStorage.getItem('shopigo_speech_lang_explicit') === '1') return;
+    setSpeechLang('auto');
+  }, [isUrdu]);
+
+  const speechLangLabel =
+    speechLang === 'auto'
+      ? `Auto · ${isUrdu ? 'اردو' : 'EN'}`
+      : speechLang === 'roman_urdu'
+        ? 'Roman'
+        : speechLang === 'ps'
+          ? 'پښتو'
+          : speechLang === 'urdu' || speechLang === 'ur'
+            ? 'اردو'
+            : speechLang === 'en'
+              ? 'EN'
+              : speechLang === 'hi'
+                ? 'Hinglish'
+                : 'عربي';
+
   const cycleSpeechLang = () => {
     const list = ['auto', 'roman_urdu', 'en', 'urdu', 'ps', 'ar'];
     const next = list[(list.indexOf(speechLang) + 1) % list.length];
     setSpeechLang(next);
     localStorage.setItem('shopigo_speech_lang', next);
+    localStorage.setItem('shopigo_speech_lang_explicit', next === 'auto' ? '0' : '1');
     const lm = next === 'en' ? 'en' : next === 'roman_urdu' ? 'roman_urdu' : next === 'urdu' ? 'urdu' : 'auto';
     saveLanguageModeLocal('shopigo', lm);
     void saveSaasAiSettings('shopigo', { preferences: { languageMode: lm } });
@@ -1846,7 +1871,7 @@ export default function AIAssistantWidget() {
                   className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[10px] font-mono font-bold border border-neutral-700 transition cursor-pointer text-amber-300"
                   title="Language Mode (Auto / Roman Urdu / English / Urdu / Pashto / Arabic)"
                 >
-                  🎙️ {speechLang === 'auto' ? 'Auto' : speechLang === 'roman_urdu' ? 'Roman' : speechLang === 'ps' ? 'پښتو' : speechLang === 'urdu' || speechLang === 'ur' ? 'اردو' : speechLang === 'en' ? 'EN' : speechLang === 'hi' ? 'Hinglish' : 'عربي'}
+                  🎙️ {speechLangLabel}
                 </button>
                 <button
                   onClick={() => setLang(isUrdu ? 'en' : 'ur')}
