@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { authApi, TOKEN_KEY, USER_KEY } from './api';
-import { getShopigoTenantDomain } from './services/saasSubscriptionService';
+import { provisionOfflineVerifier } from './offline/offlineAuth';
 
 const AuthCtx = createContext(null);
 
@@ -17,85 +17,38 @@ function readStored() {
 export function AuthProvider({ children }) {
   const [state, setState] = useState(readStored);
 
+  // Login goes through the API client only. There are no hardcoded
+  // credentials and no locally minted tokens: api() reaches the backend
+  // JWT login when online, and the offline fallback (cloud verification
+  // or the salted-hash offline verifier) when it is not. Every failure
+  // path fails closed.
   const login = useCallback(async (username, password) => {
-    let data;
-    try {
-      data = await authApi.login(username, password);
-    } catch (err) {
-      const u = String(username || '').trim().toLowerCase();
-      const p = String(password || '').trim();
-      const customPwd = (() => {
-        try { return localStorage.getItem('shopigo_admin_custom_pwd') || ''; } catch { return ''; }
-      })();
-      let cloudMatched = false;
-      let cloudRejected = false;
-      let cloudProfile = null;
-      if (u && p) {
-        try {
-          const res = await fetch('https://api.mbasofthub.com/api/saas/verify-tenant-login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ domain: getShopigoTenantDomain(), username: u, password: p }),
-          });
-          const d = await res.json().catch(() => null);
-          if (res.ok && d?.authenticated) {
-            cloudMatched = true;
-            cloudProfile = d;
-            if (u === 'admin' || u === 'owner') {
-              try { localStorage.setItem('shopigo_admin_custom_pwd', p); } catch {}
-            }
-            const resolvedShopName = d?.shopName || d?.clientName;
-            const resolvedPhone = d?.phone || d?.tenant?.phone;
-            const resolvedCity = d?.city || d?.tenant?.city;
-            if (resolvedShopName) {
-              try { localStorage.setItem('shopigo_store_name', resolvedShopName); } catch {}
-            }
-            if (resolvedPhone) {
-              try {
-                localStorage.setItem('shopigo_store_phone', resolvedPhone);
-                if (!localStorage.getItem('shopigo_store_whatsapp')) {
-                  localStorage.setItem('shopigo_store_whatsapp', resolvedPhone);
-                }
-              } catch {}
-            }
-            if (resolvedCity) {
-              try { localStorage.setItem('shopigo_store_address', resolvedCity); } catch {}
-            }
-          } else if (res.status === 401 || res.status === 403 || d?.rejected) {
-            cloudRejected = true;
-          }
-        } catch {}
-      }
-      if (cloudRejected) {
-        throw err;
-      }
-      const isCustomAdmin = u === 'admin' && customPwd && p === customPwd;
-      const isMasterAdmin = u === 'admin' && !customPwd && p === 'admin123';
-      const isOwner = u === 'owner' && p === 'owner123';
-      const isCashier = u === 'cashier' && p === 'cashier123';
-      const isBooker = (u === 'booker' || u === 'order_booker') && p === 'booker123';
-      const isManager = u === 'manager' && p === 'manager123';
-      if (cloudMatched || isCustomAdmin || isMasterAdmin || isOwner || isCashier || isBooker || isManager) {
-        const role = cloudProfile?.role || (isCashier ? 'cashier' : isBooker ? 'order_booker' : isManager ? 'manager' : 'admin');
-        data = {
-          token: `shopigo_cloud_jwt_${u}_${Date.now()}`,
-          user: {
-            id: `usr_${u || 'admin'}`,
-            username: cloudProfile?.username || username.trim(),
-            role,
-            tenant_id: getShopigoTenantDomain(),
-            branch_id: 'br_main',
-            phone: cloudProfile?.tenant?.phone || '+92 303 7700067',
-          },
-        };
-      } else {
-        throw err;
-      }
-    }
+    const data = await authApi.login(username, password);
     if (!data?.token) throw new Error('LOGIN_FAILED');
+    // Provision/refresh the offline verifier (salted hash only — the
+    // password itself is never stored).
+    try {
+      await provisionOfflineVerifier(username, password, data.user || null);
+    } catch {
+      /* offline login simply stays unavailable until next online login */
+    }
     try {
       localStorage.setItem(TOKEN_KEY, data.token);
       localStorage.setItem(USER_KEY, JSON.stringify(data.user || null));
+      if (data.user?.tenant_id != null) {
+        localStorage.setItem('shopigo_tenant_id', String(data.user.tenant_id));
+      }
+      // Remembered-user tile for smart PIN login (name/role only — never
+      // a credential; the PIN is always verified server-side).
+      if (data.user?.username) {
+        localStorage.setItem('shopigo_last_user', JSON.stringify({
+          username: data.user.username,
+          name: data.user.name || data.user.username,
+          role: data.user.role || '',
+        }));
+      }
+      // Legacy plaintext password storage from older builds: purge it.
+      localStorage.removeItem('shopigo_admin_custom_pwd');
     } catch {
       /* noop */
     }
