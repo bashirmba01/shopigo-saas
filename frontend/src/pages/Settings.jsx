@@ -1610,7 +1610,7 @@ export default function Settings() {
                         <button
                           type="button"
                           onClick={() => switchBusinessSuite(bm)}
-                          className="text-[11px] font-bold text-accent hover:underline cursor-pointer bg-accent/10 px-2 py-0.5 rounded-lg"
+                          className="text-[11px] font-bold text-accent-strong hover:underline cursor-pointer bg-accent/10 px-2 py-0.5 rounded-lg"
                         >
                           {lang === 'ur' ? 'تبدیل کریں ←' : 'Switch Mode →'}
                         </button>
@@ -2557,7 +2557,7 @@ export default function Settings() {
                           <button
                             type="button"
                             onClick={() => openEdit(u)}
-                            className="text-sm font-bold text-accent hover:underline me-4"
+                            className="text-sm font-bold text-accent-strong hover:underline me-4"
                           >
                             {t('common.edit')}
                           </button>
@@ -2806,7 +2806,7 @@ export default function Settings() {
                         <td className="py-2.5 px-3 text-right">
                           <button
                             onClick={() => autoBackupService.downloadSnapshotFile(s.filename, s.jsonData)}
-                            className="font-bold text-accent hover:underline me-3"
+                            className="font-bold text-accent-strong hover:underline me-3"
                           >
                             Download
                           </button>
