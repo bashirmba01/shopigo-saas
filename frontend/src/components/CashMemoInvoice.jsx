@@ -1,4 +1,5 @@
 import { fmtRs, getCurrencySymbol, assetUrl } from '../api';
+import { logoScaleFromSettings, scaledLogoDims } from '../utils/logo.js';
 
 /**
  * DEFAULT CONFIGURATION PRESETS FOR DIFFERENT BUSINESS TYPES
@@ -214,6 +215,7 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
   const s = sale;
   const logoPath = store?.store_logo || store?.logo_url || store?.school_logo || store?.logo || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_logo'));
   const showLogo = store?.logo_enabled !== false && !!logoPath;
+  const logoDims = scaledLogoDims(120, 48, logoScaleFromSettings(store));
 
   const distributorName = store?.store_name || store?.distributor_name || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_name')) || 'Shopigo Store';
   const distributorAddress = store?.store_address || store?.distributor_address || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_address')) || '';
@@ -342,7 +344,7 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
         </h1>
         {showLogo && (
           <div className="absolute right-0 top-1 hidden sm:block">
-            <img src={assetUrl(logoPath)} alt="Logo" className="max-h-12 max-w-[120px] object-contain" />
+            <img src={assetUrl(logoPath)} alt="Logo" className="object-contain" style={{ height: logoDims.height, maxWidth: logoDims.width }} />
           </div>
         )}
       </div>

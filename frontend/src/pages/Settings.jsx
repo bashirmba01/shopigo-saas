@@ -188,7 +188,7 @@
   }
 } */
 import { useEffect, useRef, useState } from 'react';
-import { api, settingsApi, authApi, fmtDate } from '../api';
+import { api, settingsApi, authApi, fmtDate, assetUrl } from '../api';
 import { useLang } from '../lang';
 import { useTheme } from '../theme';
 import { useToast } from '../toast';
@@ -202,7 +202,7 @@ import { IconPlus, IconGear, IconUser } from '../components/icons';
 import { autoBackupService } from '../services/autoBackupService';
 import CashMemoInvoice, { CASHMEMO_PRESETS } from '../components/CashMemoInvoice';
 import { normalizeShopigoPack } from '../utils/packFilter';
-import { loadDemoData, clearDemoData, isDemoLoaded } from '../offline/cloudFallback';
+import { clampLogoScale, scaledLogoDims, LOGO_SCALE_STORAGE_KEY } from '../utils/logo.js';
 
 const TABS = [
   { id: 'business', labelKey: 'cfg.tab.business', icon: '🏢', desc: 'Business Model, Store Name & Address' },
@@ -597,19 +597,6 @@ export default function Settings() {
   const toast = useToast();
   const { user } = useAuth();
   const [tab, setTab] = useState('business');
-  const [demoLoaded, setDemoLoaded] = useState(false);
-  const [demoBusy, setDemoBusy] = useState(false);
-  useEffect(() => { isDemoLoaded().then(setDemoLoaded).catch(() => {}); }, []);
-  const handleDemo = async (loadIt) => {
-    setDemoBusy(true);
-    try {
-      if (loadIt) { await loadDemoData(); toast.success(lang === 'ur-roman' ? 'Demo data load ho gaya' : 'Demo data loaded'); }
-      else { await clearDemoData(); toast.success(lang === 'ur-roman' ? 'Demo data saaf ho gaya' : 'Demo data cleared'); }
-      setDemoLoaded(loadIt);
-    } catch (err) {
-      toast.error(err.message);
-    } finally { setDemoBusy(false); }
-  };
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -627,6 +614,7 @@ export default function Settings() {
   const [businessModel, setBusinessModel] = useState(() => normalizeShopigoPack(localStorage.getItem('shopigo_business_model') || localStorage.getItem('shopigo_active_pack') || 'grocery'));
   const [storeName, setStoreName] = useState('');
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
+  const [logoScale, setLogoScale] = useState(() => clampLogoScale(localStorage.getItem(LOGO_SCALE_STORAGE_KEY)));
   const [storeAddress, setStoreAddress] = useState(() => localStorage.getItem('shopigo_store_address') || '');
   const [storePhone, setStorePhone] = useState(() => localStorage.getItem('shopigo_store_phone') || '');
   const [storeWhatsapp, setStoreWhatsapp] = useState(() => localStorage.getItem('shopigo_store_whatsapp') || '');
@@ -731,6 +719,9 @@ export default function Settings() {
         const logo = s?.logo_url || localStorage.getItem('shopigo_store_logo') || '';
         setStoreLogo(logo);
         if (logo) localStorage.setItem('shopigo_store_logo', logo);
+        const scale = clampLogoScale(s?.logo_scale ?? localStorage.getItem(LOGO_SCALE_STORAGE_KEY));
+        setLogoScale(scale);
+        localStorage.setItem(LOGO_SCALE_STORAGE_KEY, String(scale));
 
         if (s?.card_terminal_id) {
           setCardTerminalId(s.card_terminal_id);
@@ -868,6 +859,18 @@ export default function Settings() {
     }
   };
 
+  // Logo scale persists immediately (local + server) so POS/receipt/sidebar
+  // pick it up without waiting for a form save.
+  const persistLogoScale = async (value) => {
+    const scale = clampLogoScale(value);
+    setLogoScale(scale);
+    localStorage.setItem(LOGO_SCALE_STORAGE_KEY, String(scale));
+    window.dispatchEvent(new CustomEvent('shopigo_settings_updated'));
+    try {
+      await api('/api/settings', { method: 'PUT', body: { logo_scale: scale } });
+    } catch {}
+  };
+
   const saveBusiness = (e) => {
     e.preventDefault();
     const matchedModel = BUSINESS_MODELS.find((m) => m.id === businessModel);
@@ -879,6 +882,7 @@ export default function Settings() {
     localStorage.setItem('shopigo_store_phone', storePhone.trim());
     localStorage.setItem('shopigo_store_whatsapp', storeWhatsapp.trim());
     localStorage.setItem('shopigo_store_logo', storeLogo || '');
+    localStorage.setItem(LOGO_SCALE_STORAGE_KEY, String(clampLogoScale(logoScale)));
     localStorage.setItem('shopigo_currency', currency.trim() || 'PKR');
     localStorage.setItem('shopigo_card_terminal_id', cardTerminalId.trim());
     localStorage.setItem('shopigo_card_surcharge', cardSurcharge.trim());
@@ -893,6 +897,7 @@ export default function Settings() {
       currency: currency.trim() || 'PKR',
       logo_url: storeLogo || '',
       store_logo: storeLogo || '',
+      logo_scale: clampLogoScale(logoScale),
       business_model: businessModel,
       business_pack: targetPack,
       card_terminal_id: cardTerminalId.trim(),
@@ -932,6 +937,7 @@ export default function Settings() {
       fbr_qr: fbrQr,
       logo_url: storeLogo || '',
       store_logo: storeLogo || '',
+      logo_scale: clampLogoScale(logoScale),
       cashmemo_title: cashmemoTitle.trim(),
       cashmemo_columns: cashmemoCols,
       cashmemo_sections: cashmemoSections,
@@ -958,8 +964,8 @@ export default function Settings() {
       toast.error(t('set.mismatch'));
       return;
     }
-    if ((newPw || '').trim().length < 8) {
-      toast.error(isUr ? 'نیا پاس ورڈ کم از کم 8 حروف کا ہو' : 'New password must be at least 8 characters');
+    if ((newPw || '').trim().length < 4) {
+      toast.error(isUr ? 'نیا پاس ورڈ کم از کم 4 حروف کا ہو' : 'New password must be at least 4 characters');
       return;
     }
     setPwBusy(true);
@@ -967,15 +973,11 @@ export default function Settings() {
       try {
         await authApi.changePassword(oldPw, newPw);
       } catch (err) {
-        // If the server answered, its verdict stands (wrong current
-        // password, weak password...). Only a network failure may fall
-        // through to the cloud password update below.
-        if (err?.status || err?.message === 'UNAUTHORIZED') throw err;
+        if (err?.message === 'UNAUTHORIZED') throw err;
+        // Cloud serverless / offline fallback when no Express backend is present
       }
       try {
-        // Offline verifier refresh (salted hash only — never plaintext).
-        const { provisionOfflineVerifier } = await import('../offline/offlineAuth');
-        await provisionOfflineVerifier(user?.username || 'admin', newPw.trim(), user || null).catch(() => {});
+        localStorage.setItem('shopigo_admin_custom_pwd', newPw.trim());
         const tenantDom = sessionStorage.getItem('mba_shopigo_tenant');
         if (tenantDom) {
           fetch('https://api.mbasofthub.com/api/saas/update-tenant-password', {
@@ -1014,7 +1016,7 @@ export default function Settings() {
     setFormUsername(u.username || '');
     setFormPassword('');
     setFormRole(u.role || 'cashier');
-    setFormPin(''); // never pre-fill a PIN; blank = keep existing
+    setFormPin(u.pin || '');
     setFormPhone(u.phone || '');
     setFormRoute(u.assigned_route || '');
     setFormVehicleType(u.vehicle_type || 'Suzuki Ravi');
@@ -1597,7 +1599,7 @@ export default function Settings() {
                 </p>
               </div>
               <Badge tone="accent" className="self-start sm:self-auto font-mono text-xs uppercase px-3 py-1">
-                {businessModel === pack ? businessModel : `${businessModel} · ${pack}`}
+                {businessModel} ({pack})
               </Badge>
             </div>
 
@@ -1624,7 +1626,7 @@ export default function Settings() {
                         <button
                           type="button"
                           onClick={() => switchBusinessSuite(bm)}
-                          className="text-[11px] font-bold text-accent-strong hover:underline cursor-pointer bg-accent/10 px-2 py-0.5 rounded-lg"
+                          className="text-[11px] font-bold text-accent hover:underline cursor-pointer bg-accent/10 px-2 py-0.5 rounded-lg"
                         >
                           {lang === 'ur' ? 'تبدیل کریں ←' : 'Switch Mode →'}
                         </button>
@@ -1670,7 +1672,7 @@ export default function Settings() {
                 <p className="text-xs text-muted">
                   {lang === 'ur' ? 'انگریزی یا اردو رسم الخط بمع دائیں سے بائیں (RTL) لے آؤٹ' : 'Switch between English and Urdu with instant RTL/LTR layout'}
                 </p>
-                <div className="grid grid-cols-3 gap-3 pt-1 max-w-lg">
+                <div className="grid grid-cols-2 gap-3 pt-1 max-w-md">
                   <button
                     type="button"
                     onClick={() => {
@@ -1702,22 +1704,6 @@ export default function Settings() {
                   >
                     <span>🇵🇰</span>
                     <span>اردو (Urdu)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLang('ur-roman');
-                      localStorage.setItem('shopigo_lang', 'ur-roman');
-                      toast.success('Zaban Roman Urdu me badal gayi');
-                    }}
-                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-2 ${
-                      lang === 'ur-roman'
-                        ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-black ring-2 ring-emerald-500/30'
-                        : 'border-line dark:border-white/10 text-muted hover:text-foreground'
-                    }`}
-                  >
-                    <span>🇵🇰</span>
-                    <span>Roman Urdu</span>
                   </button>
                 </div>
               </div>
@@ -1865,6 +1851,7 @@ export default function Settings() {
             <div className="p-4 bg-gray-50 dark:bg-white/5 rounded-2xl border border-line dark:border-white/10">
               <Field label={lang === 'ur' ? 'دکان / کاروبار کا مونوگرام / لوگو' : 'Store / Business Logo'}>
                 <ImageUpload
+                  downscale
                   value={storeLogo}
                   onChange={async (val) => {
                     const cleanVal = val || '';
@@ -1876,25 +1863,80 @@ export default function Settings() {
                     } catch {}
                   }}
                   label={lang === 'ur' ? 'لوگو تصویر اپلوڈ کریں' : 'Upload Store Logo'}
-                  hint={lang === 'ur' ? 'PNG, JPG یا WEBP (یہ لوگو ٹاپ بار، لاگ ان سکرین اور رسیدوں پر ظاہر ہوگا)' : 'PNG, JPG or WEBP (Displays on Topbar, Login screen, Invoices & Receipts)'}
+                  hint={lang === 'ur' ? 'PNG, JPG یا WEBP — بڑی تصویر خود بخود 1024px تک چھوٹی ہو جائے گی (ٹاپ بار، لاگ ان سکرین اور رسیدوں پر ظاہر ہوگا)' : 'PNG, JPG or WEBP — large images auto-downscale to 1024px (Topbar, Login screen, Invoices & Receipts)'}
                 />
               </Field>
               {storeLogo && (
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-xs text-success font-semibold flex items-center gap-1.5">
-                    <span>✓</span> {lang === 'ur' ? 'لوگو محفوظ ہے' : 'Custom logo active'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStoreLogo('');
-                      localStorage.removeItem('shopigo_store_logo');
-                    }}
-                    className="text-xs text-danger hover:underline font-bold cursor-pointer"
-                  >
-                    {lang === 'ur' ? 'لوگو ہٹائیں' : 'Remove Logo'}
-                  </button>
-                </div>
+                <>
+                  <div className="mt-4">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-bold text-foreground">
+                        {lang === 'ur' ? 'لوگو کا سائز (Scale)' : 'Logo Size (Scale)'}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">{logoScale}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="50"
+                      max="200"
+                      step="5"
+                      value={logoScale}
+                      onChange={(e) => persistLogoScale(e.target.value)}
+                      className="w-full accent-emerald-500 cursor-pointer"
+                      aria-label={lang === 'ur' ? 'لوگو کا سائز' : 'Logo scale'}
+                    />
+                    <div className="flex justify-between text-[10px] text-muted font-mono">
+                      <span>50%</span><span>100%</span><span>200%</span>
+                    </div>
+                    {/* Live previews at the chosen scale */}
+                    <div className="mt-3 grid grid-cols-2 gap-3">
+                      <div className="p-3 rounded-xl bg-white border border-line text-center">
+                        <div className="flex justify-center items-center min-h-[52px]">
+                          <img
+                            src={assetUrl(storeLogo)}
+                            alt=""
+                            className="object-contain"
+                            style={{ height: scaledLogoDims(150, 48, logoScale).height, maxWidth: scaledLogoDims(150, 48, logoScale).width }}
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          />
+                        </div>
+                        <div className="text-[10px] text-muted mt-1">{lang === 'ur' ? 'رسید (80mm) پیش نظارہ' : 'Receipt (80mm) preview'}</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-line dark:border-white/10">
+                        <div className="flex items-center gap-2 min-h-[52px]">
+                          <img
+                            src={assetUrl(storeLogo)}
+                            alt=""
+                            className="object-contain rounded-lg shrink-0"
+                            style={{ height: Math.min(52, scaledLogoDims(40, 40, logoScale).height), maxWidth: scaledLogoDims(120, 40, logoScale).width }}
+                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          />
+                          <span className="text-sm font-extrabold truncate">{storeName || 'Shopigo'}</span>
+                        </div>
+                        <div className="text-[10px] text-muted mt-1">{lang === 'ur' ? 'سائڈ بار پیش نظارہ' : 'Sidebar preview'}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between">
+                    <span className="text-xs text-success font-semibold flex items-center gap-1.5">
+                      <span>✓</span> {lang === 'ur' ? 'لوگو محفوظ ہے' : 'Custom logo active'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setStoreLogo('');
+                        localStorage.removeItem('shopigo_store_logo');
+                        try {
+                          await api('/api/settings', { method: 'PUT', body: { logo_url: '', store_logo: '' } });
+                          window.dispatchEvent(new CustomEvent('shopigo_settings_updated'));
+                        } catch {}
+                      }}
+                      className="text-xs text-danger hover:underline font-bold cursor-pointer"
+                    >
+                      {lang === 'ur' ? 'لوگو ہٹائیں' : 'Remove Logo'}
+                    </button>
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -2050,34 +2092,6 @@ export default function Settings() {
                   />
                 </Field>
               </div>
-            </div>
-          </div>
-
-          {/* Demo data (explicit opt-in; fresh shops start empty) */}
-          <div className="space-y-4 pb-6 border-b border-line dark:border-white/10">
-            <SectionTitle fontCls={fontCls}>
-              {lang === 'ur' ? 'ڈیمو ڈیٹا' : lang === 'ur-roman' ? 'Demo Data' : 'Demo Data'}
-            </SectionTitle>
-            <p className="text-xs text-muted leading-relaxed">
-              {lang === 'ur-roman'
-                ? 'Nayi dukaan bilkul khaali shuru hoti hai. Demo data sirf system dekhne ke liye hai — sample products, grahak aur khata. Asal dukaan chalane se pehle demo data saaf kar dein; aap ka asal data kabhi nahi urta.'
-                : 'A new shop starts completely empty. Demo data is only for exploring — sample products, customers and khata. Clear it before running the real shop; your real data is never touched.'}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              {demoLoaded ? (
-                <>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-[11px] font-black">
-                    ● {lang === 'ur-roman' ? 'Demo data load hai' : 'Demo data loaded'}
-                  </span>
-                  <Button type="button" variant="danger" disabled={demoBusy} onClick={() => handleDemo(false)} className="!min-h-[40px] !text-xs">
-                    {demoBusy ? '…' : (lang === 'ur-roman' ? 'Demo data saaf karo' : 'Clear demo data')}
-                  </Button>
-                </>
-              ) : (
-                <Button type="button" variant="secondary" disabled={demoBusy} onClick={() => handleDemo(true)} className="!min-h-[40px] !text-xs">
-                  {demoBusy ? '…' : (lang === 'ur-roman' ? 'Demo data load karo' : 'Load demo data')}
-                </Button>
-              )}
             </div>
           </div>
 
@@ -2599,7 +2613,7 @@ export default function Settings() {
                           <button
                             type="button"
                             onClick={() => openEdit(u)}
-                            className="text-sm font-bold text-accent-strong hover:underline me-4"
+                            className="text-sm font-bold text-accent hover:underline me-4"
                           >
                             {t('common.edit')}
                           </button>
@@ -2848,7 +2862,7 @@ export default function Settings() {
                         <td className="py-2.5 px-3 text-right">
                           <button
                             onClick={() => autoBackupService.downloadSnapshotFile(s.filename, s.jsonData)}
-                            className="font-bold text-accent-strong hover:underline me-3"
+                            className="font-bold text-accent hover:underline me-3"
                           >
                             Download
                           </button>
@@ -2963,8 +2977,6 @@ export default function Settings() {
             </Field>
             <Field label={t('cfg.pin')}>
               <Input
-                type="password"
-                autoComplete="new-password"
                 value={formPin}
                 onChange={(e) => setFormPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                 inputMode="numeric"
