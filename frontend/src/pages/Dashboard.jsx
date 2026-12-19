@@ -404,11 +404,11 @@ export default function Dashboard() {
       </div>
 
       {/* ── 6-CARD EXECUTIVE KPI GRID (Pharmigo Executive Style - Clean & Uncluttered) ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4">
+      <div className="grid gap-3 sm:gap-4 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]">
         {/* Card 1: Gross Sales / Today Revenue */}
         <Link
           to="/reports"
-          className="glass-card kpi-card kpi-grad kpi-grad-emerald card-rise card-rise-1 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-emerald-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-emerald card-rise card-rise-1 rounded-2xl p-4 lg:p-5 border min-w-0 border-line dark:border-white/10 hover:border-emerald-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-emerald-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -438,7 +438,7 @@ export default function Dashboard() {
         {/* Card 2: Net Profit & Loss */}
         <Link
           to="/reports"
-          className="glass-card kpi-card kpi-grad kpi-grad-cyan card-rise card-rise-2 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-cyan-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-cyan card-rise card-rise-2 rounded-2xl p-4 lg:p-5 border min-w-0 border-line dark:border-white/10 hover:border-cyan-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-cyan-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -476,7 +476,7 @@ export default function Dashboard() {
         {/* Card 3: Stock Asset Value */}
         <Link
           to="/products"
-          className="glass-card kpi-card kpi-grad kpi-grad-blue card-rise card-rise-3 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-blue-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-blue card-rise card-rise-3 rounded-2xl p-4 lg:p-5 border min-w-0 border-line dark:border-white/10 hover:border-blue-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-blue-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -503,7 +503,7 @@ export default function Dashboard() {
         {/* Card 4: Customer Khata Receivables (پیسے لینے ہیں) */}
         <Link
           to="/customers"
-          className="glass-card kpi-card kpi-grad kpi-grad-gold card-rise card-rise-4 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-[#d4af37]/60 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-gold card-rise card-rise-4 rounded-2xl p-4 lg:p-5 border min-w-0 border-line dark:border-white/10 hover:border-[#d4af37]/60 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-amber-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -527,7 +527,7 @@ export default function Dashboard() {
         {/* Card 5: Supplier Payables (پیسے دینے ہیں) */}
         <Link
           to="/suppliers"
-          className="glass-card kpi-card kpi-grad kpi-grad-rose card-rise card-rise-5 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-rose-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-rose card-rise card-rise-5 rounded-2xl p-4 lg:p-5 border min-w-0 border-line dark:border-white/10 hover:border-rose-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-rose-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
@@ -539,10 +539,10 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="text-2xl font-black text-rose-600 dark:text-rose-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
+            <div className="text-2xl font-black text-rose-700 dark:text-rose-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
               {fmtRs(totalPayables)}
             </div>
-            <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium mt-1.5 flex items-center gap-1 group-hover:underline truncate">
+            <p className="text-[11px] text-rose-700 dark:text-rose-400 font-medium mt-1.5 flex items-center gap-1 group-hover:underline truncate">
               <span>{`${supplierList.filter(s => Number(s.balance || s.payable) > 0).length} ${t('dash.vendors')}`}</span>
             </p>
           </div>
@@ -551,7 +551,7 @@ export default function Dashboard() {
         {/* Card 6: Counter Cash & Bank Liquidity */}
         <Link
           to="/day-close"
-          className="glass-card kpi-card kpi-grad kpi-grad-violet card-rise card-rise-6 rounded-2xl p-4 lg:p-5 border border-line dark:border-white/10 hover:border-purple-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
+          className="glass-card kpi-card kpi-grad kpi-grad-violet card-rise card-rise-6 rounded-2xl p-4 lg:p-5 border min-w-0 border-line dark:border-white/10 hover:border-purple-500/50 transition-all group relative overflow-hidden shadow-xs hover:shadow-md cursor-pointer block space-y-3"
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-purple-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
