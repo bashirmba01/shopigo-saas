@@ -120,7 +120,7 @@ export default function LicenseExpired() {
 
             <Link
               to="/login"
-              className="text-sm font-bold text-accent-dark dark:text-accent hover:underline"
+              className="text-sm font-bold text-accent-dark dark:text-accent-strong hover:underline"
             >
               ← Back to login
             </Link>
