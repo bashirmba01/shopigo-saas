@@ -487,9 +487,9 @@ export default function TeacherPortal() {
 
                     <div className="flex items-center gap-1.5">
                       {[
-                        { code: 'Present', label: 'P', color: 'bg-emerald-500 text-white' },
-                        { code: 'Absent', label: 'A', color: 'bg-rose-500 text-white' },
-                        { code: 'Late', label: 'L', color: 'bg-amber-500 text-white' },
+                        { code: 'Present', label: 'P', color: 'bg-emerald-700 text-white' },
+                        { code: 'Absent', label: 'A', color: 'bg-rose-600 text-white' },
+                        { code: 'Late', label: 'L', color: 'bg-amber-600 text-white' },
                         { code: 'Leave', label: 'Lv', color: 'bg-blue-500 text-white' },
                       ].map((btn) => (
                         <button
