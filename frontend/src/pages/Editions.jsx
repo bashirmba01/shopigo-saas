@@ -1,6 +1,7 @@
 /* NAV: path=/editions labelKey=ed.title roles=public packs=all */
 import { useEffect, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useTheme } from '../theme';
 import { useAuth } from '../auth';
 import { api } from '../api';
 import { useLang } from '../lang';
@@ -168,7 +169,16 @@ export default function Editions() {
   const isUr = lang === 'ur';
   const fc = isUr ? 'font-urdu' : '';
 
-  const [selectedPack, setSelectedPack] = useState('shopigo');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { dark: themeDark, setTheme } = useTheme();
+  const packFromUrl = searchParams.get('pack');
+  const [selectedPack, setSelectedPackState] = useState(
+    EDITIONS.some((e) => e.id === packFromUrl) ? packFromUrl : 'shopigo'
+  );
+  const setSelectedPack = (id) => {
+    setSelectedPackState(id);
+    setSearchParams({ pack: id }, { replace: true });
+  };
   const [editionInfo, setEditionInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [licenseKey, setLicenseKey] = useState('');
@@ -184,7 +194,7 @@ export default function Editions() {
   useEffect(() => {
     let alive = true;
     api('/api/license/edition-info')
-      .then((res) => { if (alive && res && res.ok) { setEditionInfo(res); if (res.active_pack) setSelectedPack(res.active_pack); } })
+      .then((res) => { if (alive && res && res.ok) { setEditionInfo(res); if (!packFromUrl && res.active_pack && EDITIONS.some((e) => e.id === res.active_pack)) setSelectedPackState(res.active_pack); } })
       .catch(() => {})
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -192,6 +202,40 @@ export default function Editions() {
 
   const currentEdition = EDITIONS.find((e) => e.id === selectedPack) || EDITIONS[0];
   const acc = getAccentClasses(currentEdition.accent);
+
+  const [trialForm, setTrialForm] = useState({ ownerName: '', shopName: '', phone: '', city: '', password: '' });
+  const [trialResult, setTrialResult] = useState(null);
+  const PACK_PRODUCT_CODE = { pharmacy: 'PHM', academic: 'SCH', hospitality: 'RES', shopigo: 'SHP' };
+  const handleSaasTrialSignup = async (e) => {
+    e.preventDefault();
+    setStartingTrial(true);
+    setTrialResult(null);
+    try {
+      const res = await fetch('https://api.mbasofthub.com/api/saas/demo-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productCode: PACK_PRODUCT_CODE[selectedPack] || 'SHP',
+          ownerName: trialForm.ownerName.trim(),
+          shopName: trialForm.shopName.trim(),
+          phone: trialForm.phone.trim(),
+          city: trialForm.city.trim(),
+          adminUsername: 'admin',
+          adminPassword: trialForm.password,
+          planInterest: '1-Month Free Trial',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || 'Signup failed. Please retry.');
+      setTrialResult(data);
+      if (data.portalReady) toast.success(isUr ? '🎉 آپ کا 30 دن کا مفت ٹرائل پورٹل تیار ہے!' : '🎉 Your 30-day free trial portal is ready!');
+      else toast.success(isUr ? 'درخواست موصول ہو گئی — منظوری کے بعد پورٹل فعال ہوگا۔' : 'Request received — your portal activates after approval.');
+    } catch (err) {
+      toast.error(err.message || 'Signup failed');
+    } finally {
+      setStartingTrial(false);
+    }
+  };
 
   const handleStartTrial = async () => {
     if (editionInfo && editionInfo.trial_used) {
@@ -324,7 +368,7 @@ export default function Editions() {
   };
 
   return (
-    <div className="preserve-dark min-h-screen w-full relative overflow-x-hidden bg-gradient-to-br from-[#0c1e3f] via-[#132c57] to-[#0a1833]">
+    <div className="editions-root min-h-screen w-full relative overflow-x-hidden bg-gradient-to-br from-[#0c1e3f] via-[#132c57] to-[#0a1833]">
       {/* ── HEADER ─────────────────────────────────────────────────── */}
       <header className="sticky top-0 z-30 bg-[#061533]/95 backdrop-blur-md border-b border-blue-200/15 px-3 sm:px-8 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -342,6 +386,14 @@ export default function Editions() {
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => setTheme(themeDark ? 'light' : 'awais')}
+            className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+            aria-label={themeDark ? 'Light mode' : 'Dark mode'}
+          >
+            <span aria-hidden>{themeDark ? '☀️' : '🌙'}</span>
+            <span className="hidden sm:inline">{themeDark ? (isUr ? 'روشن' : 'Light') : (isUr ? 'تاریک' : 'Dark')}</span>
+          </button>
           <button
             onClick={() => setLang(isUr ? 'en' : 'ur')}
             className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
@@ -424,11 +476,11 @@ export default function Editions() {
                 </div>
                 <div className="pt-3 border-t border-white/10">
                   <div className="flex items-baseline justify-between">
-                    <span className="text-[10px] text-slate-400 uppercase font-bold">Lifetime Offline</span>
+                    <span className="text-[10px] text-slate-400 uppercase font-bold">{isUr ? 'تاحیات آف لائن' : 'Lifetime Offline'}</span>
                     <span className="font-black text-sm text-emerald-400 font-mono">{ed.priceLifetime}</span>
                   </div>
                   <div className="flex items-baseline justify-between mt-1">
-                    <span className="text-[10px] text-slate-400 uppercase">Monthly Cloud</span>
+                    <span className="text-[10px] text-slate-400 uppercase">{isUr ? 'ماہانہ کلاؤڈ' : 'Monthly Cloud'}</span>
                     <span className="text-xs text-slate-200 font-mono font-bold">{ed.priceSaas}</span>
                   </div>
                 </div>
@@ -462,12 +514,12 @@ export default function Editions() {
             </div>
             <div className="flex items-center gap-6 bg-white/5 p-4 rounded-2xl border border-white/10 self-start lg:self-auto shrink-0">
               <div>
-                <span className="block text-[10px] uppercase font-bold text-slate-400">Offline Lifetime</span>
+                <span className="block text-[10px] uppercase font-bold text-slate-400">{isUr ? 'آف لائن تاحیات' : 'Offline Lifetime'}</span>
                 <span className="font-black text-lg text-emerald-400 font-mono">{currentEdition.priceLifetime}</span>
               </div>
               <div className="h-8 w-px bg-white/10" />
               <div>
-                <span className="block text-[10px] uppercase font-bold text-slate-400">Monthly Cloud</span>
+                <span className="block text-[10px] uppercase font-bold text-slate-400">{isUr ? 'ماہانہ کلاؤڈ' : 'Monthly Cloud'}</span>
                 <span className="font-black text-lg text-slate-200 font-mono">{currentEdition.priceSaas}</span>
               </div>
             </div>
@@ -495,7 +547,7 @@ export default function Editions() {
             <div className="rounded-2xl p-6 bg-gradient-to-br from-emerald-950/40 to-teal-950/20 border border-emerald-500/30 space-y-4 flex flex-col justify-between">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Option 1 · 1-Month Web Trial (1/IP)</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">{isUr ? 'آپشن 1 · 1 ماہ ویب ٹرائل (فی IP ایک)' : 'Option 1 · 1-Month Web Trial (1/IP)'}</span>
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold">
                     {isUr ? '1 ماہ مفت آزمائش' : 'Free 30 Days · Then $5/mo'}
                   </span>
@@ -510,12 +562,46 @@ export default function Editions() {
                 </p>
               </div>
               <div className="pt-2">
+                {!trialResult ? (
+                  <form onSubmit={handleSaasTrialSignup} className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input required minLength={2} value={trialForm.ownerName} onChange={(e) => setTrialForm({ ...trialForm, ownerName: e.target.value })} placeholder={isUr ? 'آپ کا نام' : 'Your name'} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/70 border border-slate-700 focus:border-emerald-500 text-white placeholder:text-slate-500 text-xs font-semibold outline-none" />
+                      <input required minLength={2} value={trialForm.shopName} onChange={(e) => setTrialForm({ ...trialForm, shopName: e.target.value })} placeholder={isUr ? 'کاروبار / اسکول کا نام' : 'Business / school name'} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/70 border border-slate-700 focus:border-emerald-500 text-white placeholder:text-slate-500 text-xs font-semibold outline-none" />
+                      <input required minLength={6} value={trialForm.phone} onChange={(e) => setTrialForm({ ...trialForm, phone: e.target.value })} placeholder={isUr ? 'واٹس ایپ نمبر' : 'WhatsApp / mobile number'} dir="ltr" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/70 border border-slate-700 focus:border-emerald-500 text-white placeholder:text-slate-500 text-xs font-semibold outline-none" />
+                      <input value={trialForm.city} onChange={(e) => setTrialForm({ ...trialForm, city: e.target.value })} placeholder={isUr ? 'شہر' : 'City'} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/70 border border-slate-700 focus:border-emerald-500 text-white placeholder:text-slate-500 text-xs font-semibold outline-none" />
+                    </div>
+                    <input required type="password" minLength={8} value={trialForm.password} onChange={(e) => setTrialForm({ ...trialForm, password: e.target.value })} placeholder={isUr ? 'ایڈمن پاس ورڈ (کم از کم 8 حروف)' : 'Admin password (min 8 characters)'} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/70 border border-slate-700 focus:border-emerald-500 text-white placeholder:text-slate-500 text-xs font-semibold outline-none" />
+                    <button
+                      type="submit"
+                      disabled={startingTrial}
+                      className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-60 text-slate-950 font-black text-sm tracking-wider uppercase shadow-xl shadow-emerald-500/25 transition-all hover:scale-[1.01] flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      🚀 {startingTrial ? 'Creating...' : (isUr ? 'میرا 30 دن کا مفت ٹرائل پورٹل بنائیں' : 'Create My 30-Day Free Trial Portal')}
+                    </button>
+                  </form>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 space-y-2 text-xs">
+                    <p className="font-black text-emerald-300">{trialResult.portalReady ? (isUr ? '🎉 پورٹل تیار ہے!' : '🎉 Your portal is ready!') : (isUr ? 'درخواست موصول ہو گئی' : 'Request received')}</p>
+                    <p className="text-slate-300 leading-relaxed">{trialResult.message}</p>
+                    {trialResult.demoUrl && (
+                      <a href={trialResult.demoUrl} target="_blank" rel="noopener noreferrer" className="block font-mono font-bold text-emerald-300 hover:underline break-all" dir="ltr">{trialResult.demoUrl}</a>
+                    )}
+                    {trialResult.recoveryKey && (
+                      <p className="font-mono text-[11px] text-amber-300 break-all">Recovery Key: {trialResult.recoveryKey}</p>
+                    )}
+                    {trialResult.licenseKey && (
+                      <p className="font-mono text-[11px] text-amber-300 break-all">License Key: {trialResult.licenseKey}</p>
+                    )}
+                    {trialResult.expiresAt && <p className="text-slate-400">Trial valid till: {trialResult.expiresAt}</p>}
+                  </div>
+                )}
                 <button
+                  type="button"
                   onClick={handleStartTrial}
                   disabled={startingTrial}
-                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 disabled:opacity-60 text-slate-950 font-black text-sm tracking-wider uppercase shadow-xl shadow-emerald-500/25 transition-all hover:scale-[1.01] flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full mt-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs transition-all cursor-pointer disabled:opacity-60"
                 >
-                  🚀 {startingTrial ? 'Starting...' : (isUr ? '1 ماہ کا مفت ٹرائل ابھی شروع کریں' : 'Start 1-Month Free Trial Now')}
+                  {isUr ? 'آف لائن انسٹالر کا 7 دن کا ٹرائل (اس کمپیوٹر پر)' : 'Offline installer 7-day trial (this computer only)'}
                 </button>
                 <p className="text-[10px] text-slate-500 text-center mt-2 font-mono">
                   Device HWID: <span className="text-slate-400">{fullHwidDisplay}</span>
@@ -526,7 +612,7 @@ export default function Editions() {
             {/* OPTION 2: Permanent Lifetime License */}
             <div className="rounded-2xl p-6 bg-gradient-to-br from-indigo-950/50 to-slate-900/60 border border-indigo-500/30 space-y-4">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-widest text-indigo-300">Option 2 · Lifetime License</span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-indigo-300">{isUr ? 'آپشن 2 · تاحیات لائسنس' : 'Option 2 · Lifetime License'}</span>
                 <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold">
                   {isUr ? 'مستقل لائسنس' : 'Lifetime Offline'}
                 </span>
@@ -545,7 +631,7 @@ export default function Editions() {
               {/* HWID display */}
               <div className="p-3 rounded-xl bg-slate-950/70 border border-indigo-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <span className="block text-[10px] text-indigo-300 uppercase font-bold tracking-wider">PC/Machine HWID:</span>
+                  <span className="block text-[10px] text-indigo-300 uppercase font-bold tracking-wider">{isUr ? 'کمپیوٹر HWID:' : 'PC/Machine HWID:'}</span>
                   <span className="font-mono font-black text-sm text-indigo-200 select-all tracking-wider">{fullHwidDisplay}</span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -559,7 +645,7 @@ export default function Editions() {
                   <button
                     type="button"
                     onClick={openWhatsApp}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-sm flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm flex items-center gap-1 cursor-pointer"
                   >
                     💬 WhatsApp
                   </button>
@@ -572,14 +658,14 @@ export default function Editions() {
                   type="text"
                   value={licenseKey}
                   onChange={(e) => setLicenseKey(e.target.value.toUpperCase())}
-                  placeholder="MBA-CHK-FFFF-0103-38A2F1C0-7B4F9A"
+                  placeholder="MBA2-XXXX-XXXX-XXXX-XXXX"
                   dir="ltr"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 text-white font-mono text-xs text-center tracking-widest outline-none transition"
                 />
                 <button
                   onClick={handleActivateLicense}
                   disabled={activating || !licenseKey.trim()}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 text-white font-black text-sm shadow-lg shadow-indigo-500/25 transition-all cursor-pointer"
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:from-slate-700 disabled:to-slate-700 disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed text-white font-black text-sm shadow-lg shadow-indigo-500/25 transition-all cursor-pointer"
                 >
                   ⚡ {activating ? 'Verifying...' : (isUr ? 'مستقل لائسنس ایکٹیویٹ کریں' : 'Activate License & Lock Edition')}
                 </button>
@@ -604,9 +690,9 @@ export default function Editions() {
           <div className="flex items-center justify-center flex-wrap gap-3 text-[10px]" dir="ltr">
             <span>🛡️ 100% Data Guarantee</span>
             <span className="text-slate-700">•</span>
-            <span>📱 WhatsApp: <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-400 font-mono font-bold hover:underline">+92 303 7700067</a></span>
+            <span className="inline-flex items-center gap-1.5">📱 WhatsApp:<a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-400 font-mono font-bold hover:underline">+92 303 7700067</a></span>
             <span className="text-slate-700">•</span>
-            <span>✉️ <a href="mailto:mbasofthub@gmail.com" className="text-cyan-400 hover:underline">mbasofthub@gmail.com</a></span>
+            <span>✉️ <a href="mailto:support@mbasofthub.com" className="text-cyan-400 hover:underline">support@mbasofthub.com</a></span>
           </div>
         </div>
 
