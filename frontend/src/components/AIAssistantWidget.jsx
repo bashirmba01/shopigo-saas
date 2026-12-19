@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { api, productsApi } from '../api';
 import { db } from '../offline/db';
 import { useLang } from '../lang';
+import { useAuth } from '../auth';
 import { cx } from './ui';
 import { IconClipboard, IconX } from './icons';
 import CloudAiKeyPanel from './CloudAiKeyPanel';
@@ -25,11 +26,25 @@ import {
   unlockSaasAudio,
 } from '../services/saasAiClient';
 
+const PUBLIC_HELP_CHIPS = [
+  { labelEn: '🆓 How to start free trial?', labelUr: '🆓 فری ٹرائل کیسے شروع کروں؟', q: 'free trial kaise start karun?' },
+  { labelEn: '💰 Pricing & plans', labelUr: '💰 قیمتیں اور پلانز', q: 'pricing aur plans batao' },
+  { labelEn: '📦 Which edition for me?', labelUr: '📦 میرے لیے کون سا ایڈیشن؟', q: 'mere business ke liye konsa edition best hai?' },
+  { labelEn: '🔐 Login help', labelUr: '🔐 لاگ اِن مدد', q: 'login me masla aa raha hai, madad karein' },
+];
+
+function renderRichText(text) {
+  const str = String(text || '');
+  const parts = str.split(/\*\*([^*]+)\*\*/g);
+  return parts.map((part, i) => (i % 2 === 1 ? <strong key={i} className="font-black">{part}</strong> : part));
+}
+
 export default function AIAssistantWidget() {
   const { lang, setLang } = useLang();
   const isUrdu = lang === 'ur';
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const { isAuthed } = useAuth();
   const isPosPage = pathname === '/pos';
 
   // Active business pack detection
@@ -1075,6 +1090,20 @@ export default function AIAssistantWidget() {
 
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
+
+    // Pre-login: help-only mode. Business data/actions need a signed-in session.
+    if (!isAuthed) {
+      const helpText = /trial|ٹرائل|free/.test(lower)
+        ? (isUrdu ? 'مفت ٹرائل کے لیے Editions صفحے پر اپنا نام، کاروبار کا نام، واٹس ایپ نمبر اور پاس ورڈ لکھیں — آپ کا **30 دن کا مفت ٹرائل پورٹل** فوراً بن جائے گا۔' : 'To start a free trial, open the Editions page and enter your name, business name, WhatsApp number and a password — your **30-day free trial portal** is created instantly.')
+        : /price|pricing|قیمت|plan|پلان|cost/.test(lower)
+          ? (isUrdu ? 'ہر ایڈیشن کا **30 دن کا مفت ٹرائل** ہے، اس کے بعد **$5/ماہ** یا **$120 تاحیات لائسنس**۔ تفصیل Editions صفحے پر موجود ہے۔' : 'Every edition has a **30-day free trial**, then **$5/month** or a **$120 lifetime license**. See the Editions page for details.')
+          : /login|لاگ|password|پاس ورڈ|pin/.test(lower)
+            ? (isUrdu ? 'لاگ اِن کے لیے اپنا یوزر نام اور پاس ورڈ استعمال کریں، یا PIN ٹیب سے 4 ہندسوں کا پن درج کریں۔ پاس ورڈ بھول گئے ہیں تو "پاس ورڈ بھول گئے؟" سے ریکوری کی استعمال کریں۔' : 'Sign in with your username and password, or use the PIN tab with your 4-digit PIN. Forgot your password? Use the Recovery Key from the "Forgot password?" link.')
+            : (isUrdu ? 'میں لاگ اِن سے پہلے صرف عمومی رہنمائی دے سکتا ہوں (ٹرائل، قیمتیں، لاگ اِن مدد)۔ کاروباری ڈیٹا اور ایکشنز کے لیے براہِ کرم لاگ اِن کریں۔' : 'Before login I can only help with general guidance (trial, pricing, login help). For business data and actions, please sign in first.');
+      setMessages((prev) => [...prev, { id: `pub-${Date.now()}`, role: 'assistant', text: helpText, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -1763,14 +1792,14 @@ export default function AIAssistantWidget() {
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-sm font-black tracking-tight truncate">
+                    <h3 className="text-sm font-black tracking-tight leading-tight break-words">
                       {isUrdu ? packInfo.titleUr : packInfo.titleEn}
                     </h3>
                     <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase font-mono bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
                       Cloud AI · {aiMood}
                     </span>
                   </div>
-                  <span className="text-[10px] text-neutral-400 font-mono block truncate">
+                  <span className="text-[10px] text-neutral-400 font-mono block leading-tight break-words">
                     {brief?.has_gemini_key ? 'Gemini 2.0 Flash' : 'Native Business Engine'} • {packInfo.badge}
                   </span>
                 </div>
@@ -1878,7 +1907,7 @@ export default function AIAssistantWidget() {
             )}
 
             {/* Quick Live Snapshot Cards (Hidden when Settings open so chat is never squished) */}
-            {!showKeySettings && brief && (
+            {!showKeySettings && isAuthed && brief && (
               <div className="grid grid-cols-3 gap-2 p-2.5 bg-neutral-950/50 border-b border-neutral-800/80 text-xs shrink-0">
                 <div className="bg-neutral-900/90 p-2 rounded-xl border border-neutral-800/80 text-center">
                   <span className="text-[10px] text-neutral-400 block font-bold uppercase truncate">
@@ -1896,7 +1925,7 @@ export default function AIAssistantWidget() {
                     'text-sm font-black font-mono truncate block',
                     brief.low_stock_count > 0 ? 'text-amber-400' : 'text-emerald-400'
                   )}>
-                    {brief.low_stock_count} {isUrdu ? 'آئٹمز' : 'items'}
+                    {Number(brief.low_stock_count || 0)} {isUrdu ? 'آئٹمز' : 'items'}
                   </span>
                 </div>
                 <div className="bg-neutral-900/90 p-2 rounded-xl border border-neutral-800/80 text-center">
@@ -1954,13 +1983,13 @@ export default function AIAssistantWidget() {
 
             {/* Suggested Prompt Chips (Pack Aware) */}
             {!showKeySettings && (
-              <div className="flex items-center gap-1.5 p-2 overflow-x-auto border-b border-neutral-800 bg-neutral-900/60 custom-scrollbar shrink-0">
-                {packInfo.chips.map((chip, idx) => (
+              <div className="flex flex-wrap items-center gap-1.5 p-2 border-b border-neutral-800 bg-neutral-900/60 shrink-0">
+                {(isAuthed ? packInfo.chips : PUBLIC_HELP_CHIPS).map((chip, idx) => (
                   <button
                     key={idx}
-                    onClick={() => handleChipClick(chip)}
+                    onClick={() => { if (!isAuthed && chip.action) { setMessages((prev) => [...prev, { id: `pub-${Date.now()}`, role: 'assistant', text: isUrdu ? 'یہ سہولت لاگ اِن کے بعد دستیاب ہے۔ براہِ کرم پہلے لاگ اِن کریں یا مفت ٹرائل شروع کریں۔' : 'This is available after login. Please sign in first, or start a free trial from the Editions page.', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]); return; } handleChipClick(chip); }}
                     disabled={loading}
-                    className="px-2.5 py-1 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-[11px] font-bold whitespace-nowrap transition cursor-pointer shrink-0"
+                    className="px-2.5 py-1 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 text-[11px] font-bold whitespace-normal text-left transition cursor-pointer"
                   >
                     {isUrdu ? chip.labelUr : chip.labelEn}
                   </button>
@@ -1999,7 +2028,7 @@ export default function AIAssistantWidget() {
                       )}
 
                       <div className="whitespace-pre-wrap selection:bg-amber-500 selection:text-black">
-                        {m.text}
+                        {renderRichText(m.text)}
                       </div>
 
                       {/* Render Interactive Action Chips if provided by AI */}
@@ -2115,7 +2144,7 @@ export default function AIAssistantWidget() {
                   className={cx(
                     'w-10 h-10 rounded-xl flex items-center justify-center text-base border transition shrink-0 cursor-pointer',
                     isListening
-                      ? 'bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/30 animate-pulse'
+                      ? 'bg-rose-600 text-white border-rose-400 shadow-lg shadow-rose-500/30 animate-pulse'
                       : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border-neutral-700'
                   )}
                   title={isUrdu ? 'مائیکروفون پر بولیں' : 'Voice Input (Speak)'}
