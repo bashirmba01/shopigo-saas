@@ -263,20 +263,42 @@
     transform: translateX(-5px);
   }
 
-  /* Active Tab State - Crisp, High Contrast, Neon Glow */
+  /* Inactive Tab State - explicit fg/bg token pair (Round 15: a nav item
+     must stay readable in every state, incl. right after being active) */
+  .nav-item-inactive {
+    color: #334155;
+    background-color: transparent;
+  }
+  .nav-item-inactive:hover {
+    color: #0f172a;
+    background-color: #f1f5f9;
+    border-color: #e2e8f0;
+  }
+  .dark .nav-item-inactive {
+    color: #cbd5e1;
+    background-color: transparent;
+  }
+  .dark .nav-item-inactive:hover {
+    color: #ffffff;
+    background-color: #1e293b;
+    border-color: #334155;
+  }
+
+  /* Active Tab State - Crisp, High Contrast, Neon Glow.
+     Dark emerald gradient keeps white text >= 4.5:1 (WCAG AA). */
   .sidebar-tab-active,
   .neon-tab-active {
-    background: #059669 !important;
+    background: linear-gradient(135deg, #134e3a 0%, #0d3b2b 100%) !important;
     border: 1px solid #10b981 !important;
-    color: #ffffff !important;
+    color: #ecfdf5 !important;
     box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4), 0 0 14px rgba(16, 185, 129, 0.3) !important;
   }
 
   .dark .sidebar-tab-active,
   .dark .neon-tab-active {
-    background: #059669 !important;
+    background: linear-gradient(135deg, #134e3a 0%, #0d3b2b 100%) !important;
     border: 1px solid #10b981 !important;
-    color: #ffffff !important;
+    color: #ecfdf5 !important;
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5), 0 0 16px rgba(16, 185, 129, 0.35) !important;
   }
 
@@ -527,8 +549,11 @@ html:not(.dark) .bg-\[\#0c1116\]:not(.preserve-dark):not(.preserve-dark *) {
   background-color: #f8fafc !important;
 }
 
-html:not(.dark) .bg-slate-900:not(.preserve-dark):not(.preserve-dark *),
-html:not(.dark) .bg-neutral-900:not(.preserve-dark):not(.preserve-dark *),
+/* Buttons are excluded: a dark pill button (e.g. the Dashboard
+   Capsules/Spline toggle) must keep its dark bg so its white label
+   stays readable in light mode. */
+html:not(.dark) .bg-slate-900:not(.preserve-dark):not(.preserve-dark *):not(button),
+html:not(.dark) .bg-neutral-900:not(.preserve-dark):not(.preserve-dark *):not(button),
 html:not(.dark) .bg-surface:not(.preserve-dark):not(.preserve-dark *) {
   background-color: #ffffff !important;
 }
