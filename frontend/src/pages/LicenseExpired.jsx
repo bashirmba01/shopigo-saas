@@ -60,7 +60,7 @@ export default function LicenseExpired() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="min-h-screen grid place-items-center bg-[#F6F7F9] dark:bg-[#0d1117] px-4 py-10">
+    <div className="min-h-dvh grid place-items-center bg-[#F6F7F9] dark:bg-[#0d1117] px-4 py-10">
       <div className="w-full max-w-[440px] text-center">
         {loading ? (
           <div className="space-y-4">
