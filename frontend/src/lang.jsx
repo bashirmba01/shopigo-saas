@@ -20,12 +20,18 @@ export function cleanPureEnglish(text) {
 
 const LangCtx = createContext(null);
 
+export const LANGS = ['en', 'ur-roman', 'ur'];
+
 export function LangProvider({ children }) {
   const [lang, setLangState] = useState(() => {
     try {
-      return localStorage.getItem('shopigo_lang') || 'en';
+      const saved = localStorage.getItem('shopigo_lang');
+      if (saved && LANGS.includes(saved)) return saved;
+      // New tenants default to Roman Urdu — the fastest-reading labels
+      // for munshi/cashier staff. Existing saved choices are untouched.
+      return 'ur-roman';
     } catch {
-      return 'en';
+      return 'ur-roman';
     }
   });
 
@@ -45,7 +51,7 @@ export function LangProvider({ children }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    root.setAttribute('lang', lang);
+    root.setAttribute('lang', lang === 'ur-roman' ? 'ur-Latn' : lang);
     root.setAttribute('dir', lang === 'ur' ? 'rtl' : 'ltr');
     document.body.classList.toggle('font-urdu', lang === 'ur');
     try {
@@ -64,7 +70,7 @@ export function LangProvider({ children }) {
   }, [displayMode]);
 
   const setLang = useCallback((l) => {
-    const target = l === 'ur' ? 'ur' : 'en';
+    const target = LANGS.includes(l) ? l : 'en';
     setLangState(target);
     if (target === 'ur') {
       setDisplayModeState('urdu');
@@ -101,18 +107,26 @@ export function LangProvider({ children }) {
    * Returns bilingual (e.g. "English (اردو)") if displayMode === 'bilingual'
    */
   const tLabel = useCallback(
-    (enText, urText, bilingualText) => {
+    (enText, urText, bilingualText, romanText) => {
       if (lang === 'ur') return urText || cleanPureEnglish(enText);
+      if (lang === 'ur-roman') return romanText || cleanPureEnglish(enText);
       if (isPureEnglish) return cleanPureEnglish(enText);
       return bilingualText || (urText ? `${cleanPureEnglish(enText)} (${urText})` : enText);
     },
     [lang, isPureEnglish]
   );
 
+  // Cycle EN -> Roman Urdu -> Urdu script (login/topbar switchers).
+  const cycleLang = useCallback(() => {
+    const idx = LANGS.indexOf(lang);
+    setLang(LANGS[(idx + 1) % LANGS.length]);
+  }, [lang, setLang]);
+
   const value = useMemo(
     () => ({
       lang,
       setLang,
+      cycleLang,
       displayMode,
       setDisplayMode,
       isPureEnglish,
@@ -121,7 +135,7 @@ export function LangProvider({ children }) {
       tLabel,
       cleanPureEnglish,
     }),
-    [lang, setLang, displayMode, setDisplayMode, isPureEnglish, currency, t, tLabel]
+    [lang, setLang, cycleLang, displayMode, setDisplayMode, isPureEnglish, currency, t, tLabel]
   );
 
   return <LangCtx.Provider value={value}>{children}</LangCtx.Provider>;
