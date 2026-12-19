@@ -6,6 +6,8 @@ import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
 import { requirePermission, hasPermission } from '../permissions.js';
 import { createSale, todayKey } from '../saleService.js';
+import { verifyManagerApproval } from '../auth.js';
+import { businessTodayFor, businessDateSql, tenantTimezone } from '../businessDate.js';
 import { logAudit } from '../audit.js';
 
 const router = newRouter();
@@ -18,9 +20,11 @@ router.post('/', async (req, res) => {
   const items = Array.isArray(b.items) ? b.items : [];
   const lineDiscountGiven = items.some((it) => Number(it.line_discount) > 0);
 
-  // Discounts need the 'discount' permission (checked manually in the handler).
-  // Per-line discounts count too, otherwise the check is trivially bypassable.
-  if ((discount > 0 || lineDiscountGiven) && !(await hasPermission(req.user.role, 'discount', req.user.tenantId))) {
+  // Discounts need the 'discount' permission or a server-verified manager
+  // approval token. Per-line discounts count too, otherwise the check is
+  // trivially bypassable. Rate-below-sale-rate is gated in saleService.
+  const approval = verifyManagerApproval(b.manager_approval_token, req.user.tenantId);
+  if ((discount > 0 || lineDiscountGiven) && !approval && !(await hasPermission(req.user.role, 'discount', req.user.tenantId))) {
     return res.status(403).json({ error: 'Insufficient permissions' });
   }
 
@@ -28,12 +32,16 @@ router.post('/', async (req, res) => {
     const sale = await createSale({
       tenantId: req.user.tenantId,
       branchId: req.user.branchId,
+      actor_role: req.user.role,
+      manager_approved: !!approval,
       items: items.map((it) => ({
         product_id: it.product_id,
         variant_id: it.variant_id,
         qty: it.qty,
         rate: it.rate,
         line_discount: it.line_discount,
+        unit_multiplier: it.unit_multiplier,
+        serial_no: it.serial_no,
       })),
       discount,
       promo_code: b.promo_code,
@@ -44,6 +52,7 @@ router.post('/', async (req, res) => {
       paid_amount: b.paid_amount,
       due_amount: b.due_amount,
       due_date: b.due_date,
+      split: b.split,
       customer_name: b.customer_name,
       customer_id: b.customer_id,
       table_id: b.table_id,
@@ -61,24 +70,54 @@ router.post('/', async (req, res) => {
 router.post('/:id/void', requirePermission('void'), async (req, res) => {
   const id = Number(req.params.id);
   const tid = req.user.tenantId;
-  const sr = await query('SELECT id, voided, invoice_no, total, paid_amount, due_amount, customer_id FROM sales WHERE tenant_id = $1 AND id = $2', [tid, id]);
+  const tz = await tenantTimezone({ query }, tid);
+  const sr = await query(
+    `SELECT id, voided, invoice_no, total, paid_amount, due_amount, customer_id,
+            ${businessDateSql('created_at', tz)} AS business_date
+     FROM sales WHERE tenant_id = $1 AND id = $2`,
+    [tid, id]
+  );
   const sale = sr.rows[0];
   if (!sale) return res.status(404).json({ error: 'Sale not found' });
   if (sale.voided) return res.status(400).json({ error: 'Sale is already voided' });
+
+  // A closed day is final: voids after close would retroactively change
+  // the counted cash. Correct closed-day mistakes with a reversal entry
+  // on the current day instead.
+  const lc = await query("SELECT value FROM settings WHERE tenant_id = $1 AND key = 'last_close_date'", [tid]);
+  const lastClose = lc.rows[0]?.value || '';
+  const saleDate = sale.business_date instanceof Date
+    ? sale.business_date.toISOString().slice(0, 10)
+    : String(sale.business_date || '').slice(0, 10);
+  if (lastClose && saleDate && saleDate <= lastClose) {
+    return res.status(400).json({ error: 'Day is already closed — this sale can no longer be voided. Use a reversal entry instead.' });
+  }
 
   const reason = (req.body && req.body.reason) || '';
   const client = await getClient();
   try {
     await client.query('BEGIN');
-    await client.query('UPDATE sales SET voided = true WHERE tenant_id = $1 AND id = $2', [tid, id]);
-    // Restore stock at product/variant level (batch rows are not restored —
-    // consumed batches stay consumed; restoration is best-effort at product level).
-    const ir = await client.query('SELECT product_id, variant_id, qty FROM sale_items WHERE tenant_id = $1 AND sale_id = $2', [tid, id]);
+    // Atomic void guard: only the first void wins (no double stock restore).
+    const vu = await client.query(
+      'UPDATE sales SET voided = true WHERE tenant_id = $1 AND id = $2 AND COALESCE(voided, false) = false RETURNING id',
+      [tid, id]
+    );
+    if (!vu.rows[0]) {
+      throw Object.assign(new Error('Sale is already voided'), { status: 400 });
+    }
+    // Restore stock at product/variant level in BASE units (qty ×
+    // unit_multiplier) — batch rows are not restored (consumed batches
+    // stay consumed; restoration is best-effort at product level).
+    const ir = await client.query(
+      'SELECT product_id, variant_id, qty, COALESCE(unit_multiplier, 1) AS unit_multiplier FROM sale_items WHERE tenant_id = $1 AND sale_id = $2',
+      [tid, id]
+    );
     for (const it of ir.rows) {
+      const baseQty = (Number(it.qty) || 0) * (Number(it.unit_multiplier) || 1);
       if (it.variant_id) {
-        await client.query('UPDATE product_variants SET stock_qty = stock_qty + $1 WHERE tenant_id = $2 AND id = $3', [it.qty, tid, it.variant_id]);
+        await client.query('UPDATE product_variants SET stock_qty = stock_qty + $1 WHERE tenant_id = $2 AND id = $3', [baseQty, tid, it.variant_id]);
       } else {
-        await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE tenant_id = $2 AND id = $3', [it.qty, tid, it.product_id]);
+        await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE tenant_id = $2 AND id = $3', [baseQty, tid, it.product_id]);
       }
     }
     // Reverse only the unpaid Khata portion (due_amount) for customer sales so cash payments aren't wrongly credited.
@@ -97,6 +136,7 @@ router.post('/:id/void', requirePermission('void'), async (req, res) => {
     await client.query('COMMIT');
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+    if (err.status) return res.status(err.status).json({ error: err.message });
     throw err;
   } finally {
     client.release();
