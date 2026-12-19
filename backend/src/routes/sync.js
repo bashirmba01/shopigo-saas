@@ -13,6 +13,7 @@ import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
 import { prepareSale, insertSaleTx } from '../saleService.js';
 import { hasPermission } from '../permissions.js';
+import { settingsRowsToMaskedObject } from '../secrets.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant);
@@ -88,18 +89,24 @@ async function pushOneSale({ tenantId, branchId, cashierId, role, sale }) {
     const prep = await prepareSale(client, tenantId, {
       tenantId,
       branchId,
+      actor_role: role,
       items: items.map((it) => ({
         product_id: it.product_id,
         variant_id: it.variant_id,
         qty: it.qty,
         rate: it.rate,
         line_discount: it.line_discount,
+        unit_multiplier: it.unit_multiplier,
+        serial_no: it.serial_no,
       })),
       discount,
       promo_code: sale.promo_code,
       tax: sale.tax,
       payment_method: sale.payment_method || 'cash',
       tendered: sale.tendered,
+      paid_amount: sale.paid_amount,
+      due_date: sale.due_date,
+      split: sale.split,
       customer_name: sale.customer_name,
       customer_id: sale.customer_id,
       cashier_id: cashierId,
@@ -231,8 +238,10 @@ router.get('/pull', async (req, res) => {
   );
 
   const sr = await query('SELECT key, value FROM settings WHERE tenant_id = $1', [tid]);
-  const settings = {};
-  for (const row of sr.rows) settings[row.key] = row.value;
+  // Secrets (WhatsApp token, license key, gateway URLs, PINs) are masked
+  // exactly like GET /api/settings — sync pull must never ship them raw
+  // to every authenticated device.
+  const settings = settingsRowsToMaskedObject(sr.rows);
 
   // Last 200 sales with items — offline sales history + receipt reprint.
   const sar = await query(
@@ -253,6 +262,7 @@ router.get('/pull', async (req, res) => {
   if (ids.length) {
     const ir = await query(
       `SELECT si.sale_id, si.product_id, si.variant_id, si.qty, si.rate, si.line_discount, si.total,
+              si.unit_multiplier, si.serial_no,
               p.name AS product_name, v.variant_name
        FROM sale_items si
        JOIN products p ON p.id = si.product_id AND p.tenant_id = $1
@@ -269,6 +279,8 @@ router.get('/pull', async (req, res) => {
         variant_name: it.variant_name,
         qty: Number(it.qty),
         rate: Number(it.rate),
+        unit_multiplier: Number(it.unit_multiplier) || 1,
+        serial_no: it.serial_no || undefined,
         line_discount: Number(it.line_discount) || 0,
         amount: Number(it.qty) * Number(it.rate),
       });
