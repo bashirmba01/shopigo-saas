@@ -769,6 +769,10 @@ export const STRINGS = {
     'sub.refPh': 'e.g. TID 123456789',
     'sub.renewHint': 'Pay with JazzCash/Easypaisa, then send the payment reference below. The owner activates your subscription after confirming payment.',
     'sub.requestSent': 'Renewal request sent — the owner will activate your subscription after confirming payment.',
+    'sub.activeTitle': 'Your subscription is active',
+    'sub.activeHint': 'Your plan is valid — you can go straight back to selling.',
+    'sub.validUntil': 'Valid until',
+    'sub.goDashboard': 'Go to dashboard',
 
     'login.suspended': 'Account suspended — contact support.',
 
@@ -1855,6 +1859,10 @@ export const STRINGS = {
     'sub.refPh': 'مثلاً TID 123456789',
     'sub.renewHint': 'جیز کیش/ایزی پیسہ سے ادائیگی کریں، پھر نیچے ادائیگی کا حوالہ بھیجیں۔ ادائیگی کی تصدیق کے بعد مالک آپ کی سبسکرپشن فعال کر دے گا۔',
     'sub.requestSent': 'تجدید کی درخواست بھیج دی گئی — ادائیگی کی تصدیق کے بعد مالک آپ کی سبسکرپشن فعال کر دے گا۔',
+    'sub.activeTitle': 'آپ کی سبسکرپشن فعال ہے',
+    'sub.activeHint': 'آپ کا پلان درست ہے — آپ سیدھا فروخت پر واپس جا سکتے ہیں۔',
+    'sub.validUntil': 'درست ہے',
+    'sub.goDashboard': 'ڈیش بورڈ پر جائیں',
 
     'login.suspended': 'اکاؤنٹ معطل ہے — سپورٹ سے رابطہ کریں۔',
 
