@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { prefetchProps } from '../utils/prefetch';
 import { useAuth } from '../auth';
 import { useLang } from '../lang';
 import { useTheme, THEMES } from '../theme';
@@ -328,6 +329,7 @@ export default function Shell() {
                         key={item.to}
                         to={item.to}
                         end={item.end}
+                        {...prefetchProps(item.to)}
                         className={() =>
                           cx(
                             'sidebar-tab-item group relative flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-bold cursor-pointer border',
@@ -480,6 +482,7 @@ export default function Shell() {
                             key={item.to}
                             to={item.to}
                             end={item.end}
+                            {...prefetchProps(item.to)}
                             onClick={() => setMobileMenuOpen(false)}
                             className={() =>
                               cx(
@@ -742,11 +745,11 @@ export default function Shell() {
 
           {/* Mobile Bottom Navigation Bar */}
           <nav className="md:hidden min-h-14 pb-[env(safe-area-inset-bottom)] w-full bg-surface dark:bg-[#12181f] border-t border-line dark:border-white/10 grid grid-cols-5 items-center px-1 z-40 shrink-0" aria-label="Mobile">
-            <NavLink to="/" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent" : "text-muted")}>
+            <NavLink to="/" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent-dark dark:text-accent-strong" : "text-muted")}>
               <IconDashboard className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-full">{t('nav.dashboard')}</span>
             </NavLink>
-            <NavLink to="/pos" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent" : "text-muted")}>
+            <NavLink to="/pos" {...prefetchProps("/pos")} className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent-dark dark:text-accent-strong" : "text-muted")}>
               <IconPOS className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-full">{t('nav.pos')}</span>
             </NavLink>
@@ -758,11 +761,11 @@ export default function Shell() {
               <span className="text-sm leading-none">📷</span>
               <span>{lang === 'ur' ? 'اسکین' : 'Scan'}</span>
             </button>
-            <NavLink to="/sales" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent" : "text-muted")}>
+            <NavLink to="/sales" {...prefetchProps("/sales")} className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent-dark dark:text-accent-strong" : "text-muted")}>
               <IconReceipt className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-full">{t('nav.sales')}</span>
             </NavLink>
-            <NavLink to="/settings" className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent" : "text-muted")}>
+            <NavLink to="/settings" {...prefetchProps("/settings")} className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent-dark dark:text-accent-strong" : "text-muted")}>
               <IconGear className="w-4 h-4 shrink-0" />
               <span className="truncate max-w-full">{t('nav.settings')}</span>
             </NavLink>
