@@ -14,6 +14,9 @@
 // failure requireAuth already answered — the request ends there.
 import { requireAuth } from './auth.js';
 import { query } from './db.js';
+import { trialExpiryFrom } from './subscriptionStatus.js';
+
+export { effectiveSubscriptionStatus, trialExpiryFrom, TRIAL_DAYS } from './subscriptionStatus.js';
 
 export const GRACE_DAYS = 7;
 
@@ -47,6 +50,28 @@ async function loadSubscription(tenantId) {
     [tenantId]
   );
   return r.rows[0] || null;
+}
+
+// Self-heal: tenants provisioned outside the public signup path (SaaS
+// approval, imports, restores) can exist without a subscriptions row.
+// Billing status then 404'd and the Settings card rendered Expired / —
+// for a live trial. Create the trial row the signup path would have:
+// 30 days from tenant creation.
+export async function ensureSubscription(tenantId) {
+  const existing = await loadSubscription(tenantId);
+  if (existing) return existing;
+  const t = await query('SELECT id, created_at FROM tenants WHERE id = $1', [tenantId]);
+  if (!t.rows[0]) return null;
+  const plan = await query('SELECT id FROM plans ORDER BY id ASC LIMIT 1');
+  const startsAt = t.rows[0].created_at || new Date().toISOString();
+  const expiresAt = trialExpiryFrom(startsAt);
+  await query(
+    `INSERT INTO subscriptions (tenant_id, plan_id, starts_at, expires_at, status, trial_ends_at)
+     VALUES ($1, $2, $3, $4, 'trial', $4)
+     ON CONFLICT (tenant_id) DO NOTHING`,
+    [tenantId, plan.rows[0]?.id ?? null, startsAt, expiresAt]
+  );
+  return loadSubscription(tenantId);
 }
 
 export async function requireActiveSubscription(req, res, next) {
@@ -102,7 +127,7 @@ export async function extendSubscription(tenantId, months) {
     e.status = 400;
     throw e;
   }
-  const sub = await loadSubscription(tenantId);
+  const sub = await ensureSubscription(tenantId);
   if (!sub) {
     const e = new Error('No subscription found for tenant');
     e.status = 404;
