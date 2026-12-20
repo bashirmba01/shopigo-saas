@@ -329,6 +329,115 @@
   [dir="rtl"] .neon-indicator-bar {
     right: 0;
   }
+
+  /* Awais sidebar art panel — dark wheat/grocery artwork behind a glass
+     gradient. The panel is a dark island in every theme (the aside also
+     carries .dark + .preserve-dark), so nav text always renders with its
+     dark-theme token pairs. Overlay runs 88% -> 55% from the text side so
+     labels stay AA-readable while the art breathes on the outer edge. */
+  .sidebar-art {
+    position: relative;
+    isolation: isolate;
+    background-color: #070b09;
+    color: #e8efe9;
+    border-inline-end: 1px solid rgba(212, 175, 55, 0.45);
+    box-shadow:
+      inset -16px 0 26px -20px rgba(212, 175, 55, 0.4),
+      10px 0 28px -14px rgba(0, 0, 0, 0.5);
+  }
+  .sidebar-art::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background-image: url('/sidebar-art.webp');
+    background-size: cover;
+    background-position: right bottom;
+    background-repeat: no-repeat;
+  }
+  .sidebar-art::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background:
+      linear-gradient(to right, rgba(5, 10, 8, 0.88) 0%, rgba(5, 10, 8, 0.78) 45%, rgba(5, 10, 8, 0.55) 100%),
+      linear-gradient(to top, rgba(5, 10, 8, 0.4), transparent 42%);
+    backdrop-filter: blur(1.5px) saturate(1.05);
+    -webkit-backdrop-filter: blur(1.5px) saturate(1.05);
+  }
+  [dir="rtl"] .sidebar-art::before {
+    background-position: left bottom;
+  }
+  [dir="rtl"] .sidebar-art::after {
+    background:
+      linear-gradient(to left, rgba(5, 10, 8, 0.88) 0%, rgba(5, 10, 8, 0.78) 45%, rgba(5, 10, 8, 0.55) 100%),
+      linear-gradient(to top, rgba(5, 10, 8, 0.4), transparent 42%);
+  }
+  .sidebar-art > * {
+    position: relative;
+    z-index: 1;
+  }
+  /* Glass strips inside the art panel (logo header + profile footer) */
+  .sidebar-art .sidebar-glass-strip {
+    backdrop-filter: blur(8px) saturate(1.15);
+    -webkit-backdrop-filter: blur(8px) saturate(1.15);
+  }
+  /* Inactive nav on art: keep the dark token pair, glass hover */
+  .sidebar-art .nav-item-inactive {
+    color: #d7e2da;
+  }
+  .sidebar-art .nav-item-inactive:hover {
+    color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  /* Login art panel — same artwork, wider glass treatment */
+  .login-art-panel {
+    position: relative;
+    isolation: isolate;
+    background-color: #070b09;
+    border-inline-end: 1px solid rgba(212, 175, 55, 0.45);
+    box-shadow: inset -18px 0 30px -22px rgba(212, 175, 55, 0.4);
+  }
+  .login-art-panel::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background-image: url('/sidebar-art.webp');
+    background-size: cover;
+    background-position: right bottom;
+    background-repeat: no-repeat;
+  }
+  .login-art-panel::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background:
+      linear-gradient(to right, rgba(5, 10, 8, 0.72) 0%, rgba(5, 10, 8, 0.45) 55%, rgba(5, 10, 8, 0.62) 100%),
+      linear-gradient(to top, rgba(5, 10, 8, 0.82) 0%, transparent 55%);
+  }
+  [dir="rtl"] .login-art-panel::before {
+    background-position: left bottom;
+  }
+  [dir="rtl"] .login-art-panel::after {
+    background:
+      linear-gradient(to left, rgba(5, 10, 8, 0.72) 0%, rgba(5, 10, 8, 0.45) 55%, rgba(5, 10, 8, 0.62) 100%),
+      linear-gradient(to top, rgba(5, 10, 8, 0.82) 0%, transparent 55%);
+  }
+  .login-art-panel > * {
+    position: relative;
+    z-index: 1;
+  }
+  .login-art-glass {
+    background: rgba(10, 17, 13, 0.55);
+    backdrop-filter: blur(10px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    border: 1px solid rgba(212, 175, 55, 0.28);
+  }
   .input {
     @apply w-full min-h-[44px] px-3 rounded-input border border-line
       bg-surface text-ink placeholder:text-muted

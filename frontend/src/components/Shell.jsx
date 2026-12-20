@@ -97,7 +97,7 @@ export const NAV_GROUPS = [
 function Logo({ storeName, storeLogo, logoScale = 100, currentSuite, lang }) {
   const dims = scaledLogoDims(40, 40, logoScale);
   return (
-    <div className="flex items-center gap-3 px-4 h-16 border-b border-line dark:border-slate-800/80 bg-white/50 dark:bg-slate-900/40">
+    <div className="sidebar-glass-strip flex items-center gap-3 px-4 h-16 border-b border-line dark:border-slate-800/80 bg-white/50 dark:bg-slate-900/40">
       {storeLogo ? (
         <img
           src={assetUrl(storeLogo)}
@@ -305,7 +305,7 @@ export default function Shell() {
     <SearchCtx.Provider value={{ q, setQ }}>
       <div className="flex h-dvh overflow-hidden bg-bg dark:bg-[#0c1116] text-[#111418] dark:text-gray-100">
         {/* Desktop Sidebar */}
-        <aside className="hidden md:flex w-56 lg:w-64 shrink-0 bg-white dark:bg-slate-950 border-e border-slate-200 dark:border-slate-800/80 flex-col select-none transition-colors shadow-sm">
+        <aside className="hidden md:flex w-56 lg:w-64 shrink-0 sidebar-art preserve-dark dark flex-col select-none shadow-sm">
           <Logo storeName={storeName} storeLogo={storeLogo} logoScale={logoScale} currentSuite={currentSuite} lang={lang} />
           <nav className="flex-1 px-3 py-2.5 space-y-3 overflow-y-auto custom-scrollbar">
             {NAV_GROUPS.map((group, gi) => {
@@ -370,7 +370,7 @@ export default function Shell() {
           </nav>
 
           {/* Footer Profile & MBA Software Hub Watermark */}
-          <div className="border-t border-slate-200 dark:border-slate-800/80 p-3 bg-slate-50/70 dark:bg-slate-900/40 space-y-2.5">
+          <div className="sidebar-glass-strip border-t border-slate-200 dark:border-slate-800/80 p-3 bg-slate-50/70 dark:bg-slate-900/40 space-y-2.5">
             <NavLink
               to="/reports"
               className="preserve-dark block p-3 rounded-2xl bg-gradient-to-br from-[#0e1b16] to-[#08100d] border border-lime-400/25 text-white hover:border-lime-400/55 transition-all shadow-lg"
@@ -446,8 +446,8 @@ export default function Shell() {
               className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs"
               onClick={() => setMobileMenuOpen(false)}
             />
-            <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-white dark:bg-slate-950 border-e border-slate-200 dark:border-slate-800 flex flex-col shadow-2xl select-none">
-              <div className="flex items-center justify-between pe-2 border-b border-line dark:border-slate-800/80">
+            <aside className="relative z-10 w-72 max-w-[85vw] h-full sidebar-art preserve-dark dark flex flex-col shadow-2xl select-none">
+              <div className="sidebar-glass-strip flex items-center justify-between pe-2 border-b border-line dark:border-slate-800/80">
                 <div className="flex-1 min-w-0">
                   <Logo storeName={storeName} storeLogo={storeLogo} logoScale={logoScale} currentSuite={currentSuite} lang={lang} />
                 </div>
@@ -511,7 +511,7 @@ export default function Shell() {
                   );
                 })}
               </nav>
-              <div className="border-t border-slate-200 dark:border-slate-800/80 p-3 space-y-2">
+              <div className="sidebar-glass-strip border-t border-slate-200 dark:border-slate-800/80 p-3 space-y-2 bg-slate-50/70 dark:bg-slate-900/40">
                 <NavLink
                   to="/editions"
                   onClick={() => setMobileMenuOpen(false)}
