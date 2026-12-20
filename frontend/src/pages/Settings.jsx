@@ -242,6 +242,7 @@ const TABS = [
   { id: 'pack', labelKey: 'cfg.tab.pack', icon: '📦', desc: 'Industry Modules Switch & Editions' },
   { id: 'alerts', labelKey: 'cfg.tab.alerts', icon: '🔔', desc: 'WhatsApp & SMS Customer Alerts' },
   { id: 'license', labelKey: 'cfg.tab.license', icon: '🔑', desc: 'Offline HWID Machine Activation' },
+  { id: 'cloudsync', labelKey: 'cfg.tab.cloudsync', icon: '☁️', desc: 'PC Installer + Mobile + Link — One Data' },
 ];
 
 // Pack lists derive from the single registry (utils/packs.js).
@@ -322,6 +323,114 @@ const ALERT_TPL_VARS = {
   receipt_share: '{{shop}} {{invoice}} {{date}} {{amount}} {{name}}',
   dayclose_summary: '{{shop}} {{date}} {{expected}} {{counted}} {{difference}}',
 };
+
+function CloudSyncTab({ t, toast, fontCls, isAdmin }) {
+  const [loading, setLoading] = useState(true);
+  const [available, setAvailable] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [status, setStatus] = useState(null);
+  const [enabled, setEnabled] = useState(false);
+  const [domain, setDomain] = useState('');
+  const [licenseKey, setLicenseKey] = useState('');
+
+  const load = async () => {
+    try {
+      const s = await api('/api/cloud-sync/status');
+      setStatus(s);
+      setEnabled(Boolean(s.enabled));
+      setDomain(s.domain || '');
+      setAvailable(true);
+    } catch (err) {
+      // Web/SaaS mode has no local backend: the fallback answers with an
+      // error for this route. Show the installer-only note instead.
+      setAvailable(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void load(); }, []);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const body = { enabled, domain: domain.trim().toLowerCase() };
+      if (licenseKey.trim()) body.licenseKey = licenseKey.trim();
+      await api('/api/cloud-sync/config', { method: 'PUT', body });
+      setLicenseKey('');
+      toast.success(t('cfg.cloudsync.saved'));
+      await load();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const syncNow = async () => {
+    setSyncing(true);
+    try {
+      const out = await api('/api/cloud-sync/run', { method: 'POST', body: {} });
+      if (out?.ok) toast.success(t('cfg.cloudsync.synced'));
+      else toast.error(out?.error || 'Sync failed');
+      await load();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  if (loading) return <div className="card p-6">…</div>;
+  if (!available) {
+    return (
+      <div className="card p-6 space-y-4">
+        <SectionTitle fontCls={fontCls}>{t('cfg.cloudsync.title')}</SectionTitle>
+        <p className="text-sm text-muted">{t('cfg.cloudsync.installerOnly')}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="card p-6 space-y-5">
+      <div>
+        <SectionTitle fontCls={fontCls}>{t('cfg.cloudsync.title')}</SectionTitle>
+        <p className="text-xs text-muted mt-1">{t('cfg.cloudsync.desc')}</p>
+      </div>
+      <Toggle checked={enabled} onChange={setEnabled} label={t('cfg.cloudsync.enable')} />
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label={t('cfg.cloudsync.domain')}>
+          <Input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder={t('cfg.cloudsync.domainPh')} dir="ltr" disabled={!isAdmin} />
+        </Field>
+        <Field label={t('cfg.cloudsync.license')} hint={status?.hasLicenseKey ? '••••••••' : ''}>
+          <Input type="password" value={licenseKey} onChange={(e) => setLicenseKey(e.target.value)} placeholder={t('cfg.cloudsync.licensePh')} dir="ltr" disabled={!isAdmin} autoComplete="off" />
+        </Field>
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <Button onClick={save} disabled={saving || !isAdmin} className="!min-h-[44px] font-bold">
+          {saving ? '…' : t('cfg.cloudsync.save')}
+        </Button>
+        <Button onClick={syncNow} disabled={syncing || !status?.enabled} className="!min-h-[44px]">
+          {syncing ? '…' : t('cfg.cloudsync.syncNow')}
+        </Button>
+      </div>
+      <div className="grid sm:grid-cols-3 gap-4 text-sm">
+        <div>
+          <div className="text-muted text-xs">{t('cfg.cloudsync.lastSync')}</div>
+          <div className="font-mono" dir="ltr">{status?.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString() : t('cfg.cloudsync.never')}</div>
+        </div>
+        <div>
+          <div className="text-muted text-xs">{t('cfg.cloudsync.pending')}</div>
+          <div className="font-mono">{status?.pendingChanges ?? 0}</div>
+        </div>
+        <div>
+          <div className="text-muted text-xs">{t('cfg.cloudsync.error')}</div>
+          <div className="text-rose-600 dark:text-rose-400 break-words">{status?.lastError || '—'}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function AlertsTab({ t, toast, fontCls, isAdmin }) {
   const [loading, setLoading] = useState(true);
@@ -3568,6 +3677,11 @@ export default function Settings() {
       {/* ALERTS */}
       {tab === 'alerts' && (
         <AlertsTab t={t} toast={toast} fontCls={fontCls} isAdmin={isAdmin} />
+      )}
+
+      {/* CLOUD SYNC */}
+      {tab === 'cloudsync' && (
+        <CloudSyncTab t={t} toast={toast} fontCls={fontCls} isAdmin={isAdmin} />
       )}
 
       {/* Add/Edit user modal */}
