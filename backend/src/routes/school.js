@@ -1337,6 +1337,19 @@ schoolRouter.post('/matrix', async (req, res) => {
     const pr = await client.query('SELECT sale_rate FROM products WHERE tenant_id = $1 AND id = $2', [tid, Number(product_id)]);
     const baseRate = Number(pr.rows[0]?.sale_rate) || 0;
 
+    // Replace semantics: cells/variants absent from this payload are
+    // removed, so zeroing or deleting a size/color actually sticks.
+    const keepNames = cells.map((c) => `${String(c.size).trim()} / ${String(c.color ?? '').trim()}`);
+    await client.query(
+      `DELETE FROM product_variant_matrix WHERE tenant_id = $1 AND product_id = $2
+       AND NOT (size || ' / ' || COALESCE(color, '') = ANY($3::text[]))`,
+      [tid, Number(product_id), keepNames]
+    );
+    await client.query(
+      `DELETE FROM product_variants WHERE tenant_id = $1 AND product_id = $2
+       AND variant_name LIKE '% / %' AND NOT (variant_name = ANY($3::text[]))`,
+      [tid, Number(product_id), keepNames]
+    );
     let totalStock = 0;
     for (const c of cells) {
       const stock = Number(c.stock_qty) || 0;
@@ -1368,9 +1381,8 @@ schoolRouter.post('/matrix', async (req, res) => {
         );
       }
     }
-    if (cells.length > 0) {
-      await client.query('UPDATE products SET stock_qty = $1 WHERE tenant_id = $2 AND id = $3', [totalStock, tid, Number(product_id)]);
-    }
+    // Always sync total (an emptied matrix means stock 0)
+    await client.query('UPDATE products SET stock_qty = $1 WHERE tenant_id = $2 AND id = $3', [totalStock, tid, Number(product_id)]);
     await client.query('COMMIT');
     res.json({ success: true, count: cells.length });
   } catch (err) {
