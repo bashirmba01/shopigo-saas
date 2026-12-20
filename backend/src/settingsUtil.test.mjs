@@ -36,6 +36,22 @@ test('normalizeSettingValue slip header keys', () => {
   assert.equal(normalizeSettingValue('slip_header_image', 'data:image/png;base64,x'), 'data:image/png;base64,x');
 });
 
+test('normalizeSettingValue sidebar background keys', () => {
+  assert.equal(normalizeSettingValue('sidebar_bg_mode', 'custom_image'), 'custom_image');
+  assert.equal(normalizeSettingValue('sidebar_bg_mode', 'logo'), 'logo');
+  assert.equal(normalizeSettingValue('sidebar_bg_mode', 'brand'), 'brand');
+  assert.equal(normalizeSettingValue('sidebar_bg_mode', 'none'), 'none');
+  assert.equal(normalizeSettingValue('sidebar_bg_mode', 'banner'), 'default');
+  assert.equal(normalizeSettingValue('sidebar_bg_mode', ''), 'default');
+  assert.equal(normalizeSettingValue('sidebar_bg_visibility', 150), '100');
+  assert.equal(normalizeSettingValue('sidebar_bg_visibility', -5), '0');
+  assert.equal(normalizeSettingValue('sidebar_bg_visibility', 0), '0');
+  assert.equal(normalizeSettingValue('sidebar_bg_visibility', '40'), '40');
+  assert.equal(normalizeSettingValue('sidebar_bg_visibility', 'junk'), '100');
+  assert.equal(normalizeSettingValue('sidebar_bg_image', 'data:image/png;base64,x'), 'data:image/png;base64,x');
+  assert.equal(normalizeSettingValue('sidebar_bg_image', undefined), '');
+});
+
 test('isLoyaltyEnabledSetting: only explicit off values disable', () => {
   for (const off of ['false', 'FALSE', '0', 'no', 'off', false]) {
     assert.equal(isLoyaltyEnabledSetting(off), false, `off: ${String(off)}`);
