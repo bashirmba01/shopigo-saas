@@ -24,7 +24,7 @@ const router = newRouter();
 router.use(requireAuth, requireTenant);
 
 // Tenant-scoped tables included in backups (parent-first order for restore).
-const TENANT_TABLES = [
+export const TENANT_TABLES = [
   'branches', 'categories', 'products', 'product_variants', 'product_variant_matrix',
   'product_batches', 'promo_codes',
   'customers', 'customer_ledger',
@@ -88,7 +88,7 @@ const FK_MAP = {
 };
 
 // Delete children before parents.
-const DELETE_ORDER = [
+export const DELETE_ORDER = [
   'sale_payments', 'sale_items', 'sales', 'customer_ledger', 'customers',
   'grn_items', 'grn', 'purchase_order_items', 'purchase_orders',
   'supplier_payments', 'suppliers', 'product_batches', 'product_variant_matrix',
@@ -114,41 +114,93 @@ async function tableColumns(client, table) {
   return new Set(r.rows.map((x) => x.column_name));
 }
 
-router.get('/export', requireRole('admin'), async (req, res) => {
-  const tid = req.user.tenantId;
-  const dump = {};
-  for (const t of [...TENANT_TABLES, 'users']) {
-    try {
-      const r = await query(`SELECT * FROM "${t}" WHERE tenant_id = $1`, [tid]);
-      let rows = r.rows;
-      const strip = REDACTED_COLUMNS[t] || [];
-      if (strip.length) {
-        rows = rows.map((row) => {
-          const copy = { ...row };
-          for (const c of strip) delete copy[c];
-          return copy;
-        });
-      }
-      if (t === 'settings') rows = redactSettingsRows(rows);
-      dump[t] = rows;
-    } catch {
-      dump[t] = [];
+// Id-map keys are string-normalized: a backup whose ids round-tripped
+// through JSON as strings must still match numeric FK values.
+export function idKey(v) {
+  return v === null || v === undefined ? null : String(v);
+}
+
+// Normalize a backup `tables` object for restore: settings may arrive
+// as backend rows ([{key, value}]) or as the offline fallback's object
+// map ({key: value}); both become rows. Returns a shallow copy.
+export function normalizeRestoreTables(tables) {
+  const out = { ...(tables || {}) };
+  const s = out.settings;
+  if (s && typeof s === 'object' && !Array.isArray(s)) {
+    out.settings = Object.entries(s).map(([key, value]) => ({
+      key,
+      value: value === null || value === undefined ? '' : String(value),
+    }));
+  }
+  return out;
+}
+
+// Per-table row counts + sales total, for roundtrip verification
+// (restore must reproduce the source counts/amounts).
+export function summarizeBackup(tables) {
+  const counts = {};
+  let salesTotal = 0;
+  for (const [t, rows] of Object.entries(tables || {})) {
+    if (!Array.isArray(rows)) continue;
+    counts[t] = rows.length;
+    if (t === 'sales') {
+      for (const r of rows) salesTotal += Number(r?.total) || 0;
     }
   }
-  res.json({ exported_at: nowIso(), tenant_id: tid, tables: dump });
+  return { counts, sales_total: Math.round(salesTotal * 100) / 100 };
+}
+
+router.get('/export', requireRole('admin'), async (req, res) => {
+  const tid = req.user.tenantId;
+  // Only tables that exist on this schema are exported. A missing table
+  // is OMITTED (restore then leaves it untouched); exporting it as []
+  // would make restore delete live data. A real query failure on an
+  // existing table fails the export loudly instead of faking emptiness.
+  const existing = new Set(
+    (
+      await query(
+        `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`
+      )
+    ).rows.map((r) => r.table_name)
+  );
+  const dump = {};
+  for (const t of [...TENANT_TABLES, 'users']) {
+    if (!existing.has(t)) continue;
+    const r = await query(`SELECT * FROM "${t}" WHERE tenant_id = $1`, [tid]);
+    let rows = r.rows;
+    const strip = REDACTED_COLUMNS[t] || [];
+    if (strip.length) {
+      rows = rows.map((row) => {
+        const copy = { ...row };
+        for (const c of strip) delete copy[c];
+        return copy;
+      });
+    }
+    if (t === 'settings') rows = redactSettingsRows(rows);
+    dump[t] = rows;
+  }
+  res.json({ exported_at: nowIso(), tenant_id: tid, tables: dump, summary: summarizeBackup(dump) });
 });
 
 router.post('/restore', requireRole('admin'), async (req, res) => {
   const tid = req.user.tenantId;
-  const { tables, dry_run: dryRun } = req.body || {};
-  if (!tables || typeof tables !== 'object') {
+  const { tables: rawTables, dry_run: dryRun } = req.body || {};
+  if (!rawTables || typeof rawTables !== 'object' || Array.isArray(rawTables)) {
     return res.status(400).json({ error: 'Invalid backup file: tables object missing' });
   }
+  const tables = normalizeRestoreTables(rawTables);
 
   // Validate the table set up front: anything outside the allowlist is
-  // rejected outright (platform tables included) instead of silently run.
+  // rejected outright (platform tables included) instead of silently run,
+  // and malformed table values fail loudly instead of being skipped.
   const allowed = new Set(TENANT_TABLES);
-  const requested = Object.keys(tables).filter((t) => Array.isArray(tables[t]));
+  const malformed = Object.keys(tables).filter((t) => !Array.isArray(tables[t]));
+  if (malformed.length) {
+    return res.status(400).json({
+      error: `Invalid backup file: table(s) must be arrays: ${malformed.join(', ')}`,
+    });
+  }
+  const requested = Object.keys(tables);
   const rejected = requested.filter((t) => !allowed.has(t) && t !== 'users');
   if (rejected.length) {
     return res.status(400).json({
@@ -172,7 +224,7 @@ router.post('/restore', requireRole('admin'), async (req, res) => {
       for (const u of ur.rows) usersByUsername.set(String(u.username).toLowerCase(), u.id);
       for (const u of Array.isArray(tables.users) ? tables.users : []) {
         const match = usersByUsername.get(String(u.username || '').toLowerCase());
-        if (match && u.id != null) usersByOldId.set(u.id, match);
+        if (match && u.id != null) usersByOldId.set(idKey(u.id), match);
       }
     } catch { /* users table read is best-effort for remapping */ }
 
@@ -188,6 +240,23 @@ router.post('/restore', requireRole('admin'), async (req, res) => {
       // credentials; employee rows themselves restore without pin_hash).
       if (tables.employees) {
         try { await client.query('DELETE FROM "employees" WHERE tenant_id = $1', [tid]); } catch {}
+      }
+      // Settings restore replaces the non-secret key set (stale keys not
+      // in the backup must not survive a restore), while live secret
+      // values are preserved across the replace.
+      if (tables.settings) {
+        try {
+          const live = await client.query('SELECT key, value FROM settings WHERE tenant_id = $1', [tid]);
+          const secrets = live.rows.filter((r) => isSecretSettingKey(r.key) && r.value);
+          await client.query('DELETE FROM settings WHERE tenant_id = $1', [tid]);
+          for (const s of secrets) {
+            await client.query(
+              `INSERT INTO settings (tenant_id, key, value) VALUES ($1, $2, $3)
+               ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value`,
+              [tid, s.key, s.value]
+            );
+          }
+        } catch { /* settings table may not exist on older schemas */ }
       }
     }
 
@@ -215,13 +284,13 @@ router.post('/restore', requireRole('admin'), async (req, res) => {
           if ((REDACTED_COLUMNS[table] || []).includes(k)) continue;
           data[k] = v;
         }
-        data.tenant_id = tid;
+        if (cols.has('tenant_id')) data.tenant_id = tid;
         // Rewrite FK references through remap tables.
         const fks = FK_MAP[table] || {};
         for (const [col, parent] of Object.entries(fks)) {
           if (data[col] == null) continue;
           if (idMaps.has(parent)) {
-            const mapped = idMaps.get(parent).get(data[col]);
+            const mapped = idMaps.get(parent).get(idKey(data[col]));
             // Parent row not in backup / failed: null the FK rather than
             // pointing at a dead or foreign id.
             data[col] = mapped !== undefined ? mapped : null;
@@ -240,17 +309,17 @@ router.post('/restore', requireRole('admin'), async (req, res) => {
           }
         }
         if (table === 'sales' && data.cashier_id != null) {
-          data.cashier_id = usersByOldId.get(data.cashier_id) ?? null;
+          data.cashier_id = usersByOldId.get(idKey(data.cashier_id)) ?? null;
         }
         if (table === 'expenses' && data.by_user != null) {
-          data.by_user = usersByOldId.get(data.by_user) ?? null;
+          data.by_user = usersByOldId.get(idKey(data.by_user)) ?? null;
         }
 
         const oldId = row.id;
         const colNames = Object.keys(data);
         if (!colNames.length) { failed++; continue; }
         if (dryRun) {
-          if (oldId != null) idMap.set(oldId, oldId);
+          if (oldId != null) idMap.set(idKey(oldId), oldId);
           inserted++;
           continue;
         }
@@ -266,7 +335,7 @@ router.post('/restore', requireRole('admin'), async (req, res) => {
           await client.query('SAVEPOINT restore_row');
           const ins = await client.query(sql, colNames.map((c) => data[c]));
           await client.query('RELEASE SAVEPOINT restore_row');
-          if (oldId != null && ins.rows[0]) idMap.set(oldId, ins.rows[0].id);
+          if (oldId != null && ins.rows[0]) idMap.set(idKey(oldId), ins.rows[0].id);
           inserted++;
         } catch (err) {
           await client.query('ROLLBACK TO SAVEPOINT restore_row');
@@ -281,7 +350,7 @@ router.post('/restore', requireRole('admin'), async (req, res) => {
                 `INSERT INTO "${table}" (${rCols.map((c) => `"${c}"`).join(', ')}) VALUES (${rCols.map((_, i) => `$${i + 1}`).join(', ')})${returning}`,
                 rCols.map((c) => retry[c])
               );
-              if (ins.rows[0]) idMap.set(oldId, ins.rows[0].id);
+              if (ins.rows[0]) idMap.set(idKey(oldId), ins.rows[0].id);
               inserted++;
               continue;
             } catch { /* fall through to failed */ }
@@ -292,11 +361,12 @@ router.post('/restore', requireRole('admin'), async (req, res) => {
       report[table] = { inserted, failed };
       restoredCount += inserted;
 
-      // Keep serial sequences ahead of restored ids.
+      // Keep serial sequences ahead of restored ids (next value =
+      // max+1; an empty table restarts at 1, not 2).
       if (!dryRun && cols.has('id')) {
         try {
           await client.query(
-            `SELECT setval(pg_get_serial_sequence($1, 'id'), COALESCE((SELECT MAX(id) FROM "${table}"), 1))`,
+            `SELECT setval(pg_get_serial_sequence($1, 'id'), COALESCE((SELECT MAX(id) FROM "${table}"), 0) + 1, false)`,
             [table]
           );
         } catch { /* non-serial id tables ignore */ }
@@ -305,10 +375,10 @@ router.post('/restore', requireRole('admin'), async (req, res) => {
 
     if (dryRun) {
       await client.query('ROLLBACK');
-      return res.json({ ok: true, dry_run: true, would_restore_rows: restoredCount, tables: report });
+      return res.json({ ok: true, dry_run: true, would_restore_rows: restoredCount, tables: report, source: summarizeBackup(tables) });
     }
     await client.query('COMMIT');
-    res.json({ ok: true, restored_rows: restoredCount, tables: report });
+    res.json({ ok: true, restored_rows: restoredCount, tables: report, source: summarizeBackup(tables) });
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch {}
     res.status(500).json({ error: `Restore failed: ${err.message}` });
