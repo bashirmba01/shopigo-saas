@@ -6,7 +6,7 @@
 import { query } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant, requireRole, requirePlatformOwner } from '../auth.js';
-import { extendSubscription } from '../subscription.js';
+import { extendSubscription, ensureSubscription, effectiveSubscriptionStatus } from '../subscription.js';
 
 const router = newRouter();
 
@@ -59,6 +59,10 @@ router.post(
 // GET /api/billing/status — current tenant's plan/expiry. Auth'd but exempt
 // from the subscription gate so the expired screen can show it.
 router.get('/status', requireAuth, requireTenant, async (req, res) => {
+  // Self-heal a missing subscriptions row (tenant provisioned outside
+  // public signup) instead of 404ing into an Expired / — card.
+  const sub = await ensureSubscription(req.user.tenantId);
+  if (!sub) return res.status(404).json({ error: 'No subscription found' });
   const r = await query(
     `SELECT s.status, s.expires_at, s.trial_ends_at, p.name AS plan_name,
             p.price_monthly, t.status AS tenant_status, t.business_name
@@ -68,8 +72,11 @@ router.get('/status', requireAuth, requireTenant, async (req, res) => {
      WHERE s.tenant_id = $1`,
     [req.user.tenantId]
   );
-  if (!r.rows[0]) return res.status(404).json({ error: 'No subscription found' });
-  res.json(r.rows[0]);
+  const row = r.rows[0];
+  if (!row) return res.status(404).json({ error: 'No subscription found' });
+  // Display status is date-aware: an expired trial reports 'expired'
+  // WITH its expiry date; the stored value rides along as raw_status.
+  res.json({ ...row, raw_status: row.status, status: effectiveSubscriptionStatus(row) });
 });
 
 // GET /api/billing/requests — platform owner lists payment claims.

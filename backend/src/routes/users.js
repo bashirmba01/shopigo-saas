@@ -5,6 +5,7 @@ import { newRouter } from '../http.js';
 import { requireAuth, requireRole, requireTenant } from '../auth.js';
 import { getPermissions } from '../permissions.js';
 import { logAudit } from '../audit.js';
+import { validPinFormat } from '../pinUtil.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant, requireRole('admin'));
@@ -61,6 +62,9 @@ router.post('/', async (req, res) => {
   if (!VALID_ROLES.includes(role)) {
     return res.status(400).json({ error: `role must be one of: ${VALID_ROLES.join(', ')}` });
   }
+  if (pin && !validPinFormat(pin)) {
+    return res.status(400).json({ error: 'PIN must be 4 to 6 digits' });
+  }
   let resolvedBranchId;
   try {
     resolvedBranchId = await resolveBranchId(tid, branch_id, req.user.branchId);
@@ -90,7 +94,11 @@ router.post('/', async (req, res) => {
     );
     const newId = ir.rows[0].id;
     try { await logAudit(req.user.id, 'user.create', 'users', newId, { username, role }, tid); } catch {}
-    res.status(201).json({ id: newId });
+    const created = await query(
+      'SELECT id, username, role, phone, assigned_route, vehicle_no, vehicle_type, branch_id, is_active, pin_hash, created_at FROM users WHERE tenant_id = $1 AND id = $2',
+      [tid, newId]
+    );
+    res.status(201).json({ id: newId, user: created.rows[0] ? publicUser(created.rows[0]) : null });
   } catch (err) {
     if (isUniqueViolation(err)) {
       return res.status(400).json({ error: 'username already exists' });
@@ -117,7 +125,10 @@ router.put('/:id', async (req, res) => {
     sets.push(`role = $${vals.length + 1}`); vals.push(role);
   }
   if (is_active !== undefined) { sets.push(`is_active = $${vals.length + 1}`); vals.push(!!is_active); }
-  if (pin !== undefined) { sets.push(`pin_hash = $${vals.length + 1}`); vals.push(pin ? bcrypt.hashSync(String(pin), 10) : null); }
+  if (pin !== undefined) {
+    if (pin && !validPinFormat(pin)) return res.status(400).json({ error: 'PIN must be 4 to 6 digits' });
+    sets.push(`pin_hash = $${vals.length + 1}`); vals.push(pin ? bcrypt.hashSync(String(pin), 10) : null);
+  }
   if (phone !== undefined) { sets.push(`phone = $${vals.length + 1}`); vals.push(phone || null); }
   if (assigned_route !== undefined) { sets.push(`assigned_route = $${vals.length + 1}`); vals.push(assigned_route || null); }
   if (vehicle_no !== undefined) { sets.push(`vehicle_no = $${vals.length + 1}`); vals.push(vehicle_no || null); }
@@ -135,7 +146,13 @@ router.put('/:id', async (req, res) => {
   vals.push(tid, id);
   await query(`UPDATE users SET ${sets.join(', ')} WHERE tenant_id = $${vals.length - 1} AND id = $${vals.length}`, vals);
   try { await logAudit(req.user.id, 'user.update', 'users', id, { role, is_active }, tid); } catch {}
-  res.json({ ok: true });
+  // Return the saved public shape so the client can confirm has_pin
+  // immediately instead of trusting a bare ok.
+  const updated = await query(
+    'SELECT id, username, role, phone, assigned_route, vehicle_no, vehicle_type, branch_id, is_active, pin_hash, created_at FROM users WHERE tenant_id = $1 AND id = $2',
+    [tid, id]
+  );
+  res.json({ ok: true, user: updated.rows[0] ? publicUser(updated.rows[0]) : null });
 });
 
 export default router;

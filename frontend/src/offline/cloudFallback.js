@@ -2,7 +2,9 @@
 // Serves zero-latency Dexie (IndexedDB) persistence on Cloudflare Pages / PWA and synchronizes
 // multi-tenant store snapshots cleanly with https://api.mbasofthub.com/api/shopigo/sync*.
 import { db, metaGet, metaSet } from './db';
-import { getShopigoTenantDomain } from '../services/saasSubscriptionService';
+import { getShopigoTenantDomain, isShopigoCloudSaasMode, shopigoSaasService } from '../services/saasSubscriptionService';
+import { hashPin, mergeFallbackUser, publicFallbackUser, validPinFormat, verifyFallbackPin } from '../utils/userPin';
+import { saasStatusToBilling } from '../utils/subscriptionRenew';
 import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 import {
@@ -141,6 +143,7 @@ const SYNC_TABLE_KEYS = [
   'sales_cache',
   'sales_returns',
   'settings',
+  'users', // PIN hashes (never plaintext) sync so counter PINs work per-tenant, not per-device
 ];
 
 export async function pushSnapshotToCloud() {
@@ -556,37 +559,164 @@ export async function handleCloudFallback(path, method, body) {
   }
 
   // 3. Users
+  // Seed rows MUST be written to db.users: previously the GET returned
+  // hardcoded admin/cashier rows without persisting them, so a PUT
+  // (Dexie update on a missing key) silently no-oped — a Counter PIN
+  // "saved" with a success toast yet never persisted (table stayed "—").
+  const ensureFallbackUsers = async () => {
+    const count = await db.users.count().catch(() => 0);
+    if (!count) {
+      const now = new Date().toISOString();
+      await db.users.bulkPut([
+        { id: 'usr_admin', username: 'admin', role: 'admin', is_active: true, created_at: now, updated_at: now },
+        { id: 'usr_cashier', username: 'cashier', role: 'cashier', is_active: true, created_at: now, updated_at: now },
+      ]);
+    }
+  };
+  if (cleanPath === '/api/auth/pin-login' && m === 'POST') {
+    await ensureFallbackUsers();
+    const pin = String(body?.pin ?? '');
+    const users = await db.users.toArray();
+    let matched = null;
+    for (const u of users) {
+      if (await verifyFallbackPin(u, pin)) { matched = u; break; }
+    }
+    if (!matched) {
+      const err = new Error('Wrong PIN');
+      err.status = 401;
+      throw err;
+    }
+    // Upgrade a legacy plaintext PIN row to a hash on first good login.
+    if (!matched.pin_hash && matched.pin) {
+      await db.users.put(mergeFallbackUser(matched, {}, await hashPin(matched.username, pin)));
+    }
+    return {
+      token: `shopigo_pin_session_${matched.username}_${Date.now()}`,
+      user: {
+        id: matched.id,
+        username: matched.username,
+        role: matched.role || 'cashier',
+        tenant_id: getShopigoTenantDomain(),
+        branch_id: matched.branch_id || 'br_main',
+      },
+    };
+  }
   if (cleanPath === '/api/users' || cleanPath.startsWith('/api/users/')) {
+    await ensureFallbackUsers();
     if (m === 'POST') {
+      if (body?.pin && !validPinFormat(body.pin)) {
+        const err = new Error('PIN must be 4 to 6 digits');
+        err.status = 400;
+        throw err;
+      }
+      const username = String(body?.username || 'staff').trim();
       const u = {
         id: `usr_${Date.now()}`,
-        username: body?.username || 'staff',
+        username,
         role: body?.role || 'cashier',
-        pin: body?.pin || '',
+        phone: body?.phone || null,
+        assigned_route: body?.assigned_route || null,
+        vehicle_no: body?.vehicle_no || null,
+        vehicle_type: body?.vehicle_type || null,
         is_active: true,
         created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       };
+      if (body?.pin) u.pin_hash = await hashPin(username, body.pin);
       await db.users.put(u);
-      return { ok: true, user: u };
+      scheduleCloudSync();
+      return { ok: true, id: u.id, user: publicFallbackUser(u) };
     }
     if (m === 'PUT') {
       const id = cleanPath.replace('/api/users/', '');
-      await db.users.update(id, body || {});
-      return await db.users.get(id);
+      if (body?.pin && !validPinFormat(body.pin)) {
+        const err = new Error('PIN must be 4 to 6 digits');
+        err.status = 400;
+        throw err;
+      }
+      const existing = await db.users.get(id);
+      const base = existing || {
+        id,
+        username: String(body?.username || id).trim(),
+        role: 'cashier',
+        is_active: true,
+        created_at: new Date().toISOString(),
+      };
+      let pinHash;
+      if (body && body.pin !== undefined) {
+        pinHash = body.pin ? await hashPin(base.username, body.pin) : null;
+      }
+      const merged = { ...mergeFallbackUser(base, body || {}, pinHash), updated_at: new Date().toISOString() };
+      await db.users.put(merged); // upsert — never a silent no-op
+      scheduleCloudSync();
+      return { ok: true, user: publicFallbackUser(merged) };
     }
     if (m === 'DELETE') {
       const id = cleanPath.replace('/api/users/', '');
       await db.users.delete(id);
+      scheduleCloudSync();
       return { ok: true };
     }
     const list = await db.users.toArray();
-    if (!list.length) {
-      return [
-        { id: 'usr_admin', username: 'admin', role: 'admin', is_active: true },
-        { id: 'usr_cashier', username: 'cashier', role: 'cashier', is_active: true },
-      ];
+    return list.map(publicFallbackUser);
+  }
+
+  // 3b. Billing (subscription card + renewal requests)
+  // SaaS tenants: the MBA SoftHub SaaS record (api.mbasofthub.com
+  // /api/saas/status) is the source of truth. Previously this path fell
+  // through to the `{ ok: true }` tail, which the Settings card treated
+  // as "billing answered" and rendered Expired / — for live trials.
+  if (cleanPath === '/api/billing/status' && m === 'GET') {
+    if (isShopigoCloudSaasMode()) {
+      await shopigoSaasService.syncSaasDomainStatus().catch(() => null);
+      const billing = saasStatusToBilling(shopigoSaasService.getSaasCache());
+      if (billing) {
+        // Mirror into settings rows so offline renders agree with SaaS.
+        await db.settings.bulkPut([
+          { key: 'subscription_status', value: billing.status },
+          { key: 'subscription_plan', value: billing.plan_name },
+          { key: 'subscription_expiry', value: billing.expires_at || '' },
+        ]).catch(() => {});
+        return billing;
+      }
     }
-    return list;
+    const map = await getSettingsMap();
+    return {
+      plan_name: map.subscription_plan || '1-Month Free Trial',
+      status: map.subscription_status || 'trial',
+      expires_at: map.subscription_expiry || '',
+      trial_ends_at: map.subscription_expiry || '',
+    };
+  }
+  if (cleanPath === '/api/billing/renew-request' && m === 'POST') {
+    const months = Number(body?.months);
+    if (!Number.isInteger(months) || months < 1 || months > 36) {
+      const err = new Error('months must be an integer between 1 and 36');
+      err.status = 400;
+      throw err;
+    }
+    const request = {
+      months,
+      ref: body?.ref ? String(body.ref).slice(0, 120) : null,
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    };
+    let delivered = 'queued';
+    if (isShopigoCloudSaasMode() && typeof navigator !== 'undefined' && navigator.onLine) {
+      try {
+        const res = await fetch(`${CLOUD_SYNC_BASE}/api/saas/renew-request`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ domain: getShopigoTenantDomain(), productCode: 'SHP', ...request }),
+        });
+        if (res.ok) delivered = 'sent';
+      } catch { /* queued below */ }
+    }
+    // Persist + cloud-sync the request so the owner can act on it; the
+    // subscription itself only changes after owner approval.
+    await db.settings.put({ key: 'renewal_request_pending', value: JSON.stringify(request) }).catch(() => {});
+    scheduleCloudSync();
+    return { ok: true, ...request, delivered };
   }
 
   // 4. License / Edition Status
