@@ -24,6 +24,13 @@ export function clampPercent(value, min, max, fallback) {
 }
 
 /** Normalize a settings key/value pair before storage. */
+// Single source for the loyalty on/off setting (mirrors the frontend
+// saleMath helper): only an explicit off value disables the programme.
+export function isLoyaltyEnabledSetting(value) {
+  if (value === false) return false;
+  return !['false', '0', 'no', 'off'].includes(String(value ?? 'true').trim().toLowerCase());
+}
+
 export function normalizeSettingValue(key, value) {
   if (key === 'logo_scale') return String(clampLogoScale(value));
   if (key === 'slip_brand_name_scale') return String(clampPercent(value, 100, 300, 100));
