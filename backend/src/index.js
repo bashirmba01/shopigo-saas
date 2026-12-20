@@ -47,6 +47,8 @@ import chakkiRoutes from './routes/chakki.js';
 import categoryRoutes from './routes/categories.js';
 import distributionRoutes from './routes/distribution.js';
 import aiRoutes from './routes/ai.js';
+import cloudSyncRoutes from './routes/cloudSync.js';
+import { initCloudSyncSchema, cloudSyncEngine } from './cloudSync.js';
 import { requireActiveSubscription } from './subscription.js';
 
 // Schema must exist before the server accepts traffic.
@@ -69,6 +71,14 @@ try {
   await initLicenseSchema();
 } catch (err) {
   console.error('[license] schema init failed:', err && err.message ? err.message : err);
+}
+
+// cloud sync: sync_id/updated_at columns + triggers + state table.
+// Non-fatal for the same reason — sync must never block boot.
+try {
+  await initCloudSyncSchema();
+} catch (err) {
+  console.error('[cloud-sync] schema init failed:', err && err.message ? err.message : err);
 }
 
 const app = express();
@@ -167,6 +177,7 @@ app.use('/api/timetable', timetableRoutes);
 app.use('/api/chakki', chakkiRoutes);
 app.use('/api/distribution', distributionRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/cloud-sync', cloudSyncRoutes);
 
 // 404 for unknown API routes
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
@@ -198,4 +209,6 @@ app.listen(PORT, () => {
   startAlertsSender();
   // installer license: 24h re-check + logging (installer mode only)
   startLicenseWatcher();
+  // cloud sync: background pull/merge/push cycles for enabled tenants
+  cloudSyncEngine.start();
 });

@@ -8,6 +8,7 @@ import { signToken, signManagerApproval, requireAuth, requireTenant } from '../a
 // installer license — login gating applies ONLY when MODE=installer
 // (isInstaller() guards everything; SaaS mode is a no-op).
 import { isInstaller, checkLicense, touchLicenseCheck } from './license.js';
+import { verifyPinV2, verifyPasswordV2, pinHashV2, makePasswordHashV2 } from '../pinUtil.js';
 
 const router = newRouter();
 
@@ -89,7 +90,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     return res.status(429).json({ error: 'Too many failed attempts — account temporarily locked. Try again in 15 minutes.' });
   }
   const r = await query(
-    `SELECT u.id, u.username, u.password_hash, u.role, u.phone, u.assigned_route, u.vehicle_no, u.vehicle_type, u.is_active, u.tenant_id, u.branch_id,
+    `SELECT u.id, u.username, u.password_hash, u.password_hash_v2, u.password_salt_v2, u.role, u.phone, u.assigned_route, u.vehicle_no, u.vehicle_type, u.is_active, u.tenant_id, u.branch_id,
             t.status AS tenant_status
      FROM users u JOIN tenants t ON t.id = u.tenant_id
      WHERE LOWER(u.username) = LOWER($1)`,
@@ -103,10 +104,19 @@ router.post('/login', loginLimiter, async (req, res) => {
     recordFailure(lockKey);
     return res.status(401).json({ error: 'Invalid username or password' });
   }
-  const ok = await bcrypt.compare(String(password), user.password_hash);
+  // v2 (cloud-synced) hash is authoritative when present: a password
+  // changed on the web must not leave the stale bcrypt hash valid.
+  const ok = user.password_hash_v2
+    ? verifyPasswordV2(String(password), user)
+    : await bcrypt.compare(String(password), user.password_hash);
   if (!ok) {
     recordFailure(lockKey);
     return res.status(401).json({ error: 'Invalid username or password' });
+  }
+  if (!user.password_hash_v2) {
+    // Backfill the cloud-syncable hash now that plaintext is proven.
+    const v2 = makePasswordHashV2(String(password));
+    await query('UPDATE users SET password_hash_v2 = $1, password_salt_v2 = $2 WHERE id = $3', [v2.password_hash_v2, v2.password_salt_v2, user.id]).catch(() => {});
   }
   clearFailures(lockKey);
   if (user.tenant_status === 'suspended') {
@@ -142,13 +152,17 @@ router.post('/change-password', loginLimiter, requireAuth, requireTenant, async 
   if (String(newPassword) === String(oldPassword)) {
     return res.status(400).json({ error: 'New password must be different from the current password' });
   }
-  const r = await query('SELECT password_hash FROM users WHERE tenant_id = $1 AND id = $2', [req.user.tenantId, req.user.id]);
+  const r = await query('SELECT password_hash, password_hash_v2, password_salt_v2 FROM users WHERE tenant_id = $1 AND id = $2', [req.user.tenantId, req.user.id]);
   const user = r.rows[0];
-  if (!user || !(await bcrypt.compare(String(oldPassword), user.password_hash))) {
+  const currentOk = user && (user.password_hash_v2
+    ? verifyPasswordV2(String(oldPassword), user)
+    : await bcrypt.compare(String(oldPassword), user.password_hash));
+  if (!currentOk) {
     return res.status(400).json({ error: 'Current password is incorrect' });
   }
   const hash = await bcrypt.hash(String(newPassword), 10);
-  await query('UPDATE users SET password_hash = $1 WHERE tenant_id = $2 AND id = $3', [hash, req.user.tenantId, req.user.id]);
+  const v2 = makePasswordHashV2(String(newPassword));
+  await query('UPDATE users SET password_hash = $1, password_hash_v2 = $2, password_salt_v2 = $3 WHERE tenant_id = $4 AND id = $5', [hash, v2.password_hash_v2, v2.password_salt_v2, req.user.tenantId, req.user.id]);
   res.json({ ok: true });
 });
 
@@ -188,13 +202,18 @@ router.post('/pin-login', pinLimiter, async (req, res) => {
   // Deterministic identity resolution: lowest id wins when two people
   // share a PIN (admins should keep PINs unique per person).
   const usersR = await query(
-    `SELECT id, username, role, pin_hash, tenant_id, branch_id FROM users
-     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1
+    `SELECT id, username, role, pin_hash, pin_hash_v2, tenant_id, branch_id FROM users
+     WHERE (pin_hash IS NOT NULL OR pin_hash_v2 IS NOT NULL) AND is_active = true AND tenant_id = $1
      ORDER BY id ASC`,
     [tenantId]
   );
   for (const u of usersR.rows) {
-    if (await bcrypt.compare(p, u.pin_hash)) {
+    // v2 (cloud-synced) PIN hash is authoritative when present.
+    const pinOk = u.pin_hash_v2 ? verifyPinV2(u.username, p, u.pin_hash_v2) : (u.pin_hash ? await bcrypt.compare(p, u.pin_hash) : false);
+    if (pinOk) {
+      if (!u.pin_hash_v2) {
+        await query('UPDATE users SET pin_hash_v2 = $1 WHERE id = $2', [pinHashV2(u.username, p), u.id]).catch(() => {});
+      }
       clearFailures(lockKey);
       const t = await query('SELECT status FROM tenants WHERE id = $1', [u.tenant_id]);
       if (t.rows[0] && t.rows[0].status === 'suspended') {
@@ -248,11 +267,11 @@ router.post('/manager-approve', pinLimiter, requireAuth, requireTenant, async (r
 
   const candidates = [];
   const usersR = await query(
-    `SELECT id, username, role, pin_hash FROM users
-     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1 AND role IN ('admin', 'manager')`,
+    `SELECT id, username, role, pin_hash, pin_hash_v2 FROM users
+     WHERE (pin_hash IS NOT NULL OR pin_hash_v2 IS NOT NULL) AND is_active = true AND tenant_id = $1 AND role IN ('admin', 'manager')`,
     [tenantId]
   );
-  for (const u of usersR.rows) candidates.push({ id: u.id, username: u.username, role: u.role, pin_hash: u.pin_hash });
+  for (const u of usersR.rows) candidates.push({ id: u.id, username: u.username, role: u.role, pin_hash: u.pin_hash, pin_hash_v2: u.pin_hash_v2 });
   const empR = await query(
     `SELECT id, name, role, pin_hash FROM employees
      WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1 AND role IN ('admin', 'manager')`,
@@ -261,7 +280,8 @@ router.post('/manager-approve', pinLimiter, requireAuth, requireTenant, async (r
   for (const e of empR.rows) candidates.push({ id: e.id, username: e.name, role: e.role, pin_hash: e.pin_hash });
 
   for (const c of candidates) {
-    if (await bcrypt.compare(p, c.pin_hash)) {
+    const pinOk = c.pin_hash_v2 ? verifyPinV2(c.username, p, c.pin_hash_v2) : (c.pin_hash ? await bcrypt.compare(p, c.pin_hash) : false);
+    if (pinOk) {
       clearFailures(lockKey);
       const approvalToken = signManagerApproval({ tenantId, approverId: c.id, approverRole: c.role });
       return res.json({ ok: true, approval_token: approvalToken, approver: c.username, approver_role: c.role });

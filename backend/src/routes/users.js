@@ -5,7 +5,7 @@ import { newRouter } from '../http.js';
 import { requireAuth, requireRole, requireTenant } from '../auth.js';
 import { getPermissions, sanitizePermissionMatrix } from '../permissions.js';
 import { logAudit } from '../audit.js';
-import { validPinFormat } from '../pinUtil.js';
+import { validPinFormat, pinHashV2, makePasswordHashV2 } from '../pinUtil.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant, requireRole('admin'));
@@ -94,11 +94,13 @@ router.post('/', async (req, res) => {
     throw err;
   }
   try {
+    const pwV2 = makePasswordHashV2(String(password));
     const ir = await query(
       `INSERT INTO users (
         tenant_id, branch_id, username, password_hash, role, pin_hash,
-        phone, assigned_route, vehicle_no, vehicle_type, is_active, created_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, $11) RETURNING id`,
+        phone, assigned_route, vehicle_no, vehicle_type, is_active, created_at,
+        pin_hash_v2, password_hash_v2, password_salt_v2
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, $11, $12, $13, $14) RETURNING id`,
       [
         tid,
         resolvedBranchId,
@@ -110,7 +112,10 @@ router.post('/', async (req, res) => {
         assigned_route || null,
         vehicle_no || null,
         vehicle_type || null,
-        nowIso()
+        nowIso(),
+        pin ? pinHashV2(username, pin) : null,
+        pwV2.password_hash_v2,
+        pwV2.password_salt_v2
       ]
     );
     const newId = ir.rows[0].id;
@@ -147,6 +152,9 @@ router.put('/:id', async (req, res) => {
   if (password !== undefined) {
     if (String(password).length < MIN_PASSWORD_LENGTH) return res.status(400).json({ error: `password must be at least ${MIN_PASSWORD_LENGTH} characters` });
     sets.push(`password_hash = $${vals.length + 1}`); vals.push(bcrypt.hashSync(String(password), 10));
+    const pwV2 = makePasswordHashV2(String(password));
+    sets.push(`password_hash_v2 = $${vals.length + 1}`); vals.push(pwV2.password_hash_v2);
+    sets.push(`password_salt_v2 = $${vals.length + 1}`); vals.push(pwV2.password_salt_v2);
   }
   if (role !== undefined) {
     if (!VALID_ROLES.includes(role)) return res.status(400).json({ error: `role must be one of: ${VALID_ROLES.join(', ')}` });
@@ -156,6 +164,13 @@ router.put('/:id', async (req, res) => {
   if (pin !== undefined) {
     if (pin && !validPinFormat(pin)) return res.status(400).json({ error: 'PIN must be 4 to 6 digits' });
     sets.push(`pin_hash = $${vals.length + 1}`); vals.push(pin ? bcrypt.hashSync(String(pin), 10) : null);
+    // v2 hash needs the username; fetch it when a PIN is being set.
+    if (pin) {
+      const un = await query('SELECT username FROM users WHERE tenant_id = $1 AND id = $2', [tid, id]);
+      sets.push(`pin_hash_v2 = $${vals.length + 1}`); vals.push(pinHashV2(un.rows[0]?.username || '', pin));
+    } else {
+      sets.push(`pin_hash_v2 = $${vals.length + 1}`); vals.push(null);
+    }
   }
   if (phone !== undefined) { sets.push(`phone = $${vals.length + 1}`); vals.push(phone || null); }
   if (assigned_route !== undefined) { sets.push(`assigned_route = $${vals.length + 1}`); vals.push(assigned_route || null); }
