@@ -350,10 +350,14 @@
     position: absolute;
     inset: 0;
     z-index: 0;
-    background-image: url('/sidebar-art.webp');
-    background-size: cover;
-    background-position: right bottom;
+    /* Customizable background (Settings): mode/visibility arrive as CSS
+       vars from utils/sidebarBg.js; defaults keep the Awais art. */
+    background-image: var(--sidebar-bg-image, url('/sidebar-art.webp'));
+    background-size: var(--sidebar-bg-size, cover);
+    background-position: var(--sidebar-bg-position, right bottom);
     background-repeat: no-repeat;
+    opacity: var(--sidebar-bg-opacity, 1);
+    transition: opacity 200ms ease;
   }
   .sidebar-art::after {
     content: '';
@@ -367,7 +371,7 @@
     -webkit-backdrop-filter: blur(1.5px) saturate(1.05);
   }
   [dir="rtl"] .sidebar-art::before {
-    background-position: left bottom;
+    background-position: var(--sidebar-bg-position-rtl, left bottom);
   }
   [dir="rtl"] .sidebar-art::after {
     background:
@@ -376,7 +380,26 @@
   }
   .sidebar-art > * {
     position: relative;
+    z-index: 2;
+  }
+  /* Brand Name mode: large subtle store-name watermark at the sidebar
+     bottom, above the glass overlay but behind nav/footer content. */
+  .sidebar-art .sidebar-brand-watermark {
+    position: absolute;
     z-index: 1;
+    inset-inline-end: 10px;
+    bottom: 18%;
+    max-width: 84%;
+    text-align: end;
+    font-size: clamp(26px, 3vw, 42px);
+    line-height: 0.98;
+    font-weight: 900;
+    letter-spacing: -0.03em;
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+    color: #e8efe9;
+    pointer-events: none;
+    user-select: none;
   }
   /* Glass strips inside the art panel (logo header + profile footer) */
   .sidebar-art .sidebar-glass-strip {

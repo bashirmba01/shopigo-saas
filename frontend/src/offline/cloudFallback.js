@@ -915,6 +915,27 @@ export async function handleCloudFallback(path, method, body) {
           updated.push(k);
           continue;
         }
+        // Sidebar background parity with backend settingsUtil: unknown
+        // modes fall back to Default Art, visibility clamps to 0..100,
+        // and the image data URL is size-bounded like the logo.
+        if (k === 'sidebar_bg_mode') {
+          const stored = ['default', 'custom_image', 'logo', 'brand', 'none'].includes(v) ? v : 'default';
+          await db.settings.put({ key: k, value: stored });
+          updated.push(k);
+          continue;
+        }
+        if (k === 'sidebar_bg_visibility') {
+          const n = Number(v);
+          const stored = String(Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : 100);
+          await db.settings.put({ key: k, value: stored });
+          updated.push(k);
+          continue;
+        }
+        if (k === 'sidebar_bg_image' && String(v ?? '').length > 5_000_000) {
+          const err = new Error('sidebar background image is too large (max ~5 MB)');
+          err.status = 400;
+          throw err;
+        }
         if ((k === 'loyalty_rate' || k === 'loyalty_point_value' || k === 'loyalty_min_redeem' || k === 'loyalty_expiry_days')
           && v !== '' && v !== null && v !== undefined) {
           const n = Number(v);

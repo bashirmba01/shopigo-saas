@@ -223,6 +223,13 @@ import {
   normalizeBrandBold,
   SLIP_HEADER_STORAGE_KEYS,
 } from '../utils/slipHeader.js';
+import {
+  normalizeSidebarBgMode,
+  clampSidebarBgVisibility,
+  resolveSidebarBg,
+  sidebarBgStyleVars,
+  SIDEBAR_BG_STORAGE_KEYS,
+} from '../utils/sidebarBg.js';
 
 const TABS = [
   { id: 'business', labelKey: 'cfg.tab.business', icon: '🏢', desc: 'Business Model, Store Name & Address' },
@@ -588,6 +595,10 @@ export default function Settings() {
   const [storeName, setStoreName] = useState('');
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
   const [logoScale, setLogoScale] = useState(() => clampLogoScale(localStorage.getItem(LOGO_SCALE_STORAGE_KEY)));
+  // Sidebar background: Default Art | Custom Image | Logo | Brand Name | None
+  const [sidebarBgMode, setSidebarBgMode] = useState(() => normalizeSidebarBgMode(localStorage.getItem(SIDEBAR_BG_STORAGE_KEYS.mode)));
+  const [sidebarBgImage, setSidebarBgImage] = useState(() => localStorage.getItem(SIDEBAR_BG_STORAGE_KEYS.image) || '');
+  const [sidebarBgVisibility, setSidebarBgVisibility] = useState(() => clampSidebarBgVisibility(localStorage.getItem(SIDEBAR_BG_STORAGE_KEYS.visibility)));
   const [storeAddress, setStoreAddress] = useState(() => localStorage.getItem('shopigo_store_address') || '');
   const [storePhone, setStorePhone] = useState(() => localStorage.getItem('shopigo_store_phone') || '');
   const [storeWhatsapp, setStoreWhatsapp] = useState(() => localStorage.getItem('shopigo_store_whatsapp') || '');
@@ -711,6 +722,19 @@ export default function Settings() {
         const scale = clampLogoScale(s?.logo_scale ?? localStorage.getItem(LOGO_SCALE_STORAGE_KEY));
         setLogoScale(scale);
         localStorage.setItem(LOGO_SCALE_STORAGE_KEY, String(scale));
+
+        const bgMode = normalizeSidebarBgMode(s?.sidebar_bg_mode ?? localStorage.getItem(SIDEBAR_BG_STORAGE_KEYS.mode));
+        setSidebarBgMode(bgMode);
+        localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.mode, bgMode);
+        const bgImage = Object.prototype.hasOwnProperty.call(s || {}, 'sidebar_bg_image')
+          ? (s.sidebar_bg_image || '')
+          : (localStorage.getItem(SIDEBAR_BG_STORAGE_KEYS.image) || '');
+        setSidebarBgImage(bgImage);
+        if (bgImage) localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.image, bgImage);
+        else localStorage.removeItem(SIDEBAR_BG_STORAGE_KEYS.image);
+        const bgVisibility = clampSidebarBgVisibility(s?.sidebar_bg_visibility ?? localStorage.getItem(SIDEBAR_BG_STORAGE_KEYS.visibility));
+        setSidebarBgVisibility(bgVisibility);
+        localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.visibility, String(bgVisibility));
 
         if (s?.card_terminal_id) {
           setCardTerminalId(s.card_terminal_id);
@@ -898,6 +922,34 @@ export default function Settings() {
     } catch {}
   };
 
+  // Sidebar background persists immediately (local + server) so the Shell
+  // sidebar/drawer repaint live while the owner is choosing.
+  const persistSidebarBg = async (patch) => {
+    const next = {
+      mode: patch.mode !== undefined ? normalizeSidebarBgMode(patch.mode) : sidebarBgMode,
+      image: patch.image !== undefined ? (patch.image || '') : sidebarBgImage,
+      visibility: patch.visibility !== undefined ? clampSidebarBgVisibility(patch.visibility) : sidebarBgVisibility,
+    };
+    setSidebarBgMode(next.mode);
+    setSidebarBgImage(next.image);
+    setSidebarBgVisibility(next.visibility);
+    localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.mode, next.mode);
+    if (next.image) localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.image, next.image);
+    else localStorage.removeItem(SIDEBAR_BG_STORAGE_KEYS.image);
+    localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.visibility, String(next.visibility));
+    window.dispatchEvent(new CustomEvent('shopigo_settings_updated'));
+    try {
+      await api('/api/settings', {
+        method: 'PUT',
+        body: {
+          sidebar_bg_mode: next.mode,
+          sidebar_bg_image: next.image,
+          sidebar_bg_visibility: next.visibility,
+        },
+      });
+    } catch {}
+  };
+
   const saveBusiness = (e) => {
     e.preventDefault();
     const lRate = Number(loyaltyRate);
@@ -919,6 +971,10 @@ export default function Settings() {
     localStorage.setItem('shopigo_store_whatsapp', storeWhatsapp.trim());
     localStorage.setItem('shopigo_store_logo', storeLogo || '');
     localStorage.setItem(LOGO_SCALE_STORAGE_KEY, String(clampLogoScale(logoScale)));
+    localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.mode, normalizeSidebarBgMode(sidebarBgMode));
+    if (sidebarBgImage) localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.image, sidebarBgImage);
+    else localStorage.removeItem(SIDEBAR_BG_STORAGE_KEYS.image);
+    localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.visibility, String(clampSidebarBgVisibility(sidebarBgVisibility)));
     localStorage.setItem('shopigo_currency', currency.trim() || 'PKR');
     localStorage.setItem('shopigo_card_terminal_id', cardTerminalId.trim());
     localStorage.setItem('shopigo_card_surcharge', cardSurcharge.trim());
@@ -934,6 +990,9 @@ export default function Settings() {
       logo_url: storeLogo || '',
       store_logo: storeLogo || '',
       logo_scale: clampLogoScale(logoScale),
+      sidebar_bg_mode: normalizeSidebarBgMode(sidebarBgMode),
+      sidebar_bg_image: sidebarBgImage || '',
+      sidebar_bg_visibility: clampSidebarBgVisibility(sidebarBgVisibility),
       business_model: businessModel,
       business_pack: targetPack,
       card_terminal_id: cardTerminalId.trim(),
@@ -1351,6 +1410,17 @@ export default function Settings() {
       </div>
     );
   }
+
+  // Live sidebar-background preview resolution (current form state).
+  const sidebarBgPreview = resolveSidebarBg(
+    {
+      sidebar_bg_mode: sidebarBgMode,
+      sidebar_bg_image: sidebarBgImage,
+      sidebar_bg_visibility: sidebarBgVisibility,
+    },
+    { storeLogo, storeName }
+  );
+  const sidebarBgPreviewStyle = sidebarBgStyleVars(sidebarBgPreview, assetUrl(sidebarBgPreview.imageUrl));
 
   return (
     <div className="space-y-6 w-full">
@@ -2090,6 +2160,128 @@ export default function Settings() {
                   </div>
                 </>
               )}
+            </div>
+          </div>
+
+          {/* Sidebar Background (Appearance / Branding) */}
+          <div className="space-y-4 pb-6 border-b border-line dark:border-white/10">
+            <SectionTitle fontCls={fontCls}>{t('cfg.sidebarBg.title')}</SectionTitle>
+            <div className="p-4 bg-gray-50 dark:bg-white/5 rounded-2xl border border-line dark:border-white/10 space-y-4">
+              <p className="text-xs text-muted">{t('cfg.sidebarBg.desc')}</p>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {[
+                  { id: 'default', labelKey: 'cfg.sidebarBg.default', icon: '🌾' },
+                  { id: 'custom_image', labelKey: 'cfg.sidebarBg.custom', icon: '🎨' },
+                  { id: 'logo', labelKey: 'cfg.sidebarBg.logo', icon: '🖼️' },
+                  { id: 'brand', labelKey: 'cfg.sidebarBg.brand', icon: '🔤' },
+                  { id: 'none', labelKey: 'cfg.sidebarBg.none', icon: '🪟' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => persistSidebarBg({ mode: m.id })}
+                    className={cx(
+                      'p-2.5 rounded-xl border text-center transition cursor-pointer flex flex-col items-center gap-1',
+                      sidebarBgMode === m.id
+                        ? 'border-accent bg-accent/15 ring-2 ring-accent/30 font-black'
+                        : 'border-line dark:border-white/10 hover:border-accent font-semibold text-xs'
+                    )}
+                  >
+                    <span className="text-xl">{m.icon}</span>
+                    <span className="text-[11px] leading-tight">{t(m.labelKey)}</span>
+                  </button>
+                ))}
+              </div>
+
+              {sidebarBgMode === 'custom_image' && (
+                <Field label={t('cfg.sidebarBg.customLabel')}>
+                  <ImageUpload
+                    downscale
+                    value={sidebarBgImage}
+                    onChange={(val) => persistSidebarBg({ image: val || '' })}
+                    label={t('cfg.sidebarBg.upload')}
+                    removeLabel={t('cfg.sidebarBg.removeImage')}
+                    hint={t('cfg.sidebarBg.uploadHint')}
+                  />
+                  {!sidebarBgImage && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold mt-2">{t('cfg.sidebarBg.customMissing')}</p>
+                  )}
+                </Field>
+              )}
+
+              {sidebarBgMode === 'logo' && (
+                <p className={cx('text-[11px] font-semibold', storeLogo ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400')}>
+                  {storeLogo ? t('cfg.sidebarBg.logoReady') : t('cfg.sidebarBg.logoMissing')}
+                </p>
+              )}
+              {sidebarBgMode === 'brand' && (
+                <p className="text-[11px] text-muted font-semibold">{t('cfg.sidebarBg.brandHint')}</p>
+              )}
+              {sidebarBgMode === 'none' && (
+                <p className="text-[11px] text-muted font-semibold">{t('cfg.sidebarBg.noneHint')}</p>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs font-bold text-foreground">{t('cfg.sidebarBg.visibility')}</span>
+                  <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">{sidebarBgVisibility}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={sidebarBgVisibility}
+                  onChange={(e) => persistSidebarBg({ visibility: e.target.value })}
+                  className="w-full accent-emerald-500 cursor-pointer"
+                  aria-label={t('cfg.sidebarBg.visibility')}
+                />
+                <div className="flex justify-between text-[10px] text-muted font-mono">
+                  <span>0%</span><span>50%</span><span>100%</span>
+                </div>
+                <p className="text-[11px] text-muted mt-1">{t('cfg.sidebarBg.visibilityHint')}</p>
+              </div>
+
+              {/* Live mini-sidebar preview */}
+              <div>
+                <div className="text-[10px] text-muted mb-1.5 font-bold uppercase tracking-wider">{t('cfg.sidebarBg.preview')}</div>
+                <div
+                  className="sidebar-art preserve-dark dark relative overflow-hidden rounded-2xl h-80 w-60 max-w-full flex flex-col select-none"
+                  data-sidebar-bg-mode={sidebarBgPreview.effectiveMode}
+                  style={sidebarBgPreviewStyle}
+                >
+                  {sidebarBgPreview.showBrand && (
+                    <div className="sidebar-brand-watermark" style={{ opacity: sidebarBgPreview.brandOpacity }} aria-hidden="true">
+                      {sidebarBgPreview.brandName}
+                    </div>
+                  )}
+                  <div className="sidebar-glass-strip flex items-center gap-2.5 px-3 h-14 border-b border-slate-800/80 shrink-0">
+                    {storeLogo ? (
+                      <img src={assetUrl(storeLogo)} alt="" className="w-9 h-9 rounded-xl object-contain bg-white shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                    ) : (
+                      <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-slate-950 font-black flex items-center justify-center shrink-0">⚡</div>
+                    )}
+                    <span className="text-sm font-extrabold text-white truncate">{storeName || 'Shopigo'}</span>
+                  </div>
+                  <div className="flex-1 px-3 py-3 space-y-1.5">
+                    {[t('nav.dashboard'), t('nav.pos'), t('nav.products'), t('nav.settings')].map((label, i) => (
+                      <div
+                        key={label}
+                        className={cx(
+                          'px-3 py-2 rounded-xl text-[12px] font-bold truncate',
+                          i === 0 ? 'sidebar-tab-active border border-emerald-500' : 'nav-item-inactive'
+                        )}
+                      >
+                        {label}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="sidebar-glass-strip border-t border-slate-800/80 p-3 shrink-0">
+                    <div className="text-[10px] font-mono text-slate-400">MBA Software Hub</div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 

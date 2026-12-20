@@ -167,6 +167,8 @@ test('settingWriteError validates tax_rate and size caps', () => {
   assert.ok(settingWriteError('tax_rate', '150'));
   assert.ok(settingWriteError('logo_url', 'x'.repeat(5_000_001)));
   assert.equal(settingWriteError('logo_url', 'data:image/png;base64,abc'), null);
+  assert.ok(settingWriteError('sidebar_bg_image', 'x'.repeat(5_000_001)));
+  assert.equal(settingWriteError('sidebar_bg_image', 'data:image/png;base64,abc'), null);
   assert.ok(settingWriteError('store_name', 'x'.repeat(201)));
   assert.equal(settingWriteError('receipt_header', 'Thank you'), null);
 });

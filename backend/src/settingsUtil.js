@@ -14,6 +14,7 @@ export function clampLogoScale(value) {
 
 export const SLIP_HEADER_MODES = ['logo', 'brand', 'logo_brand', 'custom_image'];
 export const SLIP_HEADER_ALIGNS = ['left', 'center', 'right'];
+export const SIDEBAR_BG_MODES = ['default', 'custom_image', 'logo', 'brand', 'none'];
 
 /** Clamp an integer percent setting to [min, max]; junk -> fallback. */
 export function clampPercent(value, min, max, fallback) {
@@ -37,6 +38,8 @@ export function normalizeSettingValue(key, value) {
   if (key === 'slip_header_image_scale') return String(clampPercent(value, 50, 300, 100));
   if (key === 'slip_header_mode') return SLIP_HEADER_MODES.includes(value) ? value : 'logo_brand';
   if (key === 'slip_header_align') return SLIP_HEADER_ALIGNS.includes(value) ? value : 'center';
+  if (key === 'sidebar_bg_mode') return SIDEBAR_BG_MODES.includes(value) ? value : 'default';
+  if (key === 'sidebar_bg_visibility') return String(clampPercent(value, 0, 100, 100));
   if (key === 'slip_brand_bold') {
     if (value === undefined || value === null || value === '') return 'true';
     if (typeof value === 'boolean') return String(value);

@@ -36,6 +36,9 @@ export function settingWriteError(key, value) {
   if (k === 'logo_url' || k === 'store_logo') {
     if (String(value ?? '').length > MAX_LOGO_CHARS) return 'logo image is too large (max ~5 MB)';
   }
+  if (k === 'sidebar_bg_image') {
+    if (String(value ?? '').length > MAX_LOGO_CHARS) return 'sidebar background image is too large (max ~5 MB)';
+  }
   if (k === 'store_name' && String(value ?? '').length > 200) return 'store_name is too long (max 200 characters)';
   if ((k === 'receipt_header' || k === 'receipt_footer') && String(value ?? '').length > 500) {
     return `${k} is too long (max 500 characters)`;

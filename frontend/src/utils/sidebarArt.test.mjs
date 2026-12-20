@@ -23,8 +23,9 @@ test('art asset: sidebar-art.webp exists in public and is a real image payload',
 
 test('css: sidebar-art glass panel with AA overlay and gold edge', () => {
   assert.match(css, /\.sidebar-art\s*\{/);
-  assert.match(css, /background-image:\s*url\('\/sidebar-art\.webp'\)/);
-  assert.match(css, /background-position:\s*right bottom/);
+  // Art layer is customizable via CSS vars; the Awais art is the default.
+  assert.match(css, /background-image:\s*var\(--sidebar-bg-image, url\('\/sidebar-art\.webp'\)\)/);
+  assert.match(css, /background-position:\s*var\(--sidebar-bg-position, right bottom\)/);
   // Overlay gradient: 88% at the text side easing to 55% at the art edge
   assert.match(css, /rgba\(5, 10, 8, 0\.88\)/);
   assert.match(css, /rgba\(5, 10, 8, 0\.55\)/);
