@@ -5,6 +5,7 @@ import { query, getClient } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
 import { round2 } from '../advancedAnalytics.js';
+import { isLoyaltyEnabledSetting } from '../settingsUtil.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant);
@@ -17,7 +18,7 @@ async function loyaltySettings(tid) {
   );
   const m = Object.fromEntries(r.rows.map((x) => [x.key, x.value]));
   return {
-    enabled: m.loyalty_enabled !== 'false',
+    enabled: isLoyaltyEnabledSetting(m.loyalty_enabled),
     rate: Number(m.loyalty_rate) || 100,
     point_value: Number(m.loyalty_point_value) || 1,
     min_redeem: Number(m.loyalty_min_redeem) || 0,
@@ -71,6 +72,12 @@ router.post('/:customerId/adjust', async (req, res) => {
   }
   const tid = req.user.tenantId;
   const cid = Number(req.params.customerId);
+  // Programme OFF freezes point mutations: balance/history stay readable,
+  // but no adjust rows may be written until loyalty is switched back on.
+  const settings = await loyaltySettings(tid);
+  if (!settings.enabled) {
+    return res.status(400).json({ error: 'Loyalty programme is off — enable it in Settings to adjust points' });
+  }
   const delta = Math.trunc(Number(req.body?.points) || 0);
   if (!delta) return res.status(400).json({ error: 'points (non-zero) required' });
   const client = await getClient();

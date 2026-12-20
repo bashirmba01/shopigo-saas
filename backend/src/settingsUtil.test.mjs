@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampLogoScale, normalizeSettingValue } from './settingsUtil.js';
+import { clampLogoScale, normalizeSettingValue, isLoyaltyEnabledSetting } from './settingsUtil.js';
 
 test('clampLogoScale clamps to 50..200', () => {
   assert.equal(clampLogoScale(100), 100);
@@ -34,6 +34,15 @@ test('normalizeSettingValue slip header keys', () => {
   assert.equal(normalizeSettingValue('slip_brand_bold', true), 'true');
   assert.equal(normalizeSettingValue('slip_brand_bold', ''), 'true');
   assert.equal(normalizeSettingValue('slip_header_image', 'data:image/png;base64,x'), 'data:image/png;base64,x');
+});
+
+test('isLoyaltyEnabledSetting: only explicit off values disable', () => {
+  for (const off of ['false', 'FALSE', '0', 'no', 'off', false]) {
+    assert.equal(isLoyaltyEnabledSetting(off), false, `off: ${String(off)}`);
+  }
+  for (const on of ['true', '1', 'yes', 'on', true, undefined, null, '']) {
+    assert.equal(isLoyaltyEnabledSetting(on), true, `on: ${String(on)}`);
+  }
 });
 
 test('normalizeSettingValue loyalty keys (Settings UI wiring)', () => {

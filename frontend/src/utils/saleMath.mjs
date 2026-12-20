@@ -36,6 +36,13 @@ function fail400(message) {
 // Cart totals for the POS screen.
 // lines: [{qty, rate, lineDisc}]  (lineDisc = Rs off that line)
 // opts: {discount, promoAmount, redeemPoints, customerPoints, pointValue, taxRate}
+// Single source for the loyalty on/off setting across POS, fallback
+// sale engine and tests: only an explicit off value disables it.
+export function isLoyaltyEnabledSetting(value) {
+  if (value === false) return false;
+  return !['false', '0', 'no', 'off'].includes(String(value ?? 'true').trim().toLowerCase());
+}
+
 export function computeCartTotals(lines = [], opts = {}) {
   const cleanLines = (lines || []).map((l) => {
     const qty = Number(l?.qty) || 0;

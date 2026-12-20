@@ -793,6 +793,13 @@ export default function Customers() {
                   <span className="text-sm text-muted font-semibold"> pts · {fmtRs((loyalty?.balance ?? customer?.loyalty_points ?? 0) * (loyalty?.settings?.point_value || 1))}</span>
                 </span>
               </div>
+              {loyalty?.settings?.enabled === false ? (
+                <p className="text-sm text-muted print:hidden">
+                  {lang === 'ur'
+                    ? 'لائلٹی پروگرام بند ہے — بیلنس اور ہسٹری صرف دیکھنے کے لیے ہیں۔'
+                    : 'Loyalty programme is off — balance and history are view-only.'}
+                </p>
+              ) : (
               <form onSubmit={adjustLoyalty} className="flex flex-wrap gap-2 print:hidden">
                 <Input type="number" placeholder={lang === 'ur' ? 'پوائنٹس (+/-)' : 'Points (+/-)'} value={loyaltyAdj.points}
                   onChange={(e) => setLoyaltyAdj((s) => ({ ...s, points: e.target.value }))} className="font-mono w-32" />
@@ -802,6 +809,7 @@ export default function Customers() {
                   {lang === 'ur' ? 'ایڈجسٹ کریں' : 'Adjust'}
                 </Button>
               </form>
+              )}
               {(loyalty?.history || []).length === 0 ? (
                 <p className="text-sm text-muted">{lang === 'ur' ? 'ابھی کوئی پوائنٹس ہسٹری نہیں۔' : 'No points history yet.'}</p>
               ) : (

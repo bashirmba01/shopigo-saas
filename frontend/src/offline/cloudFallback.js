@@ -18,7 +18,7 @@ import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 import { defaultCategoriesForPack } from '../utils/packs.js';
 import { validateSaleSerials } from '../utils/serialSale.js';
-import { round2, computeSaleTotals, computePayments, computeRefund, loyaltyReturnAdjustment } from '../utils/saleMath.mjs';
+import { round2, computeSaleTotals, computePayments, computeRefund, loyaltyReturnAdjustment, isLoyaltyEnabledSetting } from '../utils/saleMath.mjs';
 import {
   SAMPLE_PRODUCTS,
   SAMPLE_CUSTOMERS,
@@ -330,10 +330,45 @@ export function isSecretFallbackSettingKey(key) {
   return SECRET_SETTING_RE.test(String(key || ''));
 }
 
+// Settings recency: a locally-saved setting must never be clobbered by
+// a cloud pull that raced ahead of the debounced push (the pull merge
+// is remote-wins per key and snapshot settings carry no timestamps).
+// Local PUTs mark keys dirty; a successful push clears them; pulls
+// skip dirty keys so the newest local value always wins.
+const SETTINGS_DIRTY_META = 'settings_dirty_keys';
+export async function getDirtySettingKeys() {
+  const raw = await metaGet(SETTINGS_DIRTY_META, {}).catch(() => ({}));
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+export async function markSettingsDirty(keys) {
+  const list = [...new Set((keys || []).map((k) => String(k)).filter(Boolean))];
+  if (!list.length) return;
+  const cur = await getDirtySettingKeys();
+  const now = Date.now();
+  for (const k of list) cur[k] = now;
+  await metaSet(SETTINGS_DIRTY_META, cur).catch(() => {});
+}
+export async function clearSettingsDirty(keys) {
+  const list = [...new Set((keys || []).map((k) => String(k)).filter(Boolean))];
+  if (!list.length) return;
+  const cur = await getDirtySettingKeys();
+  let changed = false;
+  for (const k of list) {
+    if (k in cur) { delete cur[k]; changed = true; }
+  }
+  if (changed) await metaSet(SETTINGS_DIRTY_META, cur).catch(() => {});
+}
+// Pull-merge decision for one remote settings row: local dirty (saved
+// here, not yet pushed) always wins over the stale cloud copy.
+export function shouldApplyRemoteSetting(key, dirtyMap) {
+  return !(dirtyMap && Object.prototype.hasOwnProperty.call(dirtyMap, String(key)));
+}
+
 export async function pushSnapshotToCloud() {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, offline: true };
   try {
     const tenantId = getShopigoTenantDomain();
+    const dirtyAtStart = await getDirtySettingKeys();
     const tables = {};
     for (const key of SYNC_TABLE_KEYS) {
       if (!db[key]) continue;
@@ -369,6 +404,9 @@ export async function pushSnapshotToCloud() {
     });
     if (!res.ok) return { ok: false, status: res.status };
     const data = await res.json().catch(() => ({ ok: true }));
+    // The snapshot now carries these settings: they are no longer
+    // local-only, so future pulls may apply remote values again.
+    await clearSettingsDirty(Object.keys(dirtyAtStart));
     await metaSet('lastCloudPush', Date.now());
     return data;
   } catch {
@@ -484,10 +522,16 @@ export async function pullRemoteShopigoSnapshot() {
           // Per-key merge (remote wins for keys it carries): clearing
           // first would wipe local-only keys (roles matrix, pending
           // renewal request, device prefs) the snapshot does not hold.
+          // Keys saved locally but not yet pushed (dirty) are skipped:
+          // the cloud copy is stale for them and must not revert a
+          // just-saved setting (e.g. loyalty_enabled=false).
+          const dirtyMap = await getDirtySettingKeys();
           const srows = Object.entries(rows)
             .filter(([key]) => !isSecretFallbackSettingKey(key))
+            .filter(([key]) => shouldApplyRemoteSetting(key, dirtyMap))
             .map(([key, value]) => ({ key, value }));
           if (srows.length) await db.settings.bulkPut(srows);
+          if (Object.keys(dirtyMap).length) scheduleCloudSync();
         } else if (Array.isArray(rows) && rows.length > 0) {
           // Non-destructive merge by primary key (never wipe local rows missing from remote snapshot — N1).
           // Last-write-wins by updated_at/created_at; when neither side
@@ -893,6 +937,9 @@ export async function handleCloudFallback(path, method, body) {
       if (body.business_pack) localStorage.setItem('shopigo_active_pack', body.business_pack);
       if (body.currency) localStorage.setItem('shopigo_currency', body.currency);
       localStorage.setItem('shopigo_onboarded', '1');
+      // These keys are newer than the cloud snapshot until the push
+      // lands; pulls must not revert them in the meantime.
+      await markSettingsDirty(updated);
       scheduleCloudSync();
       return { ok: true, updated, ...(ignored.length ? { ignored } : {}) };
     }
@@ -2359,7 +2406,7 @@ export async function handleCloudFallback(path, method, body) {
       points_outstanding: outstanding,
       points_value: round2(outstanding * pv),
       settings: {
-        enabled: settings.loyalty_enabled !== 'false',
+        enabled: isLoyaltyEnabledSetting(settings.loyalty_enabled),
         rate: Number(settings.loyalty_rate || 100) || 100,
         point_value: pv,
         min_redeem: Number(settings.loyalty_min_redeem || 0) || 0,
@@ -2369,6 +2416,13 @@ export async function handleCloudFallback(path, method, body) {
   }
   if (/^\/api\/loyalty\/[^/]+\/adjust$/.test(cleanPath) && m === 'POST') {
     const cid = cleanPath.split('/')[3];
+    // Programme OFF freezes point mutations (backend parity).
+    const adjSettings = await getSettingsMap();
+    if (!isLoyaltyEnabledSetting(adjSettings.loyalty_enabled)) {
+      const err = new Error('Loyalty programme is off — enable it in Settings to adjust points');
+      err.status = 400;
+      throw err;
+    }
     const cust = await db.customers.get(cid);
     if (!cust) { const err = new Error('customer not found'); err.status = 404; throw err; }
     const delta = Math.trunc(Number(body?.points) || 0);
@@ -2394,7 +2448,7 @@ export async function handleCloudFallback(path, method, body) {
     return {
       customer_id: cid, name: cust.name, balance: round2(cust.loyalty_points),
       settings: {
-        enabled: settings.loyalty_enabled !== 'false',
+        enabled: isLoyaltyEnabledSetting(settings.loyalty_enabled),
         rate: Number(settings.loyalty_rate || 100) || 100,
         point_value: Number(settings.loyalty_point_value || 1) || 1,
         min_redeem: Number(settings.loyalty_min_redeem || 0) || 0,
@@ -3656,7 +3710,7 @@ export async function handleCloudFallback(path, method, body) {
       let loyaltyPointsRedeemed = Math.max(0, Math.floor(Number(body?.loyalty_points_redeemed) || 0));
       let loyaltyDiscount = 0;
       let redeemCustomer = null;
-      if (loyaltyPointsRedeemed > 0 && body?.customer_id && settings.loyalty_enabled !== 'false') {
+      if (loyaltyPointsRedeemed > 0 && body?.customer_id && isLoyaltyEnabledSetting(settings.loyalty_enabled)) {
         redeemCustomer = await db.customers.get(body.customer_id).catch(() => null);
         if (redeemCustomer) {
           const pointValue = Number(settings.loyalty_point_value || 1) || 1;
@@ -3928,7 +3982,7 @@ export async function handleCloudFallback(path, method, body) {
           // loyaltyPointsRedeemed was clamped pre-persist (balance, bill,
           // enabled, min-redeem); write earn+redeem rows with running
           // balance and stamp the sale, mirroring the backend.
-          const loyaltyEnabled = settings.loyalty_enabled !== 'false';
+          const loyaltyEnabled = isLoyaltyEnabledSetting(settings.loyalty_enabled);
           let bal = Math.max(0, Math.floor(Number(cust.loyalty_points || 0)));
           let earnedPts = 0;
           if (loyaltyEnabled) {
