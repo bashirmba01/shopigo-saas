@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizePhone, renderTemplate } from './index.js';
-import { sendWhatsAppAlert } from './providers/whatsapp-cloud.js';
+import { sendWhatsAppAlert, buildWhatsAppPayload } from './providers/whatsapp-cloud.js';
 import { sendSmsWebhookAlert } from './providers/sms-webhook.js';
 import { sendLogAlert } from './providers/log.js';
 
@@ -54,6 +54,69 @@ test('whatsapp-cloud: URL, Authorization header, payload shape', async () => {
     type: 'text',
     text: { body: 'Hello جی' },
   });
+});
+
+test('whatsapp-cloud: hello_world template sends without parameters', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    calls.push({ url, opts });
+    return { ok: true, json: async () => ({ messages: [{ id: 'wamid.tpl1' }] }) };
+  };
+  const r = await sendWhatsAppAlert('923001234567', 'ignored body', {
+    phoneNumberId: 'PNID-999',
+    accessToken: 'TOK-ABC',
+    templateName: 'hello_world',
+    fetchImpl,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.provider, 'whatsapp-cloud');
+  assert.deepEqual(JSON.parse(calls[0].opts.body), {
+    messaging_product: 'whatsapp',
+    to: '923001234567',
+    type: 'template',
+    template: { name: 'hello_world', language: { code: 'en_US' } },
+  });
+});
+
+test('whatsapp-cloud: custom template passes body as {{1}} parameter', () => {
+  const payload = buildWhatsAppPayload('923001234567', 'Udhar Rs 1,500 hai', {
+    templateName: 'udhar_reminder_wa',
+    templateLang: 'ur',
+  });
+  assert.deepEqual(payload, {
+    messaging_product: 'whatsapp',
+    to: '923001234567',
+    type: 'template',
+    template: {
+      name: 'udhar_reminder_wa',
+      language: { code: 'ur' },
+      components: [
+        { type: 'body', parameters: [{ type: 'text', text: 'Udhar Rs 1,500 hai' }] },
+      ],
+    },
+  });
+});
+
+test('whatsapp-cloud: no template configured -> free-form text fallback', () => {
+  assert.deepEqual(buildWhatsAppPayload('923001234567', 'Hi', { templateName: '  ' }), {
+    messaging_product: 'whatsapp',
+    to: '923001234567',
+    type: 'text',
+    text: { body: 'Hi' },
+  });
+});
+
+test('whatsapp-cloud: API error surfaces code + message (24h window)', async () => {
+  const r = await sendWhatsAppAlert('923001234567', 'x', {
+    phoneNumberId: '1',
+    accessToken: 'tok',
+    fetchImpl: async () => ({
+      ok: false, status: 400,
+      json: async () => ({ error: { message: 'Re-engagement message', code: 131047 } }),
+    }),
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /131047: Re-engagement message/);
 });
 
 test('whatsapp-cloud: missing credentials -> ok:false', async () => {
