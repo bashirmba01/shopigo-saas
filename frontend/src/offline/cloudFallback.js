@@ -8,8 +8,12 @@ import {
   shouldProvisionSeedPassword, validPinFormat, verifyFallbackPassword, verifyFallbackPin,
 } from '../utils/userPin';
 import { buildSaasRenewPayload, isTenantTokenUsable, renewAuthHeaders, saasStatusToBilling } from '../utils/subscriptionRenew';
+import { applyVariantSale, applyVariantReturn, hasVariants } from '../utils/variantStock';
+import { fefoPick, addBatch, productBatches } from '../utils/fefo';
 import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
+import { defaultCategoriesForPack } from '../utils/packs.js';
+import { validateSaleSerials } from '../utils/serialSale.js';
 import {
   SAMPLE_PRODUCTS,
   SAMPLE_CUSTOMERS,
@@ -457,6 +461,32 @@ export async function isDemoLoaded() {
   } catch {
     return false;
   }
+}
+
+/**
+ * Seed the default categories for a business pack (idempotent upsert by
+ * category name). Called on onboarding finish and on every pack switch
+ * so a fresh shop of any type starts with its own categories, while
+ * switching types never deletes existing categories or products.
+ */
+export async function seedPackCategories(packId) {
+  const cats = defaultCategoriesForPack(packId);
+  if (!cats.length || !db.categories) return { seeded: 0 };
+  let seeded = 0;
+  for (const c of cats) {
+    const existing = await db.categories.get(c.name).catch(() => null);
+    if (!existing) {
+      await db.categories.put(c).catch(() => {});
+      seeded += 1;
+    }
+  }
+  if (seeded > 0) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('shopigo_products_updated'));
+    }
+    scheduleCloudSync();
+  }
+  return { seeded };
 }
 
 export async function loadDemoData() {
@@ -957,6 +987,12 @@ export async function handleCloudFallback(path, method, body) {
         err.status = 400;
         throw err;
       }
+      const dupSerial = await db.imei_serials.where('serial_no').equals(serialNo).first().catch(() => null);
+      if (dupSerial) {
+        const err = new Error(`Serial / IMEI already registered: ${serialNo}`);
+        err.status = 409;
+        throw err;
+      }
       const prod = body?.product_id ? await db.products.get(body.product_id) : null;
       const entry = {
         id: `ser_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1326,6 +1362,9 @@ export async function handleCloudFallback(path, method, body) {
           };
           if (r.batch_no) patch.batch_no = r.batch_no;
           if (r.expiry_date) patch.expiry_date = r.expiry_date;
+          if (r.batch_no || r.expiry_date) {
+            patch.batches = addBatch(prod, { batch_no: r.batch_no, expiry_date: r.expiry_date, qty: unitsToAdd });
+          }
           await db.products.update(prod.id, patch);
         }
       }
@@ -1921,8 +1960,9 @@ export async function handleCloudFallback(path, method, body) {
       const p = await db.products.get(body.product_id);
       if (p) {
         const incoming = body.cells || body.rows || body.variants || [];
+        const prevByCell = new Map((p.variants || []).map((v) => [`${v.size || ''}::${v.color || ''}`, v]));
         const variants = incoming.map((r, i) => ({
-          id: r.id || `var_${Date.now()}_${i}`,
+          id: r.id || prevByCell.get(`${r.size || ''}::${r.color || ''}`)?.id || `var_${Date.now()}_${i}`,
           size: r.size || '',
           color: r.color || '',
           variant_name: r.size ? `${r.size}${r.color ? ` (${r.color})` : ''}` : (r.variant_name || 'Variant'),
@@ -1933,7 +1973,8 @@ export async function handleCloudFallback(path, method, body) {
           sku: r.sku || '',
         }));
         const totalStock = variants.reduce((s, v) => s + v.stock_qty, 0);
-        await db.products.update(p.id, { variants, stock_qty: totalStock > 0 ? totalStock : p.stock_qty });
+        // Matrix save is a full replace: zeroing every cell zeroes stock.
+        await db.products.update(p.id, { variants, stock_qty: totalStock });
         scheduleCloudSync();
       }
       return { ok: true };
@@ -2188,7 +2229,8 @@ export async function handleCloudFallback(path, method, body) {
             const units = line.qty * Number(line.unit_multiplier || 1);
             const ws = { wh_shop: Number(prod.stock_qty || 0), wh_godown: 0, wh_van: 0, ...(prod.warehouse_stocks || {}) };
             ws[wh] = Number(ws[wh] || 0) + units;
-            await db.products.update(prod.id, { stock_qty: Number(prod.stock_qty || 0) + units, warehouse_stocks: ws });
+            const restored = applyVariantReturn(prod, line.variant_id || null, units);
+            await db.products.update(prod.id, { variants: restored.variants, stock_qty: restored.stock_qty, warehouse_stocks: ws });
           }
           if (line.serial_no) {
             const sr = await db.imei_serials.where('serial_no').equals(line.serial_no).first();
@@ -2263,7 +2305,8 @@ export async function handleCloudFallback(path, method, body) {
           const wh = sale.warehouse_id || 'wh_shop';
           const ws = { wh_shop: Number(prod.stock_qty || 0), wh_godown: 0, wh_van: 0, ...(prod.warehouse_stocks || {}) };
           ws[wh] = Number(ws[wh] || 0) + units;
-          await db.products.update(prod.id, { stock_qty: Number(prod.stock_qty || 0) + units, warehouse_stocks: ws });
+          const restored = applyVariantReturn(prod, it.variant_id || null, units);
+          await db.products.update(prod.id, { variants: restored.variants, stock_qty: restored.stock_qty, warehouse_stocks: ws });
         }
         if (it.serial_no) {
           const sr = await db.imei_serials.where('serial_no').equals(it.serial_no).first();
@@ -2324,6 +2367,79 @@ export async function handleCloudFallback(path, method, body) {
         fbr_invoice_no: fbrEnabled && settings.fbr_pos_id ? `${settings.fbr_pos_id}-${Date.now().toString().slice(-6)}` : undefined,
         created_at: new Date().toISOString(),
       };
+      // Validate EVERYTHING before persisting the sale: a rejected sale
+      // must leave no orphan row in sales_cache.
+      // Serial / IMEI validation: track_serial lines need one serial per
+      // unit, duplicates and already-sold serials are hard-blocked.
+      if (Array.isArray(body?.items) && body.items.length) {
+        const productsById = {};
+        for (const it of body.items) {
+          const pid = it.product_id || it.id;
+          if (pid && !productsById[pid]) productsById[pid] = await db.products.get(pid).catch(() => null);
+        }
+        const registry = await db.imei_serials.toArray().catch(() => []);
+        const pastSales = await db.sales_cache.toArray().catch(() => []);
+        const soldSerials = new Set();
+        for (const ps of pastSales) {
+          for (const pi of ps.items || []) {
+            if (pi.serial_no) soldSerials.add(String(pi.serial_no));
+          }
+        }
+        const serialCheck = validateSaleSerials(
+          body.items.map((it) => ({ ...it, product_id: it.product_id || it.id })),
+          { serialRegistry: registry, soldSerials, productsById }
+        );
+        if (!serialCheck.ok) {
+          const err = new Error(serialCheck.error);
+          err.status = 400;
+          throw err;
+        }
+      }
+
+      // Variant-aware stock validation: aggregate per product+variant so a
+      // sale can never oversell one size/color/weight-type. Validate ALL
+      // lines before deducting any.
+      if (Array.isArray(body?.items)) {
+        const wanted = new Map();
+        for (const item of body.items) {
+          const pid = item.product_id || item.id;
+          if (!pid) continue;
+          const mult = Math.max(1, Number(item.unit_multiplier) || 1);
+          const key = `${pid}::${item.variant_id || ''}`;
+          wanted.set(key, (wanted.get(key) || 0) + Number(item.qty || 1) * mult);
+        }
+        for (const [key, units] of wanted) {
+          const [pid, variantId] = key.split('::');
+          const p = await db.products.get(pid);
+          if (!p || p.is_service) continue;
+          const check = applyVariantSale(p, variantId || null, units);
+          if (!check.ok) {
+            const err = new Error(check.error || 'Insufficient stock');
+            err.status = 400;
+            throw err;
+          }
+        }
+        // Expiry hard-block + FEFO availability per product (grocery /
+        // cosmetics / distribution): expired batches can never be sold.
+        const perProduct = new Map();
+        for (const [key, units] of wanted) {
+          const pid = key.split('::')[0];
+          perProduct.set(pid, (perProduct.get(pid) || 0) + units);
+        }
+        for (const [pid, units] of perProduct) {
+          const p = await db.products.get(pid);
+          if (!p || p.is_service) continue;
+          if (productBatches(p).length === 0) continue;
+          const fefo = fefoPick(p, units);
+          if (!fefo.ok) {
+            const err = new Error(fefo.error);
+            err.status = 400;
+            throw err;
+          }
+        }
+      }
+
+      // All validations passed — now persist the sale, then deduct stock.
       await db.sales_cache.put(sale);
 
       if (Array.isArray(body?.items)) {
@@ -2336,8 +2452,18 @@ export async function handleCloudFallback(path, method, body) {
             if (p) {
               const ws = { wh_shop: Number(p.stock_qty || 0), wh_godown: 0, wh_van: 0, ...(p.warehouse_stocks || {}) };
               ws[warehouseId] = Math.max(0, Number(ws[warehouseId] ?? p.stock_qty ?? 0) - deductUnits);
-              const newQty = Math.max(0, Number(p.stock_qty || 0) - deductUnits);
-              await db.products.update(pid, { stock_qty: newQty, warehouse_stocks: ws });
+              const fefo = productBatches(p).length > 0 ? fefoPick(p, deductUnits) : null;
+              if (fefo?.ok && fefo.picks.length > 0) {
+                item.batch_no = fefo.picks[0].batch_no;
+                item.batch_picks = fefo.picks;
+              }
+              if (hasVariants(p) && item.variant_id) {
+                const applied = applyVariantSale(p, item.variant_id, deductUnits);
+                await db.products.update(pid, { variants: applied.variants, stock_qty: applied.stock_qty, warehouse_stocks: ws, ...(fefo?.ok ? { batches: fefo.batches } : {}) });
+              } else {
+                const newQty = Math.max(0, Number(p.stock_qty || 0) - deductUnits);
+                await db.products.update(pid, { stock_qty: newQty, warehouse_stocks: ws, ...(fefo?.ok ? { batches: fefo.batches } : {}) });
+              }
             }
           }
           if (item.serial_no) {
@@ -2367,6 +2493,16 @@ export async function handleCloudFallback(path, method, body) {
             }
           }
         }
+      }
+
+      // Persist FEFO batch stamps onto the saved sale items
+      if (Array.isArray(body?.items) && body.items.some((it) => it.batch_picks)) {
+        const stamped = sale.items.map((it, idx) => {
+          const src = body.items[idx];
+          return src?.batch_picks ? { ...it, batch_no: src.batch_no, batch_picks: src.batch_picks } : it;
+        });
+        await db.sales_cache.update(sale.id, { items: stamped });
+        sale.items = stamped;
       }
 
       if (body?.customer_id) {
