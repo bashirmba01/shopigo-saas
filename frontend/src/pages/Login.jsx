@@ -196,7 +196,41 @@ export default function Login() {
   })();
 
   return (
-    <div className="min-h-dvh w-full flex items-center justify-center p-3 sm:p-4 relative overflow-x-hidden bg-bg text-ink">
+    <div className="min-h-dvh w-full flex relative overflow-x-hidden bg-bg text-ink">
+      {/* Awais art side panel (desktop) — dark wheat/grocery artwork with
+          a glass brand card; hidden on small screens so the login card
+          keeps the full width there. */}
+      <div className="login-art-panel preserve-dark dark hidden lg:flex lg:w-[42%] xl:w-[46%] shrink-0 flex-col justify-end p-10">
+        <div className="login-art-glass rounded-3xl p-6 max-w-md text-white shadow-2xl">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center shadow-lg shadow-emerald-500/25 ring-1 ring-[#d4af37]/50 text-lg font-black shrink-0">
+              ⚡
+            </div>
+            <div className="min-w-0">
+              <div className={`text-lg font-extrabold tracking-tight truncate ${fontCls}`}>{storeName || 'Shopigo Enterprise POS'}</div>
+              <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#e3c565]">MBA Software Hub</div>
+            </div>
+          </div>
+          <p className={`mt-4 text-sm leading-relaxed text-emerald-50/90 ${fontCls}`}>{t('login.tagline')}</p>
+          <div className="mt-5 space-y-3">
+            {[
+              [t('login.b1t'), t('login.b1d')],
+              [t('login.b2t'), t('login.b2d')],
+              [t('login.b3t'), t('login.b3d')],
+            ].map(([title, desc]) => (
+              <div key={title} className="flex items-start gap-3">
+                <span className="mt-1.5 w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399] shrink-0" />
+                <div className="min-w-0">
+                  <div className={`text-sm font-black ${fontCls}`}>{title}</div>
+                  <div className={`text-xs text-slate-300 ${fontCls}`}>{desc}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 min-w-0 flex items-center justify-center p-3 sm:p-4 relative">
       {/* Charcoal backdrop with emerald + gold glows (no heavy 3D — shop PCs) */}
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="absolute inset-0 bg-gradient-to-br from-[#0b0f0e] via-[#0e1713] to-[#0b0f0e]" />
@@ -495,6 +529,7 @@ export default function Login() {
             {t('login.editions')}
           </Link>
         </div>
+      </div>
       </div>
 
       {/* Password & User ID Recovery Modal */}
