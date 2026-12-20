@@ -46,6 +46,13 @@
     "po.grnSaved": "Goods received — stock updated",
     "po.receiveHint": "Enter received quantities (cannot exceed ordered). Stock increases only when you confirm.",
     "po.nothingToReceive": "Enter at least one received quantity.",
+    "po.return": "Return to supplier",
+    "po.toReturn": "To return",
+    "po.confirmReturn": "Confirm return",
+    "po.returnSaved": "Goods returned — stock & payable updated",
+    "po.returnHint": "Enter quantities to send back (cannot exceed received). Stock and supplier payable decrease when you confirm.",
+    "po.nothingToReturn": "Enter at least one return quantity.",
+    "po.returned": "Returns",
     "po.backToPO": "Back to PO",
     "po.cancel": "Cancel",
     "po.atLeastOneItem": "Add at least one product row.",
@@ -97,6 +104,13 @@
     "po.grnSaved": "سامان وصول ہو گیا — اسٹاک اپ ڈیٹ ہو گیا",
     "po.receiveHint": "وصول شدہ مقدار درج کریں (آرڈر سے زیادہ نہیں ہو سکتی)۔ تصدیق پر ہی اسٹاک بڑھے گا۔",
     "po.nothingToReceive": "کم از کم ایک وصول شدہ مقدار درج کریں۔",
+    "po.return": "سپلائر کو واپسی",
+    "po.toReturn": "واپس کرنے کی مقدار",
+    "po.confirmReturn": "واپسی کی تصدیق کریں",
+    "po.returnSaved": "سامان واپس ہو گیا — اسٹاک اور قابلِ ادا رقم اپڈیٹ ہو گئی",
+    "po.returnHint": "واپس بھیجنے کی مقدار درج کریں (وصول شدہ سے زیادہ نہیں ہو سکتی)۔ تصدیق پر اسٹاک اور سپلائر کی قابلِ ادا رقم کم ہو جائے گی۔",
+    "po.nothingToReturn": "کم از کم ایک واپسی کی مقدار درج کریں۔",
+    "po.returned": "واپسیاں",
     "po.backToPO": "آرڈر پر واپس",
     "po.cancel": "منسوخ",
     "po.atLeastOneItem": "کم از کم ایک پراڈکٹ شامل کریں۔",
@@ -119,7 +133,10 @@ const STATUSES = ['draft', 'sent', 'partial', 'received'];
 const STATUS_TONE = { draft: 'gray', sent: 'accent', partial: 'amber', received: 'green' };
 
 function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+  // Local business date, not the UTC slice (PKT mornings would lag a day).
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 /* ---------------- New PO form ---------------- */
@@ -397,6 +414,88 @@ function GrnScreen({ po, items, onDone, onBack, t, toast }) {
   );
 }
 
+/* ---------------- Purchase return screen ---------------- */
+
+function ReturnScreen({ po, items, onDone, onBack, t, toast }) {
+  const returnable = items.filter((it) => Number(it.received_qty || 0) > 0);
+  const [ret, setRet] = useState(() =>
+    returnable.map((it) => ({
+      product_id: it.product_id,
+      qty: 0,
+      max: Number(it.received_qty || 0),
+      rate: Number(it.rate || 0),
+    }))
+  );
+  const [saving, setSaving] = useState(false);
+  const totalValue = ret.reduce((s, r) => s + Number(r.qty || 0) * r.rate, 0);
+
+  const confirm = async () => {
+    const payload = ret
+      .filter((r) => Number(r.qty) > 0)
+      .map((r) => ({ product_id: r.product_id, qty: Math.min(Number(r.qty), r.max) }));
+    if (payload.length === 0) { toast.error(t('po.nothingToReturn')); return; }
+    setSaving(true);
+    try {
+      await api(`/api/purchase-orders/${po.id}/return`, { method: 'POST', body: { items: payload } });
+      toast.success(t('po.returnSaved'));
+      onDone();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <button onClick={onBack} className="inline-flex items-center gap-1 min-h-[44px] text-sm font-bold text-accent-strong hover:underline">
+        <IconChevronLeft className="w-4 h-4" /> {t('po.backToPO')}
+      </button>
+      <p className="text-sm text-muted">{t('po.returnHint')}</p>
+      <div className="overflow-x-auto card">
+        <table className="w-full min-w-[560px]">
+          <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
+            <tr>
+              <th className="th">{t('po.product')}</th>
+              <th className="th text-end">{t('po.alreadyReceived')}</th>
+              <th className="th text-end">{t('po.rate')}</th>
+              <th className="th w-28">{t('po.toReturn')}</th>
+              <th className="th text-end">{t('po.lineTotal')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line dark:divide-white/10">
+            {returnable.map((it, i) => (
+              <tr key={it.product_id || i}>
+                <td className="td font-semibold">{it.product_name || it.name}</td>
+                <td className="td text-end font-mono">{fmtNum(it.received_qty || 0)}</td>
+                <td className="td text-end font-mono">{fmtRs(it.rate)}</td>
+                <td className="td">
+                  <Input type="number" min="0" max={ret[i].max} value={ret[i].qty}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setRet((rs) => rs.map((r, j) => (j === i ? { ...r, qty: Number.isFinite(v) ? Math.min(Math.max(0, v), r.max) : 0 } : r)));
+                    }}
+                    className="font-mono" />
+                </td>
+                <td className="td text-end font-mono font-bold">{fmtRs(Number(ret[i].qty || 0) * ret[i].rate)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm font-semibold text-muted">{t('po.total')}: <span className="font-mono font-extrabold text-base">{fmtRs(totalValue)}</span></span>
+        <div className="flex gap-3">
+          <Button variant="secondary" onClick={onBack} disabled={saving}>{t('po.cancel')}</Button>
+          <Button onClick={confirm} disabled={saving}>
+            <IconCheck className="w-5 h-5" /> {saving ? '…' : t('po.confirmReturn')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ---------------- Main page ---------------- */
 
 export default function PurchaseOrders() {
@@ -413,6 +512,7 @@ export default function PurchaseOrders() {
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [receiveMode, setReceiveMode] = useState(false);
+  const [returnMode, setReturnMode] = useState(false);
 
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
@@ -438,6 +538,7 @@ export default function PurchaseOrders() {
     setDetailId(id);
     setDetailLoading(true);
     setReceiveMode(false);
+    setReturnMode(false);
     try {
       const res = await api(`/api/purchase-orders/${id}`);
       setDetail(res);
@@ -469,6 +570,7 @@ export default function PurchaseOrders() {
 
   const po = detail?.po;
   const items = detail?.items || [];
+  const poReturns = detail?.returns || po?.returns || [];
   const poTotal = items.reduce((a, it) => a + Number(it.qty || 0) * Number(it.rate || 0), 0)
     || Number(po?.total ?? po?.grand_total ?? 0);
   const canReceive = po && !['received'].includes(String(po.status || '').toLowerCase());
@@ -585,6 +687,13 @@ export default function PurchaseOrders() {
             onDone={() => { loadDetail(po.id); load(); }}
             t={t} toast={toast}
           />
+        ) : returnMode ? (
+          <ReturnScreen
+            po={po} items={items}
+            onBack={() => setReturnMode(false)}
+            onDone={() => { loadDetail(po.id); load(); }}
+            t={t} toast={toast}
+          />
         ) : (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3 justify-between">
@@ -616,6 +725,11 @@ export default function PurchaseOrders() {
                     }}
                   >
                     Delete PO
+                  </Button>
+                )}
+                {['partial', 'received'].includes(String(po.status || '').toLowerCase()) && (
+                  <Button variant="secondary" onClick={() => setReturnMode(true)}>
+                    {t('po.return')}
                   </Button>
                 )}
                 {canReceive && (
@@ -659,6 +773,27 @@ export default function PurchaseOrders() {
                 <span className="text-xl font-extrabold font-mono">{fmtRs(poTotal)}</span>
               </div>
             </div>
+
+            {poReturns.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-bold text-[#111418] dark:text-gray-100">{t('po.returned')}</h3>
+                <div className="divide-y divide-line dark:divide-white/10 rounded-[10px] border border-line dark:border-white/10">
+                  {poReturns.map((r, i) => (
+                    <div key={r.id || i} className="flex items-center justify-between px-4 py-2.5 text-sm">
+                      <span className="font-mono font-bold">{r.grn_no || r.return_no || ''}</span>
+                      <span className="text-muted">
+                        {r.product_name || (r.items || []).map((x) => `${x.qty} × #${x.product_id}`).join(', ')}
+                        {r.qty ? ` · ${fmtNum(r.qty)}` : ''}
+                      </span>
+                      <span className="text-muted">{r.created_at ? fmtDate(r.created_at) : ''}</span>
+                      {r.returned_value !== undefined && (
+                        <span className="font-mono font-bold">− {fmtRs(r.returned_value)}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Modal>
