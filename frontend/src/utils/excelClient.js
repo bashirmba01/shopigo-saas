@@ -68,7 +68,45 @@ export const SHOPIGO_TEMPLATE_SAMPLES = {
       },
       {
         name: 'Smart LED TV 43-Inch 4K', sku: 'ELC-303', barcode: '896300300303', category: 'Electronics & Mobiles',
-        pack: 'all', unit: 'unit', purchase_rate: 62000, wholesale_rate: 68000, sale_rate: 72500, stock_qty: 8, track_serial: 'yes', warranty_months: 12,
+        pack: 'electronics', unit: 'unit', purchase_rate: 62000, wholesale_rate: 68000, sale_rate: 72500, stock_qty: 8, track_serial: 'yes', warranty_months: 12,
+      },
+    ],
+  },
+  garments: {
+    label: 'Garments Size/Color Template',
+    icon: '👗',
+    headers: ['name', 'sku', 'barcode', 'category', 'pack', 'unit', 'size', 'color', 'purchase_rate', 'wholesale_rate', 'sale_rate', 'stock_qty'],
+    rows: [
+      {
+        name: 'Men Cotton Kurta', sku: 'GAR-401', barcode: '896300400401', category: 'Suits & Shirts',
+        pack: 'garments', unit: 'suit', size: 'M', color: 'White', purchase_rate: 1850, wholesale_rate: 2350, sale_rate: 2790, stock_qty: 12,
+      },
+      {
+        name: 'Men Cotton Kurta', sku: 'GAR-401', barcode: '896300400402', category: 'Suits & Shirts',
+        pack: 'garments', unit: 'suit', size: 'L', color: 'White', purchase_rate: 1850, wholesale_rate: 2350, sale_rate: 2790, stock_qty: 9,
+      },
+      {
+        name: 'Ladies Lawn Suit', sku: 'GAR-402', barcode: '896300400403', category: 'Ladies Collection',
+        pack: 'garments', unit: 'suit', size: 'M', color: 'Pink', purchase_rate: 2400, wholesale_rate: 3100, sale_rate: 3650, stock_qty: 7,
+      },
+    ],
+  },
+  cosmetics: {
+    label: 'Cosmetics Shade Template',
+    icon: '💄',
+    headers: ['name', 'sku', 'barcode', 'category', 'pack', 'unit', 'shade', 'purchase_rate', 'wholesale_rate', 'sale_rate', 'stock_qty', 'expiry_date'],
+    rows: [
+      {
+        name: 'Matte Lipstick', sku: 'COS-501', barcode: '896300500501', category: 'Makeup',
+        pack: 'cosmetics', unit: 'pcs', shade: 'Ruby Red', purchase_rate: 420, wholesale_rate: 560, sale_rate: 690, stock_qty: 24, expiry_date: '2027-06-30',
+      },
+      {
+        name: 'Matte Lipstick', sku: 'COS-501', barcode: '896300500502', category: 'Makeup',
+        pack: 'cosmetics', unit: 'pcs', shade: 'Nude Pink', purchase_rate: 420, wholesale_rate: 560, sale_rate: 690, stock_qty: 18, expiry_date: '2027-06-30',
+      },
+      {
+        name: 'Vitamin C Serum 30ml', sku: 'COS-502', barcode: '896300500503', category: 'Skincare',
+        pack: 'cosmetics', unit: 'pcs', shade: '', purchase_rate: 950, wholesale_rate: 1250, sale_rate: 1490, stock_qty: 15, expiry_date: '2027-03-31',
       },
     ],
   },
@@ -313,6 +351,47 @@ export async function importShopigoFile(type, file, { dryRun = false, mode = 'sk
         warranty_months: Math.max(0, Number(d.warranty_months) || 0),
         is_active: true,
       };
+      // Variant rows (garments size/color, cosmetics shade): one product,
+      // one variant per row; product stock = sum of variant stock.
+      const vName = String(d.variant_name || '').trim()
+        || [String(d.size || '').trim(), String(d.color || d.shade || '').trim()].filter(Boolean).join(' / ');
+      if (vName) {
+        const variant = {
+          variant_name: vName,
+          size: String(d.size || '').trim(),
+          color: String(d.color || d.shade || '').trim(),
+          price: record.sale_rate,
+          stock_qty: stockNum,
+          barcode: barcode || '',
+        };
+        const mergeVariants = (list) => {
+          const out = [...(Array.isArray(list) ? list : [])];
+          const ix = out.findIndex((v) => String(v.variant_name || '').toLowerCase() === vName.toLowerCase());
+          if (ix >= 0) out[ix] = { ...out[ix], ...variant };
+          else out.push(variant);
+          return out;
+        };
+        if (match) {
+          const variants = mergeVariants(match.variants);
+          const total = variants.reduce((sum, v) => sum + (Number(v.stock_qty) || 0), 0);
+          await db.products.update(match.id, { variants, stock_qty: total, warehouse_stocks: { ...(match.warehouse_stocks || {}), wh_shop: total } });
+          match.variants = variants;
+          match.stock_qty = total;
+          updated++;
+        } else {
+          const created = {
+            ...record,
+            id: `prd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            variants: [variant],
+            warehouse_stocks: { wh_shop: stockNum, wh_godown: 0, wh_van: 0 },
+            created_at: new Date().toISOString(),
+          };
+          await db.products.put(created);
+          existing.push(created);
+          imported++;
+        }
+        continue;
+      }
       if (match) {
         if (mode === 'update') {
           await db.products.update(match.id, record);
