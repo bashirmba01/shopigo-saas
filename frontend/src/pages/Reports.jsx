@@ -102,6 +102,9 @@ const REPORTS = [
   { id: 'tax', labelKey: 'rep.tax', endpoint: '/api/reports/tax', dateRange: true, chart: 'tax' },
   { id: 'stock', labelKey: 'rep.stock', endpoint: '/api/reports/stock', dateRange: false, chart: null },
   { id: 'expiry', labelKey: 'rep.expiry', endpoint: '/api/reports/expiry', dateRange: false, chart: null, days: true },
+  { id: 'profitProduct', labelKey: 'rep.profitProduct', endpoint: '/api/reports/profit-by-product', dateRange: true, chart: 'revenue' },
+  { id: 'profitCategory', labelKey: 'rep.profitCategory', endpoint: '/api/reports/profit-by-category', dateRange: true, chart: 'revenue' },
+  { id: 'stockInsights', labelKey: 'rep.stockInsights', endpoint: '/api/reports/stock-insights', dateRange: false, chart: null, days: true },
 ];
 
 function localISO(d = new Date()) {
@@ -189,8 +192,15 @@ export default function Reports() {
         if (active.id === 'profit' && !Array.isArray(data) && (data?.revenue !== undefined)) {
           setSummary(data);
           setRows([]);
+        } else if (active.id === 'stockInsights' && data && !Array.isArray(data)) {
+          setSummary(data.summary || null);
+          setRows([
+            ...(data.dead_stock || []).map((r) => ({ ...r, _insight: 'dead' })),
+            ...(data.fast_movers || []).map((r) => ({ ...r, _insight: 'fast' })),
+            ...(data.slow_movers || []).map((r) => ({ ...r, _insight: 'slow' })),
+          ]);
         } else {
-          setSummary(null);
+          setSummary(data?.totals || null);
           setRows(rowsOf(data));
         }
       } catch (err) {
@@ -255,6 +265,34 @@ export default function Reports() {
           { key: 'e', label: t('rep.expiryDate') },
           { key: 'q', label: t('rep.stockQty') },
         ];
+      case 'profitProduct':
+        return [
+          { key: 'p', label: t('rep.productCol') },
+          { key: 'c', label: t('rep.categoryCol') },
+          { key: 'q', label: t('rep.qty') },
+          { key: 'r', label: t('rep.revenue') },
+          { key: 'g', label: t('rep.cogs') },
+          { key: 'f', label: t('rep.profitCol') },
+          { key: 'm', label: t('rep.margin') },
+        ];
+      case 'profitCategory':
+        return [
+          { key: 'c', label: t('rep.categoryCol') },
+          { key: 'q', label: t('rep.qty') },
+          { key: 'r', label: t('rep.revenue') },
+          { key: 'g', label: t('rep.cogs') },
+          { key: 'f', label: t('rep.profitCol') },
+          { key: 'm', label: t('rep.margin') },
+        ];
+      case 'stockInsights':
+        return [
+          { key: 'i', label: t('rep.insightType') },
+          { key: 'p', label: t('rep.productCol') },
+          { key: 'q', label: t('rep.stockQty') },
+          { key: 'v', label: t('rep.stockValue') },
+          { key: 'vel', label: t('rep.velocity') },
+          { key: 'd', label: t('rep.daysLeft') },
+        ];
       default:
         return [];
     }
@@ -313,6 +351,39 @@ export default function Reports() {
             e: fmtDate(cellOf(r, 'expiry_date', 'expiry', 'date')),
             q: fmtNum(cellOf(r, 'stock_qty', 'qty')),
           };
+        case 'profitProduct':
+          return {
+            _key: i,
+            p: String(cellOf(r, 'product_name', 'product', 'name')),
+            c: String(cellOf(r, 'category')),
+            q: fmtNum(cellOf(r, 'qty')),
+            r: fmtRs(cellOf(r, 'revenue')),
+            g: fmtRs(cellOf(r, 'cogs')),
+            f: fmtRs(cellOf(r, 'profit')),
+            m: `${fmtNum(cellOf(r, 'margin_pct'))}%`,
+          };
+        case 'profitCategory':
+          return {
+            _key: i,
+            c: String(cellOf(r, 'category')),
+            q: fmtNum(cellOf(r, 'qty')),
+            r: fmtRs(cellOf(r, 'revenue')),
+            g: fmtRs(cellOf(r, 'cogs')),
+            f: fmtRs(cellOf(r, 'profit')),
+            m: `${fmtNum(cellOf(r, 'margin_pct'))}%`,
+          };
+        case 'stockInsights': {
+          const kind = r._insight || 'slow';
+          return {
+            _key: i,
+            i: { label: t(`rep.${kind}`), tone: kind === 'dead' ? 'red' : kind === 'fast' ? 'amber' : 'green' },
+            p: String(cellOf(r, 'product_name', 'product', 'name')),
+            q: fmtNum(cellOf(r, 'stock_qty')),
+            v: fmtRs(cellOf(r, 'stock_value')),
+            vel: fmtNum(cellOf(r, 'velocity_per_day')),
+            d: r.days_of_stock_left === null || r.days_of_stock_left === undefined ? '—' : fmtNum(r.days_of_stock_left),
+          };
+        }
         default:
           return { _key: i };
       }
@@ -335,9 +406,10 @@ export default function Reports() {
         ]
       );
     } else {
-      downloadCSV(`${activeId}-${from}-to-${to}.csv`, columns, tableRows.map(({ _key, s, ...rest }) => ({
+      downloadCSV(`${activeId}-${from}-to-${to}.csv`, columns, tableRows.map(({ _key, s, i, ...rest }) => ({
         ...rest,
         s: s?.label ?? s ?? '',
+        i: i?.label ?? i ?? '',
       })));
     }
   };
@@ -443,6 +515,22 @@ export default function Reports() {
                 </div>
               ) : (
                 <>
+                  {(activeId === 'profitProduct' || activeId === 'profitCategory') && summary && (
+                    <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-5">
+                      <StatCard title={t('rep.revenue')} value={summary.revenue} format={(v) => fmtRs(v)} tone="accent" />
+                      <StatCard title={t('rep.cogs')} value={summary.cogs} format={(v) => fmtRs(v)} tone="blue" />
+                      <StatCard title={t('rep.profitCol')} value={summary.profit} format={(v) => fmtRs(v)} tone={Number(summary.profit) >= 0 ? 'accent' : 'red'} />
+                      <StatCard title={t('rep.margin')} value={summary.margin_pct} format={(v) => `${v}%`} tone="amber" />
+                    </div>
+                  )}
+                  {activeId === 'stockInsights' && summary && (
+                    <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-5">
+                      <StatCard title={t('rep.dead')} value={summary.dead_count} format={(v) => fmtNum(v)} tone="red" />
+                      <StatCard title={t('rep.stockValue')} value={summary.dead_value} format={(v) => fmtRs(v)} tone="amber" />
+                      <StatCard title={t('rep.fast')} value={summary.fast_count} format={(v) => fmtNum(v)} tone="accent" />
+                      <StatCard title={t('rep.slow')} value={summary.slow_count} format={(v) => fmtNum(v)} tone="blue" />
+                    </div>
+                  )}
                   {chartData.length > 0 && (
                     <div className="h-[260px] mb-5 overflow-hidden" dir="ltr">
                       <ResponsiveContainer width="100%" height="100%">
