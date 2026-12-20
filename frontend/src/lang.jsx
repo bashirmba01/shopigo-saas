@@ -22,16 +22,18 @@ const LangCtx = createContext(null);
 
 export const LANGS = ['en', 'ur-roman', 'ur'];
 
+export const LANG_LABELS = { en: 'English', 'ur-roman': 'Roman Urdu', ur: 'اردو' };
+
 export function LangProvider({ children }) {
   const [lang, setLangState] = useState(() => {
     try {
       const saved = localStorage.getItem('shopigo_lang');
       if (saved && LANGS.includes(saved)) return saved;
-      // New tenants default to Roman Urdu — the fastest-reading labels
-      // for munshi/cashier staff. Existing saved choices are untouched.
-      return 'ur-roman';
+      // English is the default until the user picks another language;
+      // existing saved choices are untouched.
+      return 'en';
     } catch {
-      return 'ur-roman';
+      return 'en';
     }
   });
 

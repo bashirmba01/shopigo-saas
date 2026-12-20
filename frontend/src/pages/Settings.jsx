@@ -1806,9 +1806,9 @@ export default function Settings() {
                   {lang === 'ur' ? 'سسٹم کی زبان (Language)' : 'System Language'}
                 </label>
                 <p className="text-xs text-muted">
-                  {lang === 'ur' ? 'انگریزی یا اردو رسم الخط بمع دائیں سے بائیں (RTL) لے آؤٹ' : 'Switch between English and Urdu with instant RTL/LTR layout'}
+                  {lang === 'ur' ? 'انگریزی یا اردو رسم الخط بمع دائیں سے بائیں (RTL) لے آؤٹ' : lang === 'ur-roman' ? 'English, Roman Urdu ya Urdu script — Roman Urdu LTR layout me rehta hai' : 'Switch between English, Roman Urdu and Urdu script (RTL)'}
                 </p>
-                <div className="grid grid-cols-2 gap-3 pt-1 max-w-md">
+                <div className="grid grid-cols-3 gap-3 pt-1 max-w-lg">
                   <button
                     type="button"
                     onClick={() => {
@@ -1824,6 +1824,22 @@ export default function Settings() {
                   >
                     <span>🇺🇸/🇬🇧</span>
                     <span>English</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLang('ur-roman');
+                      localStorage.setItem('shopigo_lang', 'ur-roman');
+                      toast.success('Zuban Roman Urdu me badal gayi');
+                    }}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-2 ${
+                      lang === 'ur-roman'
+                        ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-black ring-2 ring-emerald-500/30'
+                        : 'border-line dark:border-white/10 text-muted hover:text-foreground'
+                    }`}
+                  >
+                    <span>🇵🇰</span>
+                    <span>Roman Urdu</span>
                   </button>
                   <button
                     type="button"
@@ -1851,7 +1867,7 @@ export default function Settings() {
                     {lang === 'ur' ? 'انٹرنیشنل بمقابلہ پاکستانی انداز (Localization Style)' : 'Display & Localization Style (Worldwide vs. Bilingual)'}
                   </label>
                   <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400 uppercase">
-                    Mode: {displayMode}
+                    Mode: {lang === 'ur-roman' ? 'Roman Urdu' : displayMode}
                   </span>
                 </div>
                 <p className="text-xs text-muted">
@@ -1867,14 +1883,14 @@ export default function Settings() {
                       toast.success('Pure International English activated (Worldwide standard)');
                     }}
                     className={`p-3 rounded-xl border text-start transition flex flex-col justify-between cursor-pointer ${
-                      displayMode === 'international'
+                      lang === 'en' && displayMode === 'international'
                         ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-500/10'
                         : 'border-line dark:border-white/15 hover:border-gray-300 dark:hover:border-white/30 bg-white dark:bg-slate-900/80'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-lg">🌐</span>
-                      {displayMode === 'international' && <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">✓ Active</span>}
+                      {lang === 'en' && displayMode === 'international' && <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">✓ Active</span>}
                     </div>
                     <div className="mt-1">
                       <span className="text-xs font-bold block text-slate-900 dark:text-white">Pure International English</span>
@@ -1889,14 +1905,14 @@ export default function Settings() {
                       toast.success('Bilingual Pakistan mode activated (English + Urdu)');
                     }}
                     className={`p-3 rounded-xl border text-start transition flex flex-col justify-between cursor-pointer ${
-                      displayMode === 'bilingual'
+                      lang === 'en' && displayMode === 'bilingual'
                         ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-500/10'
                         : 'border-line dark:border-white/15 hover:border-gray-300 dark:hover:border-white/30 bg-white dark:bg-slate-900/80'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-lg">🇵🇰</span>
-                      {displayMode === 'bilingual' && <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">✓ Active</span>}
+                      {lang === 'en' && displayMode === 'bilingual' && <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">✓ Active</span>}
                     </div>
                     <div className="mt-1">
                       <span className="text-xs font-bold block text-slate-900 dark:text-white">Bilingual Pakistan</span>
@@ -1911,14 +1927,14 @@ export default function Settings() {
                       toast.success('مکمل اردو انٹرفیس فعال ہو گیا');
                     }}
                     className={`p-3 rounded-xl border text-start transition flex flex-col justify-between cursor-pointer ${
-                      displayMode === 'urdu'
+                      lang === 'ur'
                         ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-500/10'
                         : 'border-line dark:border-white/15 hover:border-gray-300 dark:hover:border-white/30 bg-white dark:bg-slate-900/80'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-lg">🕌</span>
-                      {displayMode === 'urdu' && <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">✓ Active</span>}
+                      {lang === 'ur' && <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">✓ Active</span>}
                     </div>
                     <div className="mt-1">
                       <span className="text-xs font-bold block text-slate-900 dark:text-white font-urdu">مکمل اردو (RTL)</span>
