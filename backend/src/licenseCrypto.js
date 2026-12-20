@@ -10,11 +10,13 @@
 //
 // The PRIVATE key never ships with the app. The vendor signs keys on their
 // own machine/server with scripts/sign-license.mjs (private key via env or
-// file path argument). The app only VERIFIES, using the public key from
-// env LICENSE_PUBLIC_KEY (PEM) — owner step: generate a keypair once,
-// set LICENSE_PUBLIC_KEY on the installer build/server env, keep the
-// private key offline. Until LICENSE_PUBLIC_KEY is set, MBA2 activation
-// fails closed with a clear "not configured" error.
+// file path argument). The app only VERIFIES. The production Ed25519
+// public key is baked in below (owner keypair generated 2026-12-20; the
+// private key is held offline by the owner and is NOT in this repo), so
+// MBA2 activation works out of the box on installer builds. Env
+// LICENSE_PUBLIC_KEY (PEM) still overrides the baked key — that is the
+// rotation path: generate a fresh keypair, set the env on the server /
+// ship a build with the new baked key, reissue customer keys.
 //
 // Legacy MBA-XXXX keys (old scheme) verify ONLY when the owner explicitly
 // sets ALLOW_LEGACY_LICENSE_KEYS=1 (migration grace for existing
@@ -42,12 +44,22 @@ function b64urlDecode(s) {
   return Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 }
 
+// Production MBA2 verification key (Ed25519, SPKI PEM). Public keys are
+// safe to ship — this only lets the app verify signatures; minting keys
+// still requires the owner's offline private key.
+// SHA-256 fingerprint of the SPKI DER: 83ce8227756cbe83…
+export const BAKED_LICENSE_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAvynI4L7ku/4gTD5K/H0n2YfZ4fWuWoeMs5xsESTJeZI=
+-----END PUBLIC KEY-----
+`;
+
 export function licensePublicKey() {
-  // Env dashboards (Railway/Cloudflare) often store PEMs with literal
-  // "\n" escapes instead of real newlines — normalize before use, or
-  // crypto.createPublicKey rejects a perfectly valid key.
+  // Env dashboards (Render/Railway/Cloudflare) often store PEMs with
+  // literal "\n" escapes instead of real newlines — normalize before
+  // use, or crypto.createPublicKey rejects a perfectly valid key.
   const pem = String(process.env.LICENSE_PUBLIC_KEY || '').replace(/\\n/g, '\n');
-  return pem.includes('BEGIN PUBLIC KEY') ? pem : '';
+  if (pem.includes('BEGIN PUBLIC KEY')) return pem;
+  return BAKED_LICENSE_PUBLIC_KEY;
 }
 
 // Canonical machine HWID: last 8 alphanumerics, uppercased.
