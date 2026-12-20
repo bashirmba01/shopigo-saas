@@ -386,7 +386,7 @@ router.post('/tables/:id/release-bill', async (req, res) => {
       let its = [];
       try { its = JSON.parse(k.items || '[]'); } catch { its = []; }
       for (const it of its) {
-        items.push({ product_id: it.product_id, qty: it.qty, rate: it.rate, line_discount: it.line_discount });
+        items.push({ product_id: it.product_id, variant_id: it.variant_id, qty: it.qty, rate: it.rate, line_discount: it.line_discount });
       }
     }
     if (!items.length) fail(400, 'Orders have no items to bill');
@@ -453,7 +453,7 @@ router.post('/tables/:id/split-bill', async (req, res) => {
       if (!idx.length) fail(400, `No valid item indices for KOT #${s.kot_id}`);
       for (const i of idx) {
         const it = its[i];
-        items.push({ product_id: it.product_id, qty: it.qty, rate: it.rate, line_discount: it.line_discount });
+        items.push({ product_id: it.product_id, variant_id: it.variant_id, qty: it.qty, rate: it.rate, line_discount: it.line_discount });
         its.splice(i, 1);
       }
       kotUpdates.push({ id: kot.id, remaining: its });
