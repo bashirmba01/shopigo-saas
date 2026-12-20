@@ -10,6 +10,10 @@ import {
 import { buildSaasRenewPayload, isTenantTokenUsable, renewAuthHeaders, saasStatusToBilling } from '../utils/subscriptionRenew';
 import { applyVariantSale, applyVariantReturn, hasVariants } from '../utils/variantStock';
 import { fefoPick, addBatch, productBatches } from '../utils/fefo';
+import {
+  profitByProduct, profitByCategory, stockInsights, loyaltyEarnPoints, loyaltyRedeem,
+  scheduleDueState, scheduleSummary, shiftExpectedCash, shiftDifference, priceChanges, round2,
+} from '../utils/advanced';
 import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 import { defaultCategoriesForPack } from '../utils/packs.js';
@@ -248,6 +252,10 @@ const SYNC_TABLE_KEYS = [
   'sales_returns',
   'settings',
   'users', // PIN hashes (never plaintext) sync so counter PINs work per-tenant, not per-device
+  'loyalty_transactions',
+  'supplier_schedules',
+  'shifts',
+  'price_history',
 ];
 
 export async function pushSnapshotToCloud() {
@@ -538,6 +546,10 @@ export async function ensureDexieSeeded() {
           { key: 'currency', value: 'PKR' },
           { key: 'tax_rate', value: '0' },
           { key: 'loyalty_rate', value: '100' },
+          { key: 'loyalty_enabled', value: 'true' },
+          { key: 'loyalty_point_value', value: '1' },
+          { key: 'loyalty_min_redeem', value: '0' },
+          { key: 'loyalty_expiry_days', value: '0' },
         ]);
       }
     } else {
@@ -576,6 +588,10 @@ async function getSettingsMap() {
     currency: localStorage.getItem('shopigo_currency') || 'PKR',
     tax_rate: '0',
     loyalty_rate: '100',
+    loyalty_enabled: 'true',
+    loyalty_point_value: '1',
+    loyalty_min_redeem: '0',
+    loyalty_expiry_days: '0',
     country_code: localStorage.getItem('shopigo_country_code') || '',
     country_phone_code: localStorage.getItem('shopigo_country_phone_code') || '92',
     onboarded: '1',
@@ -1040,6 +1056,28 @@ export async function handleCloudFallback(path, method, body) {
       }
       return all;
     }
+    if (cleanPath === '/api/products/price-changes/all' && m === 'GET') {
+      const from = params.get('from') || '2000-01-01';
+      const to = params.get('to') || '2099-12-31';
+      const [hist, prods] = await Promise.all([db.price_history.toArray(), db.products.toArray()]);
+      const nameById = new Map(prods.map((p) => [p.id, p.name]));
+      const data = hist
+        .filter((h) => { const d = localDateKey(h.created_at); return d >= from && d <= to; })
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+        .slice(0, 500)
+        .map((h) => ({ ...h, product_name: nameById.get(h.product_id) || '' }));
+      return { from, to, data };
+    }
+    if (cleanPath.startsWith('/api/products/') && cleanPath.endsWith('/price-history') && m === 'GET') {
+      const id = cleanPath.replace('/api/products/', '').replace('/price-history', '');
+      const prod = await db.products.get(id);
+      if (!prod) { const err = new Error('Product not found'); err.status = 404; throw err; }
+      const data = (await db.price_history.toArray())
+        .filter((h) => String(h.product_id) === String(id))
+        .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+        .slice(0, 100);
+      return { product_id: id, product_name: prod.name, data };
+    }
     if (cleanPath.startsWith('/api/products/') && m === 'GET') {
       const id = cleanPath.replace('/api/products/', '');
       return (await db.products.get(id)) || null;
@@ -1056,12 +1094,29 @@ export async function handleCloudFallback(path, method, body) {
         is_active: true,
       };
       await db.products.put(newProd);
+      for (const ch of priceChanges(null, newProd)) {
+        await db.price_history.put({
+          id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          product_id: newProd.id, field: ch.field, old_value: ch.old_value, new_value: ch.new_value,
+          changed_by_name: body?.changed_by_name || '', created_at: new Date().toISOString(),
+        });
+      }
       scheduleCloudSync();
       return newProd;
     }
     if (m === 'PUT') {
       const id = cleanPath.replace('/api/products/', '');
+      const before = await db.products.get(id);
       await db.products.update(id, body || {});
+      if (before) {
+        for (const ch of priceChanges(before, body || {})) {
+          await db.price_history.put({
+            id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            product_id: id, field: ch.field, old_value: ch.old_value, new_value: ch.new_value,
+            changed_by_name: body?.changed_by_name || '', created_at: new Date().toISOString(),
+          });
+        }
+      }
       scheduleCloudSync();
       return (await db.products.get(id)) || body;
     }
@@ -1229,6 +1284,74 @@ export async function handleCloudFallback(path, method, body) {
 
   // 11. Suppliers + Payables + Payment
   if (cleanPath === '/api/suppliers' || cleanPath.startsWith('/api/suppliers/')) {
+    // Payment schedules + due alerts (checked before generic /:id routes)
+    if (cleanPath === '/api/suppliers/schedules/all' && m === 'GET') {
+      const [rows, sups] = await Promise.all([db.supplier_schedules.toArray(), db.suppliers.toArray()]);
+      const nameById = new Map(sups.map((s) => [s.id, s.name]));
+      const today = todayKey();
+      const data = rows
+        .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)))
+        .map((r) => ({ ...r, supplier_name: nameById.get(r.supplier_id) || '', due_state: scheduleDueState(r.due_date, today, r.status) }));
+      return { today, summary: scheduleSummary(rows, today), data };
+    }
+    if (cleanPath === '/api/suppliers/schedules/due' && m === 'GET') {
+      const [rows, sups] = await Promise.all([db.supplier_schedules.toArray(), db.suppliers.toArray()]);
+      const nameById = new Map(sups.map((s) => [s.id, s.name]));
+      const today = todayKey();
+      const pending = rows.filter((r) => r.status === 'pending');
+      const data = pending
+        .map((r) => ({ ...r, supplier_name: nameById.get(r.supplier_id) || '', due_state: scheduleDueState(r.due_date, today, r.status) }))
+        .filter((r) => r.due_state === 'overdue' || r.due_state === 'due_soon')
+        .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
+      return { today, summary: scheduleSummary(rows, today), data };
+    }
+    if (/^\/api\/suppliers\/schedules\/[^/]+\/pay$/.test(cleanPath) && m === 'POST') {
+      const sid = cleanPath.split('/')[4];
+      const sc = await db.supplier_schedules.get(sid);
+      if (!sc || sc.status !== 'pending') { const err = new Error('pending schedule not found'); err.status = 404; throw err; }
+      const sup = await db.suppliers.get(sc.supplier_id);
+      const amt = round2(sc.amount);
+      const payId = `sp_${Date.now()}`;
+      await db.supplier_payments.put({
+        id: payId, supplier_id: sc.supplier_id, amount: amt,
+        payment_mode: body?.payment_mode || 'cash', note: `Scheduled payment #${sid}${sc.note ? `: ${sc.note}` : ''}`,
+        date: todayKey(), created_at: new Date().toISOString(),
+      });
+      if (sup) {
+        const nextBal = Math.max(0, Number(sup.balance ?? sup.payable ?? 0) - amt);
+        await db.suppliers.update(sup.id, { balance: nextBal, payable: nextBal });
+      }
+      const updated = { ...sc, status: 'paid', paid_at: new Date().toISOString(), supplier_payment_id: payId, updated_at: new Date().toISOString() };
+      await db.supplier_schedules.put(updated);
+      scheduleCloudSync();
+      return { ok: true, payment_id: payId, schedule: { ...updated, due_state: 'paid' } };
+    }
+    if (/^\/api\/suppliers\/schedules\/[^/]+\/cancel$/.test(cleanPath) && m === 'POST') {
+      const sid = cleanPath.split('/')[4];
+      const sc = await db.supplier_schedules.get(sid);
+      if (!sc || sc.status !== 'pending') { const err = new Error('pending schedule not found'); err.status = 404; throw err; }
+      await db.supplier_schedules.update(sid, { status: 'cancelled', updated_at: new Date().toISOString() });
+      scheduleCloudSync();
+      return { ok: true };
+    }
+    if (/^\/api\/suppliers\/[^/]+\/schedules$/.test(cleanPath) && m === 'POST') {
+      const id = cleanPath.split('/')[3];
+      const sup = await db.suppliers.get(id);
+      if (!sup) { const err = new Error('Supplier not found'); err.status = 404; throw err; }
+      const due = String(body?.due_date || '').slice(0, 10);
+      const amount = round2(body?.amount);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) { const err = new Error('due_date (YYYY-MM-DD) required'); err.status = 400; throw err; }
+      if (!(amount > 0)) { const err = new Error('amount must be > 0'); err.status = 400; throw err; }
+      const row = {
+        id: `sch_${Date.now()}`, supplier_id: id, due_date: due, amount,
+        note: body?.note ? String(body.note).slice(0, 200) : null, status: 'pending',
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      };
+      await db.supplier_schedules.put(row);
+      scheduleCloudSync();
+      return { ...row, due_state: scheduleDueState(due, todayKey(), 'pending') };
+    }
+
     if (cleanPath.endsWith('/pay') && m === 'POST') {
       const id = cleanPath.replace('/api/suppliers/', '').replace('/pay', '');
       const sup = await db.suppliers.get(id);
@@ -1551,6 +1674,149 @@ export async function handleCloudFallback(path, method, body) {
     }
   }
 
+  // 14B. Loyalty points (balance, history, admin adjust)
+  if (cleanPath === '/api/loyalty/summary' && m === 'GET') {
+    const settings = await getSettingsMap();
+    const custs = await db.customers.toArray();
+    const withPts = custs.filter((c) => Number(c.loyalty_points || 0) > 0);
+    const outstanding = round2(withPts.reduce((s, c) => s + Number(c.loyalty_points || 0), 0));
+    const pv = Number(settings.loyalty_point_value || 1) || 1;
+    return {
+      customers_with_points: withPts.length,
+      points_outstanding: outstanding,
+      points_value: round2(outstanding * pv),
+      settings: {
+        enabled: settings.loyalty_enabled !== 'false',
+        rate: Number(settings.loyalty_rate || 100) || 100,
+        point_value: pv,
+        min_redeem: Number(settings.loyalty_min_redeem || 0) || 0,
+        expiry_days: Number(settings.loyalty_expiry_days || 0) || 0,
+      },
+    };
+  }
+  if (/^\/api\/loyalty\/[^/]+\/adjust$/.test(cleanPath) && m === 'POST') {
+    const cid = cleanPath.split('/')[3];
+    const cust = await db.customers.get(cid);
+    if (!cust) { const err = new Error('customer not found'); err.status = 404; throw err; }
+    const delta = Math.trunc(Number(body?.points) || 0);
+    if (!delta) { const err = new Error('points (non-zero) required'); err.status = 400; throw err; }
+    const next = Math.max(0, round2(Number(cust.loyalty_points || 0) + delta));
+    await db.customers.update(cid, { loyalty_points: next });
+    await db.loyalty_transactions.put({
+      id: `lt_${Date.now()}`, customer_id: cid, type: 'adjust', points: delta, balance_after: next,
+      note: String(body?.note || 'Manual adjustment').slice(0, 200), created_at: new Date().toISOString(),
+    });
+    scheduleCloudSync();
+    return { ok: true, balance: next };
+  }
+  if (/^\/api\/loyalty\/[^/]+$/.test(cleanPath) && m === 'GET') {
+    const cid = cleanPath.split('/')[3];
+    const cust = await db.customers.get(cid);
+    if (!cust) { const err = new Error('customer not found'); err.status = 404; throw err; }
+    const settings = await getSettingsMap();
+    const history = (await db.loyalty_transactions.toArray())
+      .filter((x) => String(x.customer_id) === String(cid))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, 100);
+    return {
+      customer_id: cid, name: cust.name, balance: round2(cust.loyalty_points),
+      settings: {
+        enabled: settings.loyalty_enabled !== 'false',
+        rate: Number(settings.loyalty_rate || 100) || 100,
+        point_value: Number(settings.loyalty_point_value || 1) || 1,
+        min_redeem: Number(settings.loyalty_min_redeem || 0) || 0,
+        expiry_days: Number(settings.loyalty_expiry_days || 0) || 0,
+      },
+      history,
+    };
+  }
+
+  // 14C. Multi-counter shifts + handover
+  if (cleanPath === '/api/shifts/start' && m === 'POST') {
+    const counter = String(body?.counter_name || 'Counter 1').slice(0, 60);
+    const existing = (await db.shifts.toArray()).find((s) => s.counter_name === counter && s.status === 'open');
+    if (existing) { const err = new Error(`shift already open on ${counter}`); err.status = 409; throw err; }
+    const shift = {
+      id: `sh_${Date.now()}`, counter_name: counter,
+      cashier_id: body?.cashier_id || null, cashier_name: body?.cashier_name || '',
+      started_at: new Date().toISOString(), ended_at: null,
+      opening_cash: round2(body?.opening_cash), closing_cash: null, expected_cash: null, difference: null,
+      sales_count: 0, total_sales: 0, cash_sales: 0, handover_to: null, note: null, status: 'open',
+      created_at: new Date().toISOString(),
+    };
+    await db.shifts.put(shift);
+    scheduleCloudSync();
+    return shift;
+  }
+  if (/^\/api\/shifts\/[^/]+\/end$/.test(cleanPath) && m === 'POST') {
+    const sid = cleanPath.split('/')[3];
+    const shift = await db.shifts.get(sid);
+    if (!shift || shift.status !== 'open') { const err = new Error('open shift not found'); err.status = 404; throw err; }
+    if (body?.closing_cash === undefined || body?.closing_cash === null || Number.isNaN(Number(body.closing_cash))) {
+      const err = new Error('closing_cash required'); err.status = 400; throw err;
+    }
+    const from = new Date(shift.started_at).getTime();
+    const to = Date.now();
+    const [sales, exps] = await Promise.all([db.sales_cache.toArray(), db.expenses.toArray()]);
+    let cashSales = 0; let totalSales = 0; let salesCount = 0;
+    for (const s of sales) {
+      if (s.voided) continue;
+      const ts = new Date(s.created_at).getTime();
+      if (ts < from || ts > to) continue;
+      if (shift.cashier_id && s.cashier_id && String(s.cashier_id) !== String(shift.cashier_id)) continue;
+      salesCount += 1;
+      totalSales += Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
+      if (String(s.payment_method || 'cash').toLowerCase() === 'cash') {
+        cashSales += Math.max(0, Number(s.paid_amount ?? s.total ?? 0) - Number(s.returned_total || 0));
+      }
+    }
+    const cashExpenses = exps
+      .filter((e) => { const ts = new Date(e.created_at || e.date).getTime(); return ts >= from && ts <= to && String(e.payment_mode || 'cash').toLowerCase() === 'cash'; })
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    const expected = shiftExpectedCash({ openingCash: shift.opening_cash, cashSales, cashExpenses });
+    const updated = {
+      ...shift, status: 'closed', ended_at: new Date().toISOString(),
+      closing_cash: round2(body.closing_cash), expected_cash: expected,
+      difference: shiftDifference(body.closing_cash, expected),
+      sales_count: salesCount, total_sales: round2(totalSales), cash_sales: round2(cashSales),
+      handover_to: body?.handover_to ? String(body.handover_to).slice(0, 80) : null,
+      note: body?.note ? String(body.note).slice(0, 300) : null,
+    };
+    await db.shifts.put(updated);
+    scheduleCloudSync();
+    return updated;
+  }
+  if (cleanPath === '/api/shifts/report' && m === 'GET') {
+    const from = params.get('from') || '2000-01-01';
+    const to = params.get('to') || '2099-12-31';
+    const rows = (await db.shifts.toArray()).filter((s) => {
+      if (s.status !== 'closed') return false;
+      const d = localDateKey(s.started_at);
+      return d >= from && d <= to;
+    });
+    const byKey = new Map();
+    for (const s of rows) {
+      const key = `${s.counter_name}|${s.cashier_name || '—'}`;
+      const cur = byKey.get(key) || { counter_name: s.counter_name, cashier_name: s.cashier_name || '—', shifts: 0, total_sales: 0, cash_sales: 0, total_difference: 0, sales_count: 0 };
+      cur.shifts += 1;
+      cur.total_sales = round2(cur.total_sales + Number(s.total_sales || 0));
+      cur.cash_sales = round2(cur.cash_sales + Number(s.cash_sales || 0));
+      cur.total_difference = round2(cur.total_difference + Number(s.difference || 0));
+      cur.sales_count += Number(s.sales_count || 0);
+      byKey.set(key, cur);
+    }
+    return { from, to, data: [...byKey.values()].sort((a, b) => b.total_sales - a.total_sales) };
+  }
+  if (cleanPath === '/api/shifts' && m === 'GET') {
+    const status = params.get('status');
+    const limit = Math.min(200, Math.max(1, Number(params.get('limit') || 50)));
+    const data = (await db.shifts.toArray())
+      .filter((s) => !status || s.status === status)
+      .sort((a, b) => new Date(b.started_at) - new Date(a.started_at))
+      .slice(0, limit);
+    return { data };
+  }
+
   // 15. Reports Engine (100% Real Computed From Sales, Products & Expenses)
   if (cleanPath.startsWith('/api/reports/')) {
     const from = params.get('from') || '2000-01-01';
@@ -1689,6 +1955,68 @@ export async function handleCloudFallback(path, method, body) {
           expiry_date: p.expiry_date,
           stock_qty: Number(p.stock_qty || 0),
         }));
+    }
+
+    // Profit analytics: revenue/COGS per product from sale lines
+    // (historical cost_rate snapshot preferred, same rule as /profit).
+    const productProfitRows = () => {
+      const prodMap = new Map(allProducts.map((p) => [p.id, p]));
+      const byProd = new Map();
+      for (const s of validSales) {
+        const discFactor = Number(s.subtotal || 0) > 0 && Number(s.discount || 0) > 0
+          ? Math.max(0, (Number(s.subtotal) - Number(s.discount || 0) - Number(s.promo_discount || 0)) / Number(s.subtotal))
+          : 1;
+        for (const it of s.items || []) {
+          const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
+          if (netQty <= 0) continue;
+          const pid = it.product_id || it.id || it.product_name || it.name;
+          const p = prodMap.get(it.product_id);
+          const cur = byProd.get(pid) || {
+            product_id: pid, product_name: it.product_name || it.name || p?.name || 'Item',
+            category: p?.category || it.category || 'Uncategorized', qty: 0, revenue: 0, cogs: 0,
+          };
+          const mult = Number(it.unit_multiplier || 1);
+          cur.qty += netQty * mult;
+          cur.revenue += Math.round(netQty * Number(it.rate || 0) * discFactor * 100) / 100;
+          cur.cogs += Number(it.cost_rate ?? p?.purchase_rate ?? 0) * netQty * mult;
+          byProd.set(pid, cur);
+        }
+      }
+      return [...byProd.values()];
+    };
+
+    if (cleanPath === '/api/reports/profit-by-product') {
+      return { from, to, ...profitByProduct(productProfitRows()) };
+    }
+
+    if (cleanPath === '/api/reports/profit-by-category') {
+      return { from, to, ...profitByCategory(productProfitRows()) };
+    }
+
+    if (cleanPath === '/api/reports/stock-insights') {
+      const windowDays = Math.min(365, Math.max(1, Number(params.get('days') || 30)));
+      const deadDays = Math.min(730, Math.max(1, Number(params.get('deadDays') || 90)));
+      const cutoff = Date.now() - windowDays * 86400000;
+      const sold = new Map();
+      for (const s of allSales) {
+        if (s.voided) continue;
+        const ts = new Date(s.created_at).getTime();
+        for (const it of s.items || []) {
+          const pid = it.product_id || it.id;
+          if (!pid) continue;
+          const cur = sold.get(pid) || { qty: 0, revenue: 0, lastSoldAt: null };
+          if (ts >= cutoff) {
+            const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
+            cur.qty += netQty * Number(it.unit_multiplier || 1);
+            cur.revenue += netQty * Number(it.rate || 0);
+          }
+          if (!cur.lastSoldAt || ts > cur.lastSoldAt) cur.lastSoldAt = ts;
+          sold.set(pid, cur);
+        }
+      }
+      const activePack = getActiveShopigoPack();
+      const prods = allProducts.filter((p) => p.is_active !== false && !p.is_service && packMatches(getProductPack(p), activePack));
+      return stockInsights(prods, sold, { windowDays, deadDays });
     }
   }
 
@@ -2525,12 +2853,40 @@ export async function handleCloudFallback(path, method, body) {
       if (body?.customer_id) {
         const cust = await db.customers.get(body.customer_id);
         if (cust) {
-          const loyaltyRate = Number(settings.loyalty_rate || 100) || 100;
-          const earnedPts = Math.floor(total / loyaltyRate);
-          const redeemedPts = Number(body?.loyalty_points_redeemed || 0);
-          const nextPts = Math.max(0, Number(cust.loyalty_points || 0) - redeemedPts + earnedPts);
+          // Loyalty: clamp redemption to balance/bill/min-redeem, write the
+          // earn+redeem ledger with running balance (mirrors backend).
+          const loyaltyEnabled = settings.loyalty_enabled !== 'false';
+          const pointValue = Number(settings.loyalty_point_value || 1) || 1;
+          const minRedeem = Number(settings.loyalty_min_redeem || 0) || 0;
+          let bal = Math.max(0, Number(cust.loyalty_points || 0));
+          let redeemedPts = 0;
+          let earnedPts = 0;
+          if (loyaltyEnabled) {
+            const clamped = loyaltyRedeem(body?.loyalty_points_redeemed || 0, bal, pointValue, total + Number(body?.loyalty_discount || 0), minRedeem);
+            redeemedPts = clamped.points;
+            if (redeemedPts > 0) {
+              bal = Math.max(0, bal - redeemedPts);
+              await db.loyalty_transactions.put({
+                id: `lt_${Date.now()}_r`, customer_id: cust.id, type: 'redeem', points: -redeemedPts,
+                balance_after: bal, sale_id: sale.id, invoice_no: invNo, note: 'POS redemption',
+                created_at: sale.created_at,
+              });
+            }
+            earnedPts = loyaltyEarnPoints(total, Number(settings.loyalty_rate || 100) || 100);
+            if (earnedPts > 0) {
+              bal += earnedPts;
+              const expiryDays = Number(settings.loyalty_expiry_days || 0) || 0;
+              await db.loyalty_transactions.put({
+                id: `lt_${Date.now()}_e`, customer_id: cust.id, type: 'earn', points: earnedPts,
+                balance_after: bal, sale_id: sale.id, invoice_no: invNo, note: 'POS earn',
+                expires_at: expiryDays > 0 ? new Date(Date.now() + expiryDays * 86400000).toISOString() : null,
+                created_at: sale.created_at,
+              });
+            }
+            await db.sales_cache.update(sale.id, { loyalty_points_earned: earnedPts, loyalty_points_redeemed: redeemedPts });
+          }
           const nextBal = Number(cust.balance || 0) + dueAmt;
-          await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal, loyalty_points: nextPts });
+          await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal, loyalty_points: bal });
 
           if (dueAmt > 0) {
             await db.customer_ledger.put({

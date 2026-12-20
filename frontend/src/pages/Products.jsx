@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { api, productsApi, uploadsApi, importApi, assetUrl, fmtRs } from '../api';
+import { api, productsApi, uploadsApi, importApi, assetUrl, fmtRs, fmtDate } from '../api';
 import { useLang } from '../lang';
 import { useToast } from '../toast';
 import {
@@ -223,6 +223,7 @@ export default function Products() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [priceHistory, setPriceHistory] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [variants, setVariants] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -422,6 +423,8 @@ export default function Products() {
         stock_qty: v.stock_qty ?? '', barcode: v.barcode || '',
       };
     }));
+    setPriceHistory([]);
+    api(`/api/products/${p.id}/price-history`).then((r) => setPriceHistory(r?.data || [])).catch(() => setPriceHistory([]));
     setFormOpen(true);
   };
 
@@ -1310,6 +1313,42 @@ export default function Products() {
           <div className="sm:col-span-2">
             <VariantsEditor variants={variants} setVariants={setVariants} t={t} pack={activeFormPack} lang={lang} />
           </div>
+
+          {editing && (
+            <div className="sm:col-span-2 border-t border-line dark:border-white/10 pt-3">
+              <div className="text-xs font-bold text-muted uppercase tracking-wide mb-2">
+                {lang === 'ur' ? 'قیمت کی تبدیلی کی ہسٹری' : 'Price change history'}
+              </div>
+              {priceHistory.length === 0 ? (
+                <p className="text-sm text-muted">{lang === 'ur' ? 'کوئی تبدیلی ریکارڈ نہیں۔' : 'No price changes recorded.'}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[420px]">
+                    <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
+                      <tr>
+                        <th className="th">{lang === 'ur' ? 'تاریخ' : 'Date'}</th>
+                        <th className="th">{lang === 'ur' ? 'فیلڈ' : 'Field'}</th>
+                        <th className="th text-end">{lang === 'ur' ? 'پرانی' : 'Old'}</th>
+                        <th className="th text-end">{lang === 'ur' ? 'نئی' : 'New'}</th>
+                        <th className="th">{lang === 'ur' ? 'کس نے' : 'By'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line dark:divide-white/10">
+                      {priceHistory.map((h, i) => (
+                        <tr key={h.id || i}>
+                          <td className="td text-sm text-muted whitespace-nowrap">{fmtDate(h.created_at)}</td>
+                          <td className="td font-semibold">{h.field === 'sale_rate' ? (lang === 'ur' ? 'فروخت قیمت' : 'Sale rate') : h.field === 'purchase_rate' ? (lang === 'ur' ? 'خرید قیمت' : 'Purchase rate') : 'MRP'}</td>
+                          <td className="td text-end font-mono whitespace-nowrap">{h.old_value === null || h.old_value === undefined ? '—' : fmtRs(h.old_value)}</td>
+                          <td className="td text-end font-mono font-bold whitespace-nowrap">{fmtRs(h.new_value)}</td>
+                          <td className="td text-sm">{h.changed_by_name || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </form>
       </Modal>
 

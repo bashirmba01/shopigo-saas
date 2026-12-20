@@ -80,7 +80,7 @@
   }
 } */
 import { useEffect, useMemo, useState } from 'react';
-import { api, fmtRs, fmtDate } from '../api';
+import { api, fmtRs, fmtDate, fmtNum } from '../api';
 import { useLang } from '../lang';
 import { useToast } from '../toast';
 import {
@@ -165,6 +165,52 @@ export default function DayClose() {
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Multi-counter shifts + handover
+  const [shifts, setShifts] = useState([]);
+  const [shiftForm, setShiftForm] = useState({ counter_name: 'Counter 1', opening_cash: '' });
+  const [endForm, setEndForm] = useState({ closing_cash: '', handover_to: '', note: '' });
+  const [shiftBusy, setShiftBusy] = useState(false);
+  const loadShifts = async () => {
+    try {
+      const r = await api('/api/shifts?limit=20');
+      setShifts(r?.data || []);
+    } catch { /* shifts optional on older backends */ }
+  };
+  useEffect(() => { loadShifts(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const startShift = async (e) => {
+    e?.preventDefault?.();
+    setShiftBusy(true);
+    try {
+      await api('/api/shifts/start', { method: 'POST', body: { counter_name: shiftForm.counter_name, opening_cash: Number(shiftForm.opening_cash) || 0 } });
+      toast.success(lang === 'ur' ? 'شفٹ شروع ہو گئی' : 'Shift started');
+      setShiftForm({ counter_name: 'Counter 1', opening_cash: '' });
+      loadShifts();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setShiftBusy(false);
+    }
+  };
+
+  const endShift = async (shift) => {
+    if (endForm.closing_cash === '') return;
+    setShiftBusy(true);
+    try {
+      const r = await api(`/api/shifts/${shift.id}/end`, {
+        method: 'POST',
+        body: { closing_cash: Number(endForm.closing_cash), handover_to: endForm.handover_to, note: endForm.note },
+      });
+      toast.success(`${lang === 'ur' ? 'شفٹ بند' : 'Shift closed'} · ${lang === 'ur' ? 'فرق' : 'Difference'} ${fmtRs(r?.difference ?? 0)}`);
+      setEndForm({ closing_cash: '', handover_to: '', note: '' });
+      loadShifts();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setShiftBusy(false);
+    }
+  };
 
   const expenseTotal = useMemo(
     () => expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0),
@@ -260,6 +306,60 @@ export default function DayClose() {
       <h1 className={cx('text-2xl font-extrabold text-[#111418] dark:text-gray-100 print:hidden', fontCls)}>
         {t('dc.title')}
       </h1>
+
+      {/* Counter shifts + handover */}
+      <div className="card p-5 space-y-4 print:hidden">
+        <h2 className="text-base font-bold text-[#111418] dark:text-gray-100">
+          {lang === 'ur' ? 'کاؤنٹر شفٹ اور حوالگی' : 'Counter shifts & handover'}
+        </h2>
+        <form onSubmit={startShift} className="flex flex-wrap gap-2">
+          <Input value={shiftForm.counter_name} onChange={(e) => setShiftForm((s) => ({ ...s, counter_name: e.target.value }))}
+            placeholder={lang === 'ur' ? 'کاؤنٹر' : 'Counter'} className="w-36" />
+          <Input type="number" min="0" value={shiftForm.opening_cash} onChange={(e) => setShiftForm((s) => ({ ...s, opening_cash: e.target.value }))}
+            placeholder={lang === 'ur' ? 'ابتدائی نقدی' : 'Opening cash'} className="font-mono w-40" />
+          <Button type="submit" variant="secondary" disabled={shiftBusy}>
+            {lang === 'ur' ? 'شفٹ شروع کریں' : 'Start shift'}
+          </Button>
+        </form>
+        {shifts.length === 0 ? (
+          <p className="text-sm text-muted">{lang === 'ur' ? 'کوئی شفٹ نہیں۔' : 'No shifts yet.'}</p>
+        ) : (
+          <div className="space-y-2">
+            {shifts.map((s) => (
+              <div key={s.id} className="rounded-[12px] border border-line dark:border-white/10 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-[#111418] dark:text-gray-100">
+                    {s.counter_name} · {s.cashier_name || '—'}
+                    <span className={cx('ms-2 inline-flex px-2 py-0.5 rounded-full text-xs font-bold', s.status === 'open' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-gray-500/10 text-muted')}>
+                      {s.status === 'open' ? (lang === 'ur' ? 'کھلی' : 'Open') : (lang === 'ur' ? 'بند' : 'Closed')}
+                    </span>
+                  </div>
+                  <div className="text-sm text-muted font-mono">{fmtDate(s.started_at)}</div>
+                </div>
+                <div className="text-sm mt-1 font-mono">
+                  {lang === 'ur' ? 'ابتدائی' : 'Opening'} {fmtRs(s.opening_cash)}
+                  {s.status === 'closed' && (
+                    <> · {lang === 'ur' ? 'متوقع' : 'Expected'} {fmtRs(s.expected_cash)} · {lang === 'ur' ? 'گنی گئی' : 'Counted'} {fmtRs(s.closing_cash)} · {lang === 'ur' ? 'فرق' : 'Diff'} {fmtRs(s.difference)} · {fmtNum(s.sales_count)} {lang === 'ur' ? 'بل' : 'bills'} · {fmtRs(s.total_sales)}{s.handover_to ? ` · → ${s.handover_to}` : ''}</>
+                  )}
+                </div>
+                {s.status === 'open' && (
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    <Input type="number" min="0" value={endForm.closing_cash} onChange={(e) => setEndForm((f) => ({ ...f, closing_cash: e.target.value }))}
+                      placeholder={lang === 'ur' ? 'گنی گئی نقدی' : 'Counted cash'} className="font-mono w-40" />
+                    <Input value={endForm.handover_to} onChange={(e) => setEndForm((f) => ({ ...f, handover_to: e.target.value }))}
+                      placeholder={lang === 'ur' ? 'حوالے کس کو' : 'Handover to'} className="w-40" />
+                    <Input value={endForm.note} onChange={(e) => setEndForm((f) => ({ ...f, note: e.target.value }))}
+                      placeholder={lang === 'ur' ? 'نوٹ' : 'Note'} className="flex-1 min-w-[120px]" />
+                    <Button variant="secondary" disabled={shiftBusy || endForm.closing_cash === ''} onClick={() => endShift(s)}>
+                      {lang === 'ur' ? 'شفٹ بند کریں' : 'End shift'}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Progress */}
       <div className="print:hidden">

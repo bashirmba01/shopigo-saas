@@ -570,6 +570,80 @@ export async function initSchema() {
     );
     CREATE INDEX IF NOT EXISTS idx_day_closes_tenant ON day_closes(tenant_id);
 
+    -- ===== Advanced retail (Master 2/3): loyalty ledger, supplier payment
+    -- schedules, counter shifts, price-change history =====
+    CREATE TABLE IF NOT EXISTS loyalty_transactions (
+      id SERIAL PRIMARY KEY,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+      type TEXT NOT NULL CHECK (type IN ('earn','redeem','adjust','expire')),
+      points NUMERIC(12,2) NOT NULL DEFAULT 0,
+      balance_after NUMERIC(12,2) NOT NULL DEFAULT 0,
+      sale_id INTEGER REFERENCES sales(id) ON DELETE SET NULL,
+      invoice_no TEXT,
+      note TEXT,
+      expires_at TIMESTAMPTZ,
+      created_by INTEGER REFERENCES users(id),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_loyalty_tx_tenant ON loyalty_transactions(tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_loyalty_tx_customer ON loyalty_transactions(customer_id);
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS loyalty_points_earned NUMERIC(12,2) DEFAULT 0;
+
+    CREATE TABLE IF NOT EXISTS supplier_schedules (
+      id SERIAL PRIMARY KEY,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      supplier_id INTEGER NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+      due_date TEXT NOT NULL,
+      amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+      note TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','cancelled')),
+      paid_at TIMESTAMPTZ,
+      supplier_payment_id INTEGER REFERENCES supplier_payments(id) ON DELETE SET NULL,
+      created_by INTEGER REFERENCES users(id),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_supplier_schedules_tenant ON supplier_schedules(tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_supplier_schedules_due ON supplier_schedules(due_date);
+
+    CREATE TABLE IF NOT EXISTS shifts (
+      id SERIAL PRIMARY KEY,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      counter_name TEXT NOT NULL DEFAULT 'Counter 1',
+      cashier_id INTEGER REFERENCES users(id),
+      cashier_name TEXT,
+      started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      ended_at TIMESTAMPTZ,
+      opening_cash NUMERIC(12,2) NOT NULL DEFAULT 0,
+      closing_cash NUMERIC(12,2),
+      expected_cash NUMERIC(12,2),
+      difference NUMERIC(12,2),
+      sales_count INTEGER NOT NULL DEFAULT 0,
+      total_sales NUMERIC(12,2) NOT NULL DEFAULT 0,
+      cash_sales NUMERIC(12,2) NOT NULL DEFAULT 0,
+      handover_to TEXT,
+      note TEXT,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_shifts_tenant ON shifts(tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_shifts_status ON shifts(status);
+
+    CREATE TABLE IF NOT EXISTS price_history (
+      id SERIAL PRIMARY KEY,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      field TEXT NOT NULL,
+      old_value NUMERIC(12,2),
+      new_value NUMERIC(12,2) NOT NULL DEFAULT 0,
+      changed_by INTEGER REFERENCES users(id),
+      changed_by_name TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_price_history_tenant ON price_history(tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_price_history_product ON price_history(product_id);
+
     -- ===== Discount engine + notifications (Shopigo A/B) =====
     CREATE TABLE IF NOT EXISTS promo_codes (
       id SERIAL PRIMARY KEY,

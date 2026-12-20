@@ -27,6 +27,7 @@ import { PAYMENT_METHODS, parseUnitMultiplier, computePayments } from './money.j
 import { hasPermission } from './permissions.js';
 import { notify } from './notify.js';
 import { enqueueAlert } from './alerts/index.js';
+import { loyaltyEarnPoints, loyaltyRedeem } from './advancedAnalytics.js';
 
 // Re-exported so existing importers of saleService keep working.
 export { todayKey };
@@ -379,15 +380,17 @@ export async function prepareSale(client, tenantId, input = {}) {
   // it previously read dueAmount before its declaration and crashed
   // every customer sale.)
 
-  // Loyalty points redemption
+  // Loyalty points redemption (clamped: balance, bill, min-redeem, enabled)
   let loyaltyPointsRedeemed = Math.max(0, Number(input.loyalty_points_redeemed) || 0);
   let loyaltyDiscount = 0;
-  if (loyaltyPointsRedeemed > 0 && customer) {
-    const availablePoints = Math.max(0, Number(customer.loyalty_points) || 0);
-    loyaltyPointsRedeemed = Math.min(loyaltyPointsRedeemed, availablePoints);
+  const loyaltyEnabled = (await getSetting(client, tenantId, 'loyalty_enabled', 'true')) !== 'false';
+  if (loyaltyPointsRedeemed > 0 && customer && loyaltyEnabled) {
     const pointValue = Number(await getSetting(client, tenantId, 'loyalty_point_value', '1')) || 1;
+    const minRedeem = Number(await getSetting(client, tenantId, 'loyalty_min_redeem', '0')) || 0;
     const maxDiscountAllowed = Math.max(0, afterLine - discount - promoAmount);
-    loyaltyDiscount = Math.min(loyaltyPointsRedeemed * pointValue, maxDiscountAllowed);
+    const clamped = loyaltyRedeem(loyaltyPointsRedeemed, customer.loyalty_points, pointValue, maxDiscountAllowed, minRedeem);
+    loyaltyPointsRedeemed = clamped.points;
+    loyaltyDiscount = clamped.discount;
   } else {
     loyaltyPointsRedeemed = 0;
   }
@@ -581,19 +584,38 @@ export async function insertSaleTx(client, prep, opts = {}) {
     });
   }
 
-  // Loyalty points redemption: deduct redeemed points from customer balance
-  if (prep.customerId && prep.loyaltyPointsRedeemed > 0) {
-    await client.query(
-      'UPDATE customers SET loyalty_points = GREATEST(0, loyalty_points - $1) WHERE tenant_id = $2 AND id = $3',
-      [prep.loyaltyPointsRedeemed, tenantId, prep.customerId]
-    );
-  }
-
-  // Loyalty accrual on customer sales.
+  // Loyalty ledger: redeem + earn recorded with running balance (audit).
+  let loyaltyEarned = 0;
   if (prep.customerId) {
-    const rate = Number(await getSetting(client, tenantId, 'loyalty_rate', '100')) || 100;
-    await client.query('UPDATE customers SET loyalty_points = loyalty_points + $1 WHERE tenant_id = $2 AND id = $3',
-      [prep.total / rate, tenantId, prep.customerId]);
+    const enabled = (await getSetting(client, tenantId, 'loyalty_enabled', 'true')) !== 'false';
+    if (enabled) {
+      const balR = await client.query('SELECT loyalty_points FROM customers WHERE tenant_id = $1 AND id = $2', [tenantId, prep.customerId]);
+      let bal = Math.max(0, Number(balR.rows[0]?.loyalty_points) || 0);
+      if (prep.loyaltyPointsRedeemed > 0) {
+        bal = Math.max(0, bal - prep.loyaltyPointsRedeemed);
+        await client.query(
+          `INSERT INTO loyalty_transactions (tenant_id, customer_id, type, points, balance_after, sale_id, invoice_no, note)
+           VALUES ($1,$2,'redeem',$3,$4,$5,$6,'POS redemption')`,
+          [tenantId, prep.customerId, -prep.loyaltyPointsRedeemed, bal, saleId, invoiceNo]
+        );
+      }
+      const rate = Number(await getSetting(client, tenantId, 'loyalty_rate', '100')) || 100;
+      loyaltyEarned = loyaltyEarnPoints(prep.total, rate);
+      if (loyaltyEarned > 0) {
+        bal += loyaltyEarned;
+        const expiryDays = Number(await getSetting(client, tenantId, 'loyalty_expiry_days', '0')) || 0;
+        const expiresAt = expiryDays > 0 ? new Date(Date.now() + expiryDays * 86400000).toISOString() : null;
+        await client.query(
+          `INSERT INTO loyalty_transactions (tenant_id, customer_id, type, points, balance_after, sale_id, invoice_no, note, expires_at)
+           VALUES ($1,$2,'earn',$3,$4,$5,$6,'POS earn',$7)`,
+          [tenantId, prep.customerId, loyaltyEarned, bal, saleId, invoiceNo, expiresAt]
+        );
+      }
+      await client.query('UPDATE customers SET loyalty_points = $1 WHERE tenant_id = $2 AND id = $3', [bal, tenantId, prep.customerId]);
+      await client.query('UPDATE sales SET loyalty_points_earned = $1 WHERE tenant_id = $2 AND id = $3', [loyaltyEarned, tenantId, saleId]);
+    }
+  }
+  if (prep.customerId) {
 
     // 1. Debit the sale total in customer khata
     await client.query(

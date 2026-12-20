@@ -324,15 +324,39 @@ export default function Customers() {
     }
   };
 
+  const [loyalty, setLoyalty] = useState(null);
+  const [loyaltyAdj, setLoyaltyAdj] = useState({ points: '', note: '' });
+  const [loyaltyBusy, setLoyaltyBusy] = useState(false);
+
   const openDetail = async (id) => {
     setDetailLoading(true);
     try {
       const res = await api(`/api/customers/${id}`);
       setDetail(res);
+      api(`/api/loyalty/${id}`).then(setLoyalty).catch(() => setLoyalty(null));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const adjustLoyalty = async (e) => {
+    e?.preventDefault?.();
+    const cid = detail?.customer?.id;
+    const pts = Math.trunc(Number(loyaltyAdj.points) || 0);
+    if (!cid || !pts) return;
+    setLoyaltyBusy(true);
+    try {
+      const r = await api(`/api/loyalty/${cid}/adjust`, { method: 'POST', body: { points: pts, note: loyaltyAdj.note } });
+      toast.success(lang === 'ur' ? `پوائنٹس اپ ڈیٹ: ${fmtNum(r?.balance ?? 0)}` : `Points updated: ${fmtNum(r?.balance ?? 0)}`);
+      setLoyaltyAdj({ points: '', note: '' });
+      api(`/api/loyalty/${cid}`).then(setLoyalty).catch(() => {});
+      load();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setLoyaltyBusy(false);
     }
   };
 
@@ -724,6 +748,56 @@ export default function Customers() {
               <Button variant="secondary" onClick={whatsappStatement} disabled={!toWaNumber(customer?.phone)}>
                 {t('cust.whatsapp')}
               </Button>
+            </div>
+
+            {/* Loyalty points: balance, history, manual adjust */}
+            <div className="card p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-[#111418] dark:text-gray-100">{t('cust.loyaltyPoints')}</h3>
+                <span className="font-mono font-extrabold text-lg">
+                  {fmtNum(loyalty?.balance ?? customer?.loyalty_points ?? 0)}
+                  <span className="text-sm text-muted font-semibold"> pts · {fmtRs((loyalty?.balance ?? customer?.loyalty_points ?? 0) * (loyalty?.settings?.point_value || 1))}</span>
+                </span>
+              </div>
+              <form onSubmit={adjustLoyalty} className="flex flex-wrap gap-2 print:hidden">
+                <Input type="number" placeholder={lang === 'ur' ? 'پوائنٹس (+/-)' : 'Points (+/-)'} value={loyaltyAdj.points}
+                  onChange={(e) => setLoyaltyAdj((s) => ({ ...s, points: e.target.value }))} className="font-mono w-32" />
+                <Input placeholder={lang === 'ur' ? 'نوٹ' : 'Note'} value={loyaltyAdj.note}
+                  onChange={(e) => setLoyaltyAdj((s) => ({ ...s, note: e.target.value }))} className="flex-1 min-w-[140px]" />
+                <Button type="submit" variant="secondary" disabled={loyaltyBusy || !loyaltyAdj.points}>
+                  {lang === 'ur' ? 'ایڈجسٹ کریں' : 'Adjust'}
+                </Button>
+              </form>
+              {(loyalty?.history || []).length === 0 ? (
+                <p className="text-sm text-muted">{lang === 'ur' ? 'ابھی کوئی پوائنٹس ہسٹری نہیں۔' : 'No points history yet.'}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[480px]">
+                    <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
+                      <tr>
+                        <th className="th">{t('cust.date')}</th>
+                        <th className="th">{lang === 'ur' ? 'قسم' : 'Type'}</th>
+                        <th className="th text-end">{lang === 'ur' ? 'پوائنٹس' : 'Points'}</th>
+                        <th className="th text-end">{lang === 'ur' ? 'بیلنس' : 'Balance'}</th>
+                        <th className="th">{t('cust.description')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line dark:divide-white/10">
+                      {loyalty.history.map((h, i) => (
+                        <tr key={h.id || i}>
+                          <td className="td text-sm text-muted whitespace-nowrap">{fmtDate(h.created_at)}</td>
+                          <td className="td font-semibold capitalize">{h.type}</td>
+                          <td className={cx('td text-end font-mono whitespace-nowrap', Number(h.points) >= 0 ? 'text-success' : 'text-danger')}>
+                            {Number(h.points) >= 0 ? '+' : ''}{fmtNum(h.points)}
+                          </td>
+                          <td className="td text-end font-mono font-bold whitespace-nowrap">{fmtNum(h.balance_after)}</td>
+                          <td className="td text-sm">{h.note || h.invoice_no || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             <h3 className="text-base font-bold text-[#111418] dark:text-gray-100">{t('cust.ledger')}</h3>
