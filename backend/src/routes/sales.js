@@ -5,7 +5,7 @@ import { query, getClient, nowIso, flags01 } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
 import { requirePermission, hasPermission } from '../permissions.js';
-import { createSale, todayKey } from '../saleService.js';
+import { createSale, todayKey, syncProductStockFromVariants } from '../saleService.js';
 import { verifyManagerApproval } from '../auth.js';
 import { businessTodayFor, businessDateSql, tenantTimezone } from '../businessDate.js';
 import { logAudit } from '../audit.js';
@@ -44,6 +44,7 @@ router.post('/', async (req, res) => {
         serial_no: it.serial_no,
       })),
       discount,
+      price_tier: b.price_tier,
       promo_code: b.promo_code,
       promo_code_id: b.promo_code_id,
       tax: b.tax,
@@ -115,7 +116,10 @@ router.post('/:id/void', requirePermission('void'), async (req, res) => {
     for (const it of ir.rows) {
       const baseQty = (Number(it.qty) || 0) * (Number(it.unit_multiplier) || 1);
       if (it.variant_id) {
+        // Return/void restores THAT variant's stock, then re-syncs the
+        // product total (stock_qty = SUM of variant stocks).
         await client.query('UPDATE product_variants SET stock_qty = stock_qty + $1 WHERE tenant_id = $2 AND id = $3', [baseQty, tid, it.variant_id]);
+        await syncProductStockFromVariants(client, tid, it.product_id);
       } else {
         await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE tenant_id = $2 AND id = $3', [baseQty, tid, it.product_id]);
       }
