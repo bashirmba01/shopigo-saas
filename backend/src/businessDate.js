@@ -68,3 +68,23 @@ export async function businessTodayFor(clientOrQuery, tenantId, date = new Date(
 export function businessDateSql(column, tz) {
   return `(${column} AT TIME ZONE '${safeTimezone(tz)}')::date`;
 }
+
+// Add n calendar days to a YYYY-MM-DD key (pure UTC math on the key, so
+// DST/timezone never shifts the result).
+export function addDaysKey(dateKey, n) {
+  const [y, m, d] = String(dateKey).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + Number(n || 0)));
+  const p = (x) => String(x).padStart(2, '0');
+  return `${dt.getUTCFullYear()}-${p(dt.getUTCMonth() + 1)}-${p(dt.getUTCDate())}`;
+}
+
+// Whole calendar days from aKey to bKey (bKey − aKey). Khata ageing uses
+// calendar days in the shop timezone: a debit at 23:00 PKT is 7 din old
+// on the 7th following calendar day, not after 7×24h of wall clock.
+export function calendarDaysBetween(aKey, bKey) {
+  const toMs = (k) => {
+    const [y, m, d] = String(k).split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((toMs(bKey) - toMs(aKey)) / 86400000);
+}
