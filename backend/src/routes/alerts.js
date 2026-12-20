@@ -49,6 +49,9 @@ export async function initAlertsSchema() {
 
     -- KOT customer phone (for the kot_ready_customer alert).
     ALTER TABLE kot_orders ADD COLUMN IF NOT EXISTS customer_phone TEXT;
+
+    -- Which provider handled (or will handle) the row, for the message log.
+    ALTER TABLE message_queue ADD COLUMN IF NOT EXISTS provider TEXT;
   `);
 }
 
@@ -72,6 +75,8 @@ router.get('/config', async (req, res) => {
     wa_phone_number_id: await get('alerts.wa_phone_number_id', ''),
     wa_access_token_set: !!(await get('alerts.wa_access_token', '')),
     wa_display_name: await get('alerts.wa_display_name', ''),
+    wa_template_name: await get('alerts.wa_template_name', ''),
+    wa_template_lang: (await get('alerts.wa_template_lang', 'en_US')) || 'en_US',
     sms_url: await get('alerts.sms_url', ''),
     sms_method: (await get('alerts.sms_method', 'GET')) || 'GET',
     owner_phone: await get('alerts.owner_phone', ''),
@@ -98,6 +103,18 @@ router.put('/config', requireRole('admin'), async (req, res) => {
   };
   str('wa_phone_number_id', 'alerts.wa_phone_number_id');
   str('wa_display_name', 'alerts.wa_display_name');
+  // Meta template used for WhatsApp sends outside the 24h window.
+  // Empty string clears it (falls back to free-form text).
+  if (b.wa_template_name !== undefined && b.wa_template_name !== null) {
+    pairs.push(['alerts.wa_template_name', String(b.wa_template_name).trim()]);
+  }
+  if (b.wa_template_lang !== undefined && b.wa_template_lang !== null) {
+    const lang = String(b.wa_template_lang).trim() || 'en_US';
+    if (!/^[a-z]{2}(_[A-Z]{2})?$/.test(lang)) {
+      return res.status(400).json({ error: 'wa_template_lang must look like en_US' });
+    }
+    pairs.push(['alerts.wa_template_lang', lang]);
+  }
   str('sms_url', 'alerts.sms_url');
   str('owner_phone', 'alerts.owner_phone');
   if (b.sms_method !== undefined && b.sms_method !== null) {
@@ -198,18 +215,18 @@ router.post('/test', requireRole('admin'), async (req, res) => {
   const row = qr.rows[0];
   const result = await dispatchAlert(tid, row, undefined);
   const finalStatus = result.ok ? 'sent' : 'failed';
-  await query(
-    `UPDATE message_queue SET status = $1, attempts = 1, error = $2,
-       sent_at = CASE WHEN $1 = 'sent' THEN now() ELSE NULL END
-     WHERE tenant_id = $3 AND id = $4`,
-    [finalStatus, result.ok ? null : result.error, tid, enq.id]
-  );
   const provider = (await getAlertSetting(query, tid, 'alerts.provider', 'log')) || 'log';
+  await query(
+    `UPDATE message_queue SET status = $1, attempts = 1, error = $2, provider = $3,
+       sent_at = CASE WHEN $1 = 'sent' THEN now() ELSE NULL END
+     WHERE tenant_id = $4 AND id = $5`,
+    [finalStatus, result.ok ? null : result.error, result.provider || provider, tid, enq.id]
+  );
   res.json({
     id: enq.id,
     to: phone,
     channel,
-    provider,
+    provider: result.provider || provider,
     status: finalStatus,
     error: result.ok ? null : result.error,
     messageId: result.messageId || null,
@@ -234,7 +251,7 @@ router.get('/log', async (req, res) => {
   const where = `WHERE ${conds.join(' AND ')}`;
   const cr = await query(`SELECT COUNT(*) AS c FROM message_queue ${where}`, params);
   const rr = await query(
-    `SELECT id, to_phone, channel, template_key, body, status, attempts, error, created_at, sent_at
+    `SELECT id, to_phone, channel, template_key, body, status, attempts, error, provider, created_at, sent_at
      FROM message_queue ${where} ORDER BY id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset]
   );
@@ -364,10 +381,10 @@ async function processQueue() {
     const giveUp = !done && row.attempts >= MAX_ATTEMPTS;
     await query(
       `UPDATE message_queue
-       SET status = $1, error = $2,
+       SET status = $1, error = $2, provider = COALESCE($3, provider),
            sent_at = CASE WHEN $1 = 'sent' THEN now() ELSE sent_at END
-       WHERE id = $3`,
-      [done ? 'sent' : giveUp ? 'failed' : 'pending', done ? null : (result.error || 'send failed'), row.id]
+       WHERE id = $4`,
+      [done ? 'sent' : giveUp ? 'failed' : 'pending', done ? null : (result.error || 'send failed'), result.provider || null, row.id]
     );
   }
   return cr.rows.length;

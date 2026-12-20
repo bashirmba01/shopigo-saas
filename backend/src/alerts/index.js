@@ -154,9 +154,9 @@ export async function enqueueAlert(run, tenantId, { to, channel, templateKey, va
     if (!phone) return { ok: false, skipped: 'no/invalid recipient phone' };
 
     const ir = await run(
-      `INSERT INTO message_queue (tenant_id, to_phone, channel, template_key, body, status, attempts, created_at)
-       VALUES ($1, $2, $3, $4, $5, 'pending', 0, $6) RETURNING id`,
-      [tenantId, phone, ch, templateKey || null, String(finalBody || ''), nowIso()]
+      `INSERT INTO message_queue (tenant_id, to_phone, channel, template_key, body, status, attempts, provider, created_at)
+       VALUES ($1, $2, $3, $4, $5, 'pending', 0, $6, $7) RETURNING id`,
+      [tenantId, phone, ch, templateKey || null, String(finalBody || ''), provider, nowIso()]
     );
     return { ok: true, id: ir.rows[0].id };
   } catch (err) {
@@ -188,6 +188,8 @@ export async function dispatchAlert(tenantId, row, fetchImpl) {
       phoneNumberId: await getAlertSetting(run, tenantId, 'alerts.wa_phone_number_id', ''),
       accessToken: await getAlertSetting(run, tenantId, 'alerts.wa_access_token', ''),
       displayName: await getAlertSetting(run, tenantId, 'alerts.wa_display_name', ''),
+      templateName: await getAlertSetting(run, tenantId, 'alerts.wa_template_name', ''),
+      templateLang: await getAlertSetting(run, tenantId, 'alerts.wa_template_lang', 'en_US'),
       fetchImpl,
     });
   }

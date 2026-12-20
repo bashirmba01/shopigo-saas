@@ -15,6 +15,7 @@ import {
   scheduleDueState, scheduleSummary, shiftExpectedCash, shiftDifference, priceChanges,
 } from '../utils/advanced';
 import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
+import { normalizePhonePk, buildWaPayload, waErrorDetail, normalizeAlertLogRow, buildTestResult } from '../utils/waAlert';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 import { defaultCategoriesForPack } from '../utils/packs.js';
 import { validateSaleSerials } from '../utils/serialSale.js';
@@ -4077,21 +4078,53 @@ export async function handleCloudFallback(path, method, body) {
   }
 
   // 22. Alerts / WhatsApp / Templates / Logs
+  // Mirrors the backend contract (routes/alerts.js): log rows carry
+  // to_phone/body/attempts/error/provider and /test returns
+  // {id,to,channel,provider,status,error,messageId}. With provider
+  // whatsapp-cloud the fallback really calls the Meta Graph API from the
+  // browser (template message when wa_template_name is configured, so it
+  // delivers outside the 24h window) — never a fake 'sent'.
   const appendAlertLog = async (entry) => {
     const existing = (await metaGet('alerts_log', [])) || [];
-    const next = [{ id: `al_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, created_at: new Date().toISOString(), ...entry }, ...existing].slice(0, 300);
+    const next = [normalizeAlertLogRow({ id: `al_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, created_at: new Date().toISOString(), ...entry }), ...existing].slice(0, 300);
     await metaSet('alerts_log', next);
     return next[0];
+  };
+
+  const sendWaViaMeta = async (cfg, to, message) => {
+    const phone = normalizePhonePk(to);
+    if (!phone) return { ok: false, error: `Invalid recipient phone: ${to || '(empty)'}` };
+    if (!cfg.wa_phone_number_id) return { ok: false, error: 'Missing alerts.wa_phone_number_id' };
+    if (!cfg.wa_access_token) return { ok: false, error: 'Missing alerts.wa_access_token' };
+    let res;
+    try {
+      res = await fetch(`https://graph.facebook.com/v21.0/${cfg.wa_phone_number_id}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.wa_access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildWaPayload(phone, message, cfg)),
+      });
+    } catch (err) {
+      return { ok: false, error: `network: ${err?.message || err}` };
+    }
+    let payload = null;
+    try { payload = await res.json(); } catch { /* non-JSON error body */ }
+    if (!res.ok) return { ok: false, error: `WhatsApp API error: ${waErrorDetail(payload, res.status)}` };
+    return { ok: true, messageId: payload?.messages?.[0]?.id || null };
   };
 
   if (cleanPath === '/api/alerts/config') {
     if (m === 'PUT' || m === 'POST') {
       const prev = (await metaGet('alerts_config', { provider: 'log', enabled: {} })) || {};
       const next = { ...prev, ...(body || {}) };
+      // Empty/missing token keeps the stored one (backend parity).
+      if (!body?.wa_access_token) next.wa_access_token = prev.wa_access_token || '';
       await metaSet('alerts_config', next);
-      return next;
+      const { wa_access_token: _t, ...pub } = next;
+      return { ...pub, wa_access_token_set: !!next.wa_access_token, wa_template_lang: next.wa_template_lang || 'en_US' };
     }
-    return await metaGet('alerts_config', { provider: 'log', enabled: {} });
+    const cfg = (await metaGet('alerts_config', { provider: 'log', enabled: {} })) || {};
+    const { wa_access_token: _t, ...pub } = cfg;
+    return { provider: 'log', enabled: {}, wa_template_name: '', ...pub, wa_access_token_set: !!cfg.wa_access_token, wa_template_lang: cfg.wa_template_lang || 'en_US' };
   }
 
   if (cleanPath === '/api/alerts/templates') {
@@ -4107,63 +4140,130 @@ export async function handleCloudFallback(path, method, body) {
     const statusFilter = params.get('status') || '';
     const limit = Math.max(1, Number(params.get('limit') || 25));
     const offset = Math.max(0, Number(params.get('offset') || 0));
-    let list = (await metaGet('alerts_log', [])) || [];
+    let list = ((await metaGet('alerts_log', [])) || []).map(normalizeAlertLogRow);
     if (statusFilter) list = list.filter((x) => x.status === statusFilter);
     return { rows: list.slice(offset, offset + limit), total: list.length };
   }
 
   if (cleanPath.startsWith('/api/alerts/retry/') && m === 'POST') {
     const id = cleanPath.replace('/api/alerts/retry/', '');
-    const list = (await metaGet('alerts_log', [])) || [];
-    const next = list.map((x) => (String(x.id) === String(id) ? { ...x, status: 'sent', retried_at: new Date().toISOString() } : x));
+    const list = ((await metaGet('alerts_log', [])) || []).map(normalizeAlertLogRow);
+    const row = list.find((x) => String(x.id) === String(id));
+    if (!row || row.status !== 'failed') {
+      const err = new Error('failed message not found');
+      err.status = 404;
+      throw err;
+    }
+    const cfg = (await metaGet('alerts_config', { provider: 'log' })) || {};
+    const provider = cfg.provider || 'log';
+    let result = { ok: true };
+    if (provider === 'whatsapp-cloud' && row.channel === 'whatsapp') {
+      result = await sendWaViaMeta(cfg, row.to_phone, row.body);
+    }
+    const next = list.map((x) => (String(x.id) === String(id)
+      ? { ...x, status: result.ok ? 'sent' : 'failed', attempts: (x.attempts || 0) + 1, error: result.ok ? null : result.error, provider, sent_at: result.ok ? new Date().toISOString() : x.sent_at }
+      : x));
     await metaSet('alerts_log', next);
     return { ok: true };
   }
 
   if (cleanPath === '/api/alerts/test' && m === 'POST') {
+    const cfg = (await metaGet('alerts_config', { provider: 'log' })) || {};
+    const provider = cfg.provider || 'log';
+    const channel = body?.channel === 'sms' ? 'sms' : 'whatsapp';
+    const phone = normalizePhonePk(body?.to);
+    const message = body?.message || 'Shopigo test alert — agar yeh message mila hai to alerts kaam kar rahe hain.';
+    let result;
+    if (!phone) {
+      result = { ok: false, error: 'valid `to` phone number is required (03XXXXXXXXX)' };
+    } else if (provider === 'whatsapp-cloud') {
+      result = channel === 'whatsapp'
+        ? await sendWaViaMeta(cfg, phone, message)
+        : { ok: false, error: `provider whatsapp-cloud cannot send channel '${channel}'` };
+    } else if (provider === 'sms-webhook') {
+      result = { ok: false, error: 'SMS webhook test is not available in offline mode' };
+    } else {
+      result = { ok: true }; // log provider: recorded only, by design
+    }
     const row = await appendAlertLog({
-      channel: body?.channel || 'whatsapp',
-      to: body?.to || '',
+      channel,
+      to_phone: phone || String(body?.to || ''),
       template_key: 'test',
-      message: body?.message || 'Shopigo test alert',
-      status: 'sent',
+      body: message,
+      status: result.ok ? 'sent' : 'failed',
+      attempts: 1,
+      error: result.ok ? null : result.error,
+      provider,
+      sent_at: result.ok ? new Date().toISOString() : null,
     });
-    return { ok: true, status: 'sent', entry: row };
+    return buildTestResult({
+      id: row.id, to: row.to_phone, channel, provider,
+      ok: result.ok, error: result.error, messageId: result.messageId,
+    });
   }
 
   if (cleanPath === '/api/alerts/udhar-reminder' && m === 'POST') {
     const ids = body?.customer_ids || [];
+    const cfg = (await metaGet('alerts_config', { provider: 'log' })) || {};
+    const provider = cfg.provider || 'log';
     const allCusts = await db.customers.toArray();
     const skipped = [];
     let queued = 0;
     for (const id of ids) {
       const c = allCusts.find((x) => String(x.id) === String(id));
-      if (!c || !c.phone) {
-        skipped.push(id);
+      const phone = c ? normalizePhonePk(c.phone) : null;
+      if (!c || !phone) {
+        skipped.push({ id, name: c?.name, reason: !c ? 'not found' : 'no/invalid recipient phone' });
         continue;
       }
-      queued += 1;
+      const message = `Assalam-o-Alaikum ${c.name}! Aap ka udhar balance Rs ${Number(c.balance ?? 0).toLocaleString('en-PK')} hai. Barah-e-karam jald ada farmaein. Shukriya!`;
+      const result = provider === 'whatsapp-cloud'
+        ? await sendWaViaMeta(cfg, phone, message)
+        : { ok: true };
       await appendAlertLog({
         channel: 'whatsapp',
-        to: c.phone,
-        customer_name: c.name,
+        to_phone: phone,
         template_key: 'udhar_reminder',
-        message: `Khata reminder sent to ${c.name} (${c.phone}) for balance Rs. ${c.balance ?? 0}`,
-        status: 'sent',
+        body: message,
+        status: result.ok ? 'sent' : 'failed',
+        attempts: 1,
+        error: result.ok ? null : result.error,
+        provider,
+        sent_at: result.ok ? new Date().toISOString() : null,
       });
+      if (result.ok) queued += 1;
+      else skipped.push({ id, name: c.name, reason: result.error });
     }
     return { ok: true, queued, skipped };
   }
 
   if (cleanPath === '/api/alerts/receipt-share' && m === 'POST') {
-    await appendAlertLog({
+    const cfg = (await metaGet('alerts_config', { provider: 'log' })) || {};
+    const provider = cfg.provider || 'log';
+    const phone = normalizePhonePk(body?.to);
+    const message = body?.message || `Digital receipt shared for invoice ${body?.invoice_no || body?.sale_id || ''}`;
+    const result = !phone
+      ? { ok: false, error: 'customer has no usable phone — pass `to` explicitly' }
+      : provider === 'whatsapp-cloud'
+        ? await sendWaViaMeta(cfg, phone, message)
+        : { ok: true };
+    const row = await appendAlertLog({
       channel: 'whatsapp',
-      to: body?.to || '',
+      to_phone: phone || String(body?.to || ''),
       template_key: 'receipt_share',
-      message: `Digital receipt shared for invoice ${body?.invoice_no || body?.sale_id || ''}`,
-      status: 'sent',
+      body: message,
+      status: result.ok ? 'sent' : 'failed',
+      attempts: 1,
+      error: result.ok ? null : result.error,
+      provider,
+      sent_at: result.ok ? new Date().toISOString() : null,
     });
-    return { ok: true };
+    if (!result.ok) {
+      const err = new Error(result.error);
+      err.status = 400;
+      throw err;
+    }
+    return { ok: true, id: row.id, to: row.to_phone };
   }
 
   // 22B. Database Backup Export & Restore

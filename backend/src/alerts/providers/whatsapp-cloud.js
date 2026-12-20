@@ -4,9 +4,48 @@
 //   alerts.wa_phone_number_id — the numeric Phone Number ID from Meta
 //   alerts.wa_access_token    — a permanent (system-user) access token
 //   alerts.wa_display_name    — display name, used only for logging
+//   alerts.wa_template_name   — approved Meta template (e.g. 'hello_world').
+//                               When set, messages go out as template
+//                               messages, which Meta delivers outside the
+//                               24h customer-service window. Free-form
+//                               text only delivers inside that window
+//                               (error 131047 outside it).
+//   alerts.wa_template_lang   — template language code (default 'en_US')
 //
 // `fetchImpl` is injectable so the unit tests can mock the network
 // without real credentials. Defaults to the global fetch (Node >= 18).
+
+// Build the Graph API payload for one message. Pure — unit-tested.
+// - templateName set + 'hello_world': template with no parameters
+//   (Meta's built-in test template has no {{variables}}).
+// - templateName set (custom): template with the alert body as the
+//   single {{1}} body parameter (Meta caps a parameter at 1024 chars).
+// - no templateName: free-form text (24h-window only).
+export function buildWhatsAppPayload(to, body, cfg = {}) {
+  const templateName = String(cfg.templateName || '').trim();
+  if (templateName) {
+    const template = {
+      name: templateName,
+      language: { code: String(cfg.templateLang || 'en_US').trim() || 'en_US' },
+    };
+    if (templateName !== 'hello_world') {
+      template.components = [
+        {
+          type: 'body',
+          parameters: [{ type: 'text', text: String(body || '').slice(0, 1024) }],
+        },
+      ];
+    }
+    return { messaging_product: 'whatsapp', to, type: 'template', template };
+  }
+  return {
+    messaging_product: 'whatsapp',
+    to,
+    type: 'text',
+    text: { body: String(body || '') },
+  };
+}
+
 export async function sendWhatsAppAlert(to, body, cfg = {}) {
   const { phoneNumberId, accessToken, displayName = '', fetchImpl } = cfg;
   const fetchFn = fetchImpl || globalThis.fetch;
@@ -24,12 +63,7 @@ export async function sendWhatsAppAlert(to, body, cfg = {}) {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to,
-        type: 'text',
-        text: { body: String(body || '') },
-      }),
+      body: JSON.stringify(buildWhatsAppPayload(to, body, cfg)),
     });
   } catch (err) {
     return { ok: false, error: `network: ${err && err.message ? err.message : err}` };
@@ -38,9 +72,10 @@ export async function sendWhatsAppAlert(to, body, cfg = {}) {
   let payload = null;
   try { payload = await res.json(); } catch { /* non-JSON error body */ }
   if (!res.ok) {
-    const detail =
-      (payload && payload.error && (payload.error.message || payload.error.code)) ||
-      `HTTP ${res.status}`;
+    const metaErr = payload && payload.error ? payload.error : null;
+    const detail = metaErr
+      ? [metaErr.code, metaErr.message].filter(Boolean).join(': ') || `HTTP ${res.status}`
+      : `HTTP ${res.status}`;
     return { ok: false, error: `WhatsApp API error: ${detail}${displayName ? ` (${displayName})` : ''}` };
   }
   const messageId = payload && payload.messages && payload.messages[0] && payload.messages[0].id;

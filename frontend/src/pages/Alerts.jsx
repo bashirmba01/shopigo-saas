@@ -191,6 +191,7 @@ export default function Alerts() {
                 <tr>
                   <th className="th">{t('alerts.to')}</th>
                   <th className="th">{t('alerts.channel')}</th>
+                  <th className="th">{t('alerts.providerCol')}</th>
                   <th className="th">{t('alerts.template')}</th>
                   <th className="th">{t('alerts.status')}</th>
                   <th className="th text-end">{t('alerts.attempts')}</th>
@@ -202,8 +203,9 @@ export default function Alerts() {
               <tbody className="divide-y divide-line dark:divide-white/10">
                 {rows.map((m) => (
                   <tr key={m.id} className="hover:bg-gray-50/70 dark:hover:bg-white/5 transition">
-                    <td className="td font-mono text-sm" dir="ltr">{m.to_phone}</td>
+                    <td className="td font-mono text-sm" dir="ltr">{m.to_phone || m.to || '—'}</td>
                     <td className="td"><Badge>{m.channel}</Badge></td>
+                    <td className="td font-mono text-sm">{m.provider || '—'}</td>
                     <td className="td font-mono text-sm">{m.template_key || '—'}</td>
                     <td className="td">{statusBadge(m.status)}</td>
                     <td className="td text-end font-mono">{m.attempts}</td>
