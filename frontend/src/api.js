@@ -115,7 +115,10 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     // screen (unless already there). Do NOT log out — the token is valid,
     // only the subscription lapsed.
     // Skip redirect for public pages that must always be accessible.
-    const PUBLIC_PATHS = ['/editions', '/login', '/onboarding', '/pin-login', '/license-expired', '/subscription-expired'];
+    // '/settings' is gate-exempt too: an expired admin manages the
+    // subscription card + renewal request there, so a 402 from a settings
+    // sub-call must surface as an error, not bounce the page away.
+    const PUBLIC_PATHS = ['/editions', '/login', '/onboarding', '/pin-login', '/license-expired', '/subscription-expired', '/settings'];
     const isPublicPage = PUBLIC_PATHS.some(p => window.location.pathname === p || window.location.pathname.startsWith(p + '/'));
     if (!isPublicPage && window.location.pathname !== '/subscription-expired') {
       window.location.href = '/subscription-expired';
