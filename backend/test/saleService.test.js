@@ -155,3 +155,73 @@ test('duplicate serial in one sale is rejected', async () => {
     /Duplicate serial/
   );
 });
+
+// --- Group B: electronics serial enforcement ---
+function serialClient({ product, registry = [] } = {}) {
+  return {
+    async query(sql, params = []) {
+      const s = String(sql);
+      if (s.includes('FROM settings')) return { rows: [] };
+      if (s.includes('FROM imei_serials')) {
+        const row = registry.find((r) => r.serial_no === params[1]);
+        return { rows: row ? [row] : [] };
+      }
+      if (s.includes('FROM products')) return { rows: product ? [product] : [] };
+      if (s.includes('FROM product_batches')) return { rows: [{ c: 0 }] };
+      if (s.includes('FROM sale_items')) return { rows: [] };
+      return { rows: [] };
+    },
+  };
+}
+
+const PHONE = { id: 9, name: 'Galaxy A15', stock_qty: 3, sale_rate: 48500, is_active: true, track_serial: true, warranty_months: 12 };
+
+test('serial-tracked product without serial is rejected', async () => {
+  await assert.rejects(
+    prepareSale(serialClient({ product: PHONE }), 1, {
+      items: [{ product_id: 9, qty: 1, rate: 48500 }],
+      payment_method: 'cash', paid_amount: 48500, actor_role: 'admin',
+    }),
+    /Serial \/ IMEI required/
+  );
+});
+
+test('serial-tracked product with qty 2 on one line is rejected', async () => {
+  await assert.rejects(
+    prepareSale(serialClient({ product: PHONE }), 1, {
+      items: [{ product_id: 9, qty: 2, rate: 48500, serial_no: 'IMEI-1' }],
+      payment_method: 'cash', paid_amount: 97000, actor_role: 'admin',
+    }),
+    /one unit per line/
+  );
+});
+
+test('sold registry serial is rejected; in-stock serial passes', async () => {
+  const registry = [
+    { id: 1, product_id: 9, serial_no: 'IMEI-OLD', status: 'sold' },
+    { id: 2, product_id: 9, serial_no: 'IMEI-NEW', status: 'in_stock' },
+  ];
+  await assert.rejects(
+    prepareSale(serialClient({ product: PHONE, registry }), 1, {
+      items: [{ product_id: 9, qty: 1, rate: 48500, serial_no: 'IMEI-OLD' }],
+      payment_method: 'cash', paid_amount: 48500, actor_role: 'admin',
+    }),
+    /already sold/
+  );
+  const prep = await prepareSale(serialClient({ product: PHONE, registry }), 1, {
+    items: [{ product_id: 9, qty: 1, rate: 48500, serial_no: 'IMEI-NEW' }],
+    payment_method: 'cash', paid_amount: 48500, actor_role: 'admin',
+  });
+  assert.equal(prep.total, 48500);
+});
+
+test('serial registered to another product is rejected', async () => {
+  const registry = [{ id: 3, product_id: 77, serial_no: 'IMEI-X', status: 'in_stock' }];
+  await assert.rejects(
+    prepareSale(serialClient({ product: PHONE, registry }), 1, {
+      items: [{ product_id: 9, qty: 1, rate: 48500, serial_no: 'IMEI-X' }],
+      payment_method: 'cash', paid_amount: 48500, actor_role: 'admin',
+    }),
+    /different product/
+  );
+});
