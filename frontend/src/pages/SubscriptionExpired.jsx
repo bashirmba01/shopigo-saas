@@ -50,8 +50,10 @@ export default function SubscriptionExpired() {
       setSentOutcome(kind);
       toast.success(t(
         kind === 'already-pending' ? 'sub.requestAlreadyPending'
-          : kind === 'queued' ? 'sub.requestQueued'
-            : 'sub.requestSent'
+          : kind === 'queued-auth' ? 'sub.requestQueuedAuth'
+            : kind === 'queued-retry' ? 'sub.requestQueuedRetry'
+              : kind === 'queued' ? 'sub.requestQueued'
+                : 'sub.requestSent'
       ));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED' && err?.status !== 402) toast.error(err.message);
@@ -119,8 +121,10 @@ export default function SubscriptionExpired() {
                 <p className={cx('text-sm text-green-800 dark:text-green-300', fontCls)}>
                   {t(
                     sentOutcome === 'already-pending' ? 'sub.requestAlreadyPending'
-                      : sentOutcome === 'queued' ? 'sub.requestQueued'
-                        : 'sub.requestSent'
+                      : sentOutcome === 'queued-auth' ? 'sub.requestQueuedAuth'
+                        : sentOutcome === 'queued-retry' ? 'sub.requestQueuedRetry'
+                          : sentOutcome === 'queued' ? 'sub.requestQueued'
+                            : 'sub.requestSent'
                   )}
                 </p>
               </div>
