@@ -100,6 +100,7 @@ async function pushOneSale({ tenantId, branchId, cashierId, role, sale }) {
         serial_no: it.serial_no,
       })),
       discount,
+      price_tier: sale.price_tier,
       promo_code: sale.promo_code,
       tax: sale.tax,
       payment_method: sale.payment_method || 'cash',
@@ -199,7 +200,7 @@ router.get('/pull', async (req, res) => {
     [tid]
   );
   const vr = await query(
-    'SELECT id, product_id, variant_name, price, stock_qty FROM product_variants WHERE tenant_id = $1',
+    'SELECT id, product_id, variant_name, price, wholesale_price, stock_qty FROM product_variants WHERE tenant_id = $1',
     [tid]
   );
   const byProduct = new Map();
