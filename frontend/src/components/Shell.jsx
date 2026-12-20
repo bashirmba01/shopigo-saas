@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { prefetchProps } from '../utils/prefetch';
 import { useAuth } from '../auth';
-import { useLang } from '../lang';
+import { useLang, LANG_LABELS } from '../lang';
 import { useTheme, THEMES } from '../theme';
 import { liveSyncService } from '../services/liveSyncService';
 import BarcodeScannerModal from './BarcodeScannerModal';
@@ -124,7 +124,7 @@ function Logo({ storeName, storeLogo, logoScale = 100, currentSuite, lang }) {
 
 export default function Shell() {
   const { user, logout } = useAuth();
-  const { t, lang, setLang } = useLang();
+  const { t, lang, cycleLang } = useLang();
   const { theme, setTheme, dark, toggle } = useTheme();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
@@ -667,14 +667,15 @@ export default function Shell() {
               <span className="hidden 2xl:block text-xs text-muted whitespace-nowrap">{today}</span>
               <NotificationBell />
 
-              {/* Language switcher */}
+              {/* Language switcher: English -> Roman Urdu -> Urdu script */}
               <button
-                onClick={() => setLang(lang === 'en' ? 'ur' : 'en')}
+                onClick={cycleLang}
                 className="min-h-[40px] px-2 rounded-[8px] text-xs font-bold text-muted hover:bg-gray-100 dark:hover:bg-white/10 flex items-center gap-1 border border-transparent hover:border-line dark:hover:border-white/10 cursor-pointer whitespace-nowrap shrink-0"
                 aria-label="Language"
+                title={`Language: ${LANG_LABELS[lang]} — tap to change`}
               >
                 <IconGlobe className="w-4 h-4 shrink-0" />
-                <span>{lang === 'en' ? 'اردو' : 'EN'}</span>
+                <span>{lang === 'en' ? 'EN' : lang === 'ur-roman' ? 'Roman Urdu' : 'اردو'}</span>
               </button>
 
               {/* 5-Theme Selector Menu (secondary: hidden on phones, theme stays in Settings) */}
