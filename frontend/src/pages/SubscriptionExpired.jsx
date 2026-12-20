@@ -5,7 +5,7 @@ import { billingApi, fmtDate } from '../api';
 import { useAuth } from '../auth';
 import { useLang } from '../lang';
 import { useToast } from '../toast';
-import { subscriptionCardState, subscriptionGateState } from '../utils/subscriptionRenew';
+import { renewOutcome, subscriptionCardState, subscriptionGateState } from '../utils/subscriptionRenew';
 import { Button, Skeleton, Badge, Input, Field, Select, cx } from '../components/ui';
 import { IconBell, IconCheck } from '../components/icons';
 
@@ -19,7 +19,7 @@ export default function SubscriptionExpired() {
   const [months, setMonths] = useState(1);
   const [ref, setRef] = useState('');
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [sentOutcome, setSentOutcome] = useState(null);
 
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
@@ -45,9 +45,14 @@ export default function SubscriptionExpired() {
     setSending(true);
     try {
       // Also gate-exempt: expired tenants must be able to file payment claims.
-      await billingApi.renewRequest(Number(months), ref.trim() || undefined);
-      setSent(true);
-      toast.success(t('sub.requestSent'));
+      const result = await billingApi.renewRequest(Number(months), ref.trim() || undefined);
+      const kind = renewOutcome(result);
+      setSentOutcome(kind);
+      toast.success(t(
+        kind === 'already-pending' ? 'sub.requestAlreadyPending'
+          : kind === 'queued' ? 'sub.requestQueued'
+            : 'sub.requestSent'
+      ));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED' && err?.status !== 402) toast.error(err.message);
     } finally {
@@ -108,11 +113,15 @@ export default function SubscriptionExpired() {
               <Button className="w-full" onClick={() => navigate('/', { replace: true })}>
                 {t('sub.goDashboard')}
               </Button>
-            ) : sent ? (
+            ) : sentOutcome ? (
               <div className="flex items-start gap-2 p-3 rounded-[10px] bg-green-50 dark:bg-green-500/10 text-start">
                 <IconCheck className="w-5 h-5 shrink-0 text-success mt-0.5" />
                 <p className={cx('text-sm text-green-800 dark:text-green-300', fontCls)}>
-                  {t('sub.requestSent')}
+                  {t(
+                    sentOutcome === 'already-pending' ? 'sub.requestAlreadyPending'
+                      : sentOutcome === 'queued' ? 'sub.requestQueued'
+                        : 'sub.requestSent'
+                  )}
                 </p>
               </div>
             ) : (

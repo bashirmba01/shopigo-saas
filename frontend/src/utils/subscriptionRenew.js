@@ -17,13 +17,62 @@ export function buildRenewRequest(months, ref) {
   return { months: n, ref: cleanRef || undefined };
 }
 
-// Files the renewal request through the billing API. The outcome kind is
-// always 'request-sent' — there is intentionally no 'renewed' outcome here,
-// because only the owner's approval (server-side) can extend a subscription.
+// Maps a renew-request result to the honest UI outcome. There is
+// intentionally no 'renewed' outcome here, because only the owner's
+// approval (server-side) can extend a subscription:
+//   - 'already-pending': the server already holds a pending request for
+//     this tenant + months (backend alreadyPending dedupe);
+//   - 'queued': saved locally, will be delivered when back online;
+//   - 'request-sent': the server accepted the request just now.
+export function renewOutcome(result) {
+  if (result?.alreadyPending) return 'already-pending';
+  if (result?.delivered === 'queued') return 'queued';
+  return 'request-sent';
+}
+
+// Files the renewal request through the billing API.
 export async function submitRenewRequest(renewRequestFn, months, ref) {
   const payload = buildRenewRequest(months, ref);
   const result = await renewRequestFn(payload.months, payload.ref);
-  return { kind: 'request-sent', request: result };
+  return { kind: renewOutcome(result), request: result };
+}
+
+// Body for the direct SaaS renewal endpoint (api.mbasofthub.com
+// POST /api/saas/renew-request). months must be one of 1/3/6/12 there.
+export function buildSaasRenewPayload(domain, months, ref) {
+  const payload = buildRenewRequest(months, ref);
+  return {
+    domain: String(domain || ''),
+    productCode: 'SHP',
+    months: payload.months,
+    paymentRef: payload.ref || '',
+  };
+}
+
+// A stored tenant_session JWT is usable until 5 minutes before its exp.
+// Unparseable tokens are treated as unusable (caller falls back to the
+// license key / refresh exchange).
+export function isTenantTokenUsable(token, now = Date.now()) {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const json = atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'));
+    const exp = Number(JSON.parse(json)?.exp);
+    if (!Number.isFinite(exp) || exp <= 0) return false;
+    return exp * 1000 > now + 5 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+
+// Authorization header for SaaS tenant endpoints: fresh tenant token
+// first, stored license key second (the backend accepts both; a numeric
+// user token is never sent here).
+export function renewAuthHeaders({ tenantToken, licenseKey } = {}) {
+  if (isTenantTokenUsable(tenantToken)) return { Authorization: `Bearer ${tenantToken}` };
+  if (licenseKey) return { Authorization: `Bearer ${licenseKey}` };
+  return {};
 }
 
 // True only when a billing-status payload actually carries subscription

@@ -7,7 +7,7 @@ import {
   hashPin, makePasswordHash, mergeFallbackUser, publicFallbackUser,
   shouldProvisionSeedPassword, validPinFormat, verifyFallbackPassword, verifyFallbackPin,
 } from '../utils/userPin';
-import { saasStatusToBilling } from '../utils/subscriptionRenew';
+import { buildSaasRenewPayload, isTenantTokenUsable, renewAuthHeaders, saasStatusToBilling } from '../utils/subscriptionRenew';
 import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 import {
@@ -26,6 +26,103 @@ import {
 } from './sampleData';
 
 const CLOUD_SYNC_BASE = 'https://api.mbasofthub.com';
+
+// ---- Tenant credential for SaaS endpoints (renew-request etc.) ----
+// verify-tenant-login returns a tenant_session JWT (tenantToken). It is
+// stored tenant-scoped at login; the SaaS cache license key is the
+// fallback credential, and /api/saas/tenant-token/refresh exchanges it
+// for a fresh token when the stored one expires.
+function tenantTokenKey() {
+  return `shopigo_tenant_token::${getShopigoTenantDomain()}`;
+}
+function storeTenantToken(token) {
+  if (!token || typeof localStorage === 'undefined') return;
+  try { localStorage.setItem(tenantTokenKey(), String(token)); } catch {}
+}
+function getStoredTenantToken() {
+  if (typeof localStorage === 'undefined') return '';
+  try { return localStorage.getItem(tenantTokenKey()) || ''; } catch { return ''; }
+}
+function getCachedLicenseKey() {
+  try { return shopigoSaasService.getSaasCache()?.licenseKey || ''; } catch { return ''; }
+}
+async function refreshTenantToken() {
+  const licenseKey = getCachedLicenseKey();
+  const tenantToken = getStoredTenantToken();
+  if (!licenseKey && !isTenantTokenUsable(tenantToken)) return '';
+  try {
+    const res = await fetch(`${CLOUD_SYNC_BASE}/api/saas/tenant-token/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...renewAuthHeaders({ tenantToken, licenseKey }) },
+      body: JSON.stringify({ domain: getShopigoTenantDomain() }),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.tenantToken) {
+      storeTenantToken(data.tenantToken);
+      return data.tenantToken;
+    }
+  } catch {}
+  return '';
+}
+
+// Direct delivery of a renewal request to the SaaS backend. Returns
+// { delivered: 'sent' | 'already-pending' } on server acceptance, throws
+// a status-carrying error on definitive 4xx rejection, and returns null
+// when delivery could not be attempted/completed (offline, 5xx, network)
+// so the caller queues it for later.
+async function deliverRenewRequest(request) {
+  if (!isShopigoCloudSaasMode()) return null;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+  const domain = getShopigoTenantDomain();
+  const payload = buildSaasRenewPayload(domain, request.months, request.ref || '');
+  const attempt = async (tenantToken) => {
+    const res = await fetch(`${CLOUD_SYNC_BASE}/api/saas/renew-request`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-tenant-domain': domain,
+        ...renewAuthHeaders({ tenantToken, licenseKey: getCachedLicenseKey() }),
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => null);
+    return { res, data };
+  };
+  let tenantToken = getStoredTenantToken();
+  if (!isTenantTokenUsable(tenantToken)) tenantToken = (await refreshTenantToken()) || tenantToken;
+  let { res, data } = await attempt(tenantToken);
+  if (res.status === 401) {
+    const fresh = await refreshTenantToken();
+    if (fresh) ({ res, data } = await attempt(fresh));
+  }
+  if (res.ok && data?.ok) {
+    return { delivered: data.alreadyPending ? 'already-pending' : 'sent', requestId: data.requestId, alreadyPending: Boolean(data.alreadyPending) };
+  }
+  if (res.status >= 400 && res.status < 500 && res.status !== 401) {
+    const err = new Error(data?.error || `Renewal request rejected (HTTP ${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return null;
+}
+
+// Flush a locally queued renewal request after login / reconnect.
+async function flushQueuedRenewal() {
+  try {
+    const row = await db.settings.get('renewal_request_pending').catch(() => null);
+    if (!row?.value) return;
+    const queued = JSON.parse(row.value);
+    if (!queued || queued.delivered === 'sent' || queued.delivered === 'already-pending') return;
+    const out = await deliverRenewRequest(queued);
+    if (out) {
+      await db.settings.put({
+        key: 'renewal_request_pending',
+        value: JSON.stringify({ ...queued, delivered: out.delivered, requestId: out.requestId || null }),
+      }).catch(() => {});
+    }
+  } catch {}
+}
+
 let seeded = false;
 let initialCloudPullPromise = null;
 let pushTimer = null;
@@ -576,6 +673,10 @@ export async function handleCloudFallback(path, method, body) {
           };
           await provisionOfflineVerifier(u, p, user);
           await provisionSeedPassword(u, p);
+          // Keep the tenant_session JWT for SaaS endpoints (renewal
+          // requests) and flush any renewal queued while offline.
+          storeTenantToken(d.tenantToken || d.token || '');
+          void flushQueuedRenewal();
           // Tenant shop name becomes the store name until the owner
           // renames it in Settings (never a generic placeholder).
           const shopName = d.shopName || d.tenant?.business_name || d.business_name || '';
@@ -762,22 +863,27 @@ export async function handleCloudFallback(path, method, body) {
       status: 'pending',
       created_at: new Date().toISOString(),
     };
+    // Direct delivery to the SaaS backend with tenant credentials
+    // (tenant token / license key, one refresh retry on 401). A
+    // definitive 4xx rejection surfaces honestly; offline/5xx/network
+    // falls back to the local queue below.
     let delivered = 'queued';
-    if (isShopigoCloudSaasMode() && typeof navigator !== 'undefined' && navigator.onLine) {
-      try {
-        const res = await fetch(`${CLOUD_SYNC_BASE}/api/saas/renew-request`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ domain: getShopigoTenantDomain(), productCode: 'SHP', ...request }),
-        });
-        if (res.ok) delivered = 'sent';
-      } catch { /* queued below */ }
+    let requestId = null;
+    let alreadyPending = false;
+    const out = await deliverRenewRequest(request);
+    if (out) {
+      delivered = out.delivered;
+      requestId = out.requestId || null;
+      alreadyPending = out.alreadyPending;
     }
     // Persist + cloud-sync the request so the owner can act on it; the
     // subscription itself only changes after owner approval.
-    await db.settings.put({ key: 'renewal_request_pending', value: JSON.stringify(request) }).catch(() => {});
+    await db.settings.put({
+      key: 'renewal_request_pending',
+      value: JSON.stringify({ ...request, delivered, requestId }),
+    }).catch(() => {});
     scheduleCloudSync();
-    return { ok: true, ...request, delivered };
+    return { ok: true, ...request, delivered, requestId, alreadyPending };
   }
 
   // 4. License / Edition Status
