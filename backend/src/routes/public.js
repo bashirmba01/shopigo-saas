@@ -8,6 +8,12 @@ import { newRouter } from '../http.js';
 import { notify } from '../notify.js';
 import { prepareSale, insertSaleTx } from '../saleService.js';
 import { resolveStoreName } from '../storeName.js';
+import {
+  VALID_BUSINESS_TYPES,
+  normalizeBusinessType,
+  packForBusinessType,
+  seedBusinessTypeDefaults,
+} from '../businessTypes.js';
 
 const router = newRouter();
 
@@ -19,8 +25,6 @@ const signupLimiter = rateLimit({
   message: { error: 'Too many signup attempts from this IP, please try again later' },
 });
 
-const VALID_BUSINESS_TYPES = ['retail', 'grocery', 'restaurant', 'hotel', 'services'];
-
 // POST /api/public/signup
 // body: { business_name, business_type, owner_name, username, password, phone }
 // Creates tenant (trial) + Main Branch + admin user + trial subscription in
@@ -31,16 +35,17 @@ const VALID_BUSINESS_TYPES = ['retail', 'grocery', 'restaurant', 'hotel', 'servi
 router.post('/signup', signupLimiter, async (req, res) => {
   const b = req.body || {};
   const business_name = (b.business_name || '').trim();
-  const business_type = (b.business_type || '').trim().toLowerCase();
+  const business_type = normalizeBusinessType(b.business_type);
   const owner_name = (b.owner_name || '').trim();
   const username = (b.username || '').trim();
   const password = b.password === undefined || b.password === null ? '' : String(b.password);
   const phone = (b.phone || '').trim();
 
   if (!business_name) return res.status(400).json({ error: 'business_name is required' });
-  if (!VALID_BUSINESS_TYPES.includes(business_type)) {
+  if (!business_type) {
     return res.status(400).json({ error: `business_type must be one of: ${VALID_BUSINESS_TYPES.join(', ')}` });
   }
+  const pack = packForBusinessType(business_type);
   if (!owner_name) return res.status(400).json({ error: 'owner_name is required' });
   if (!username) return res.status(400).json({ error: 'username is required' });
   if (password.length < 6) return res.status(400).json({ error: 'password must be at least 6 characters' });
@@ -66,7 +71,7 @@ router.post('/signup', signupLimiter, async (req, res) => {
     const tenantR = await client.query(
       `INSERT INTO tenants (business_name, business_type, pack, contact, status, created_at)
        VALUES ($1, $2, $3, $4, 'trial', $5) RETURNING id`,
-      [business_name, business_type, business_type, phone || null, nowIso()]
+      [business_name, business_type, pack, phone || null, nowIso()]
     );
     const tenantId = tenantR.rows[0].id;
 
@@ -77,6 +82,11 @@ router.post('/signup', signupLimiter, async (req, res) => {
        ON CONFLICT (tenant_id, key) DO UPDATE SET value = excluded.value`,
       [tenantId, business_name]
     );
+
+    // Per-type defaults: business_pack/business_model settings + the
+    // pack's default categories, so the first login opens on the right
+    // suite instead of a generic empty store.
+    await seedBusinessTypeDefaults(client, tenantId, business_type);
 
     const branchR = await client.query(
       'INSERT INTO branches (tenant_id, name) VALUES ($1, $2) RETURNING id',
@@ -105,7 +115,7 @@ router.post('/signup', signupLimiter, async (req, res) => {
     );
 
     await client.query('COMMIT');
-    res.status(201).json({ ok: true, message: 'Tenant created — sign in at /login' });
+    res.status(201).json({ ok: true, message: 'Tenant created — sign in at /login', business_type, pack });
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch { /* ignore */ }
     if (err && err.code === '23505') {
