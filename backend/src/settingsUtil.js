@@ -35,5 +35,22 @@ export function normalizeSettingValue(key, value) {
     if (typeof value === 'boolean') return String(value);
     return ['false', '0', 'no', 'off'].includes(String(value).toLowerCase()) ? 'false' : 'true';
   }
+  if (key === 'loyalty_enabled') {
+    if (value === undefined || value === null || value === '') return 'true';
+    if (typeof value === 'boolean') return String(value);
+    return ['false', '0', 'no', 'off'].includes(String(value).toLowerCase()) ? 'false' : 'true';
+  }
+  if (key === 'loyalty_rate') {
+    const n = Number(value);
+    return String(Number.isFinite(n) && n >= 1 ? Math.floor(n) : 100);
+  }
+  if (key === 'loyalty_point_value') {
+    const n = Number(value);
+    return String(Number.isFinite(n) && n > 0 ? n : 1);
+  }
+  if (key === 'loyalty_min_redeem' || key === 'loyalty_expiry_days') {
+    const n = Number(value);
+    return String(Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
+  }
   return value === undefined || value === null ? '' : String(value);
 }

@@ -265,16 +265,35 @@ export function computeRefund({ sale, requests = [], priorKhataPart = 0, hasCust
   const factor = afterLine > 0 ? total / afterLine : 0;
 
   const lines = [];
+  const usedRequests = new Set();
   items.forEach((orig, idx) => {
-    const match = (requests || []).find(
-      (r) =>
-        (r?.line_index !== undefined && r?.line_index !== null && Number(r.line_index) === idx) ||
-        (r?.line_index === undefined &&
-          String(r?.product_id ?? '') === String(orig?.product_id ?? '') &&
-          String(r?.variant_id ?? '') === String(orig?.variant_id ?? '') &&
-          String(r?.name ?? '') === String(orig?.name ?? orig?.product_name ?? ''))
-    );
+    const matchIdx = (requests || []).findIndex((r, ri) => {
+      if (usedRequests.has(ri)) return false;
+      // Exact line identity wins whenever the caller provides it
+      // (Sales return modal always does).
+      if (r?.line_index !== undefined && r?.line_index !== null) {
+        return Number(r.line_index) === idx;
+      }
+      // Legacy callers without line_index match on product + variant.
+      // Name/serial only constrain the match when the request actually
+      // carries them — requiring name equality here rejected every
+      // real return (the submit payload has no `name` field), which
+      // surfaced as "Enter at least one valid return quantity" even
+      // with a quantity entered. An empty variant on either side
+      // (legacy line, variant picked in the modal) matches any.
+      if (String(r?.product_id ?? '') !== String(orig?.product_id ?? '')) return false;
+      const reqVariant = String(r?.variant_id ?? '');
+      const origVariant = String(orig?.variant_id ?? '');
+      if (reqVariant && origVariant && reqVariant !== origVariant) return false;
+      const reqName = String(r?.name ?? '').trim();
+      if (reqName && reqName !== String(orig?.name ?? orig?.product_name ?? '').trim()) return false;
+      const reqSerial = String(r?.serial_no ?? '').trim();
+      if (reqSerial && reqSerial !== String(orig?.serial_no ?? '').trim()) return false;
+      return true;
+    });
+    const match = matchIdx >= 0 ? requests[matchIdx] : null;
     if (!match || !(Number(match.qty) > 0)) return;
+    usedRequests.add(matchIdx);
     const soldQty = Number(orig?.qty) || 0;
     const already = Number(orig?.returned_qty) || 0;
     const maxAvail = Math.max(0, round2(soldQty - already));

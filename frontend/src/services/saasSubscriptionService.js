@@ -182,7 +182,10 @@ class ShopigoSaasService {
         isTrial: Boolean(data.isTrial),
         expiresAt: data.expiresAt || 'Unactivated',
         daysRemaining: Number(data.daysRemaining ?? 0),
-        licenseKey: data.licenseKey || '',
+        // The status payload no longer carries the license key (leak
+        // closed server-side): never clobber a key this device already
+        // holds — renewal delivery uses it as its fallback credential.
+        licenseKey: data.licenseKey || prev?.licenseKey || '',
         lastSyncedAt: Date.now(),
       };
       this.saveSaasCache(next);

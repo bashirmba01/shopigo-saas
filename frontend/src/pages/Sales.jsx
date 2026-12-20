@@ -335,6 +335,12 @@ export default function Sales() {
             const picked = opts.find((v) => String(v.id) === String(l.picked_variant_id));
             const exchange = opts.find((v) => String(v.id) === String(l.exchange_variant_id));
             return {
+              // line_index + name identify the exact sale line for the
+              // refund matcher (same identity the preview uses). Without
+              // them the server/fallback could not match the request to
+              // a line and rejected valid returns.
+              line_index: l.line_index,
+              name: l.name,
               product_id: l.product_id,
               variant_id: l.picked_variant_id || l.variant_id || null,
               variant_name: picked ? variantDisplayName(picked) : l.variant_name || '',

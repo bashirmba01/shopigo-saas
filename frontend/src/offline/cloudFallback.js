@@ -76,12 +76,23 @@ async function refreshTenantToken() {
 
 // Direct delivery of a renewal request to the SaaS backend. Returns
 // { delivered: 'sent' | 'already-pending' } on server acceptance, throws
-// a status-carrying error on definitive 4xx rejection, and returns null
-// when delivery could not be attempted/completed (offline, 5xx, network)
-// so the caller queues it for later.
+// a status-carrying error on definitive 4xx rejection, and returns
+// { delivered: 'queued', queueReason } when delivery could not complete
+// so the caller queues it for later. queueReason distinguishes WHY:
+//   'offline' — browser reports offline;
+//   'network' — fetch itself failed (connection dropped mid-flight);
+//   'auth'    — no usable tenant credential in this session (token
+//               never stored for a restored/local session, license
+//               cache empty) or the server answered 401 after a
+//               refresh retry: delivery resumes after next sign-in,
+//               which flushes the queue;
+//   'server'  — 5xx from the SaaS backend;
+//   'local'   — not cloud SaaS mode (installer): local queue + sync.
+// The UI wording follows the reason — "back online" is only claimed
+// for offline/network, never while the app itself shows Online.
 async function deliverRenewRequest(request) {
-  if (!isShopigoCloudSaasMode()) return null;
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
+  if (!isShopigoCloudSaasMode()) return { delivered: 'queued', queueReason: 'local' };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return { delivered: 'queued', queueReason: 'offline' };
   const domain = getShopigoTenantDomain();
   const payload = buildSaasRenewPayload(domain, request.months, request.ref || '');
   const attempt = async (tenantToken) => {
@@ -99,20 +110,33 @@ async function deliverRenewRequest(request) {
   };
   let tenantToken = getStoredTenantToken();
   if (!isTenantTokenUsable(tenantToken)) tenantToken = (await refreshTenantToken()) || tenantToken;
-  let { res, data } = await attempt(tenantToken);
-  if (res.status === 401) {
-    const fresh = await refreshTenantToken();
-    if (fresh) ({ res, data } = await attempt(fresh));
+  // No credential at all: the backend would 401 for certain. Queue as
+  // 'auth' so the UI can say "sign in again" instead of "back online";
+  // the login handler flushes the queue once a token is stored.
+  if (!isTenantTokenUsable(tenantToken) && !getCachedLicenseKey()) {
+    return { delivered: 'queued', queueReason: 'auth' };
+  }
+  let res;
+  let data;
+  try {
+    ({ res, data } = await attempt(tenantToken));
+    if (res.status === 401) {
+      const fresh = await refreshTenantToken();
+      if (fresh) ({ res, data } = await attempt(fresh));
+    }
+  } catch {
+    return { delivered: 'queued', queueReason: 'network' };
   }
   if (res.ok && data?.ok) {
     return { delivered: data.alreadyPending ? 'already-pending' : 'sent', requestId: data.requestId, alreadyPending: Boolean(data.alreadyPending) };
   }
-  if (res.status >= 400 && res.status < 500 && res.status !== 401) {
+  if (res.status === 401) return { delivered: 'queued', queueReason: 'auth' };
+  if (res.status >= 400 && res.status < 500) {
     const err = new Error(data?.error || `Renewal request rejected (HTTP ${res.status})`);
     err.status = res.status;
     throw err;
   }
-  return null;
+  return { delivered: 'queued', queueReason: 'server' };
 }
 
 // Flush a locally queued renewal request after login / reconnect.
@@ -126,7 +150,7 @@ async function flushQueuedRenewal() {
     if (out) {
       await db.settings.put({
         key: 'renewal_request_pending',
-        value: JSON.stringify({ ...queued, delivered: out.delivered, requestId: out.requestId || null }),
+        value: JSON.stringify({ ...queued, delivered: out.delivered, queueReason: out.queueReason || null, requestId: out.requestId || null }),
       }).catch(() => {});
     }
   } catch {}
@@ -839,6 +863,24 @@ export async function handleCloudFallback(path, method, body) {
             throw err;
           }
         }
+        // Loyalty settings parity with backend settingsUtil clamps:
+        // junk must never persist into the sale engines.
+        if (k === 'loyalty_enabled') {
+          const stored = ['false', '0', 'no', 'off'].includes(String(v).toLowerCase()) || v === false ? 'false' : 'true';
+          await db.settings.put({ key: k, value: stored });
+          updated.push(k);
+          continue;
+        }
+        if ((k === 'loyalty_rate' || k === 'loyalty_point_value' || k === 'loyalty_min_redeem' || k === 'loyalty_expiry_days')
+          && v !== '' && v !== null && v !== undefined) {
+          const n = Number(v);
+          const min = k === 'loyalty_rate' ? 1 : 0;
+          if (!Number.isFinite(n) || n < min || (k === 'loyalty_point_value' && n <= 0)) {
+            const err = new Error(`${k} must be a valid number`);
+            err.status = 400;
+            throw err;
+          }
+        }
         // Object values (cashmemo_columns...) persist as JSON text.
         const stored = v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
         await db.settings.put({ key: k, value: stored === undefined || stored === null ? '' : String(stored) });
@@ -1100,11 +1142,13 @@ export async function handleCloudFallback(path, method, body) {
     // definitive 4xx rejection surfaces honestly; offline/5xx/network
     // falls back to the local queue below.
     let delivered = 'queued';
+    let queueReason = 'network';
     let requestId = null;
     let alreadyPending = false;
     const out = await deliverRenewRequest(request);
     if (out) {
       delivered = out.delivered;
+      queueReason = out.queueReason || null;
       requestId = out.requestId || null;
       alreadyPending = out.alreadyPending;
     }
@@ -1112,10 +1156,10 @@ export async function handleCloudFallback(path, method, body) {
     // subscription itself only changes after owner approval.
     await db.settings.put({
       key: 'renewal_request_pending',
-      value: JSON.stringify({ ...request, delivered, requestId }),
+      value: JSON.stringify({ ...request, delivered, queueReason, requestId }),
     }).catch(() => {});
     scheduleCloudSync();
-    return { ok: true, ...request, delivered, requestId, alreadyPending };
+    return { ok: true, ...request, delivered, queueReason, requestId, alreadyPending };
   }
 
   // 4. License / Edition Status
@@ -3832,31 +3876,37 @@ export async function handleCloudFallback(path, method, body) {
               }
             }
           }
-        }
-        if (item.serial_no) {
-          const sr = await db.imei_serials.where('serial_no').equals(item.serial_no).first();
-          if (sr) {
-            await db.imei_serials.update(sr.id, {
-              status: 'sold',
-              invoice_no: invNo,
-              customer_name: body?.customer_name || 'Walk-in',
-              sold_at: sale.created_at,
-            });
-          } else if (pid) {
-            const prod = await db.products.get(pid);
-            await db.imei_serials.put({
-              id: `ser_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-              product_id: pid,
-              product_name: prod?.name || item.name || 'Item',
-              serial_no: item.serial_no,
-              warehouse_id: warehouseId,
-              warranty_months: Number(prod?.warranty_months || 12),
-              status: 'sold',
-              invoice_no: invNo,
-              customer_name: body?.customer_name || 'Walk-in',
-              sold_at: sale.created_at,
-              created_at: sale.created_at,
-            });
+          // Serial / IMEI registry: mark this line's unit sold. This
+          // MUST stay inside the per-item loop — `item`/`pid` are
+          // loop-scoped; referencing them after the loop throws
+          // "item is not defined" AFTER the sale + stock deduction
+          // already persisted, so POS reported failure on a recorded
+          // sale (retest defect, INV-20261220-0001..0003).
+          if (item.serial_no) {
+            const sr = await db.imei_serials.where('serial_no').equals(item.serial_no).first();
+            if (sr) {
+              await db.imei_serials.update(sr.id, {
+                status: 'sold',
+                invoice_no: invNo,
+                customer_name: body?.customer_name || 'Walk-in',
+                sold_at: sale.created_at,
+              });
+            } else if (pid) {
+              const prod = await db.products.get(pid);
+              await db.imei_serials.put({
+                id: `ser_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                product_id: pid,
+                product_name: prod?.name || item.name || 'Item',
+                serial_no: item.serial_no,
+                warehouse_id: warehouseId,
+                warranty_months: Number(prod?.warranty_months || 12),
+                status: 'sold',
+                invoice_no: invNo,
+                customer_name: body?.customer_name || 'Walk-in',
+                sold_at: sale.created_at,
+                created_at: sale.created_at,
+              });
+            }
           }
         }
       }

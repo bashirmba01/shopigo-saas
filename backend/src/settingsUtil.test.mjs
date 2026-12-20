@@ -35,3 +35,19 @@ test('normalizeSettingValue slip header keys', () => {
   assert.equal(normalizeSettingValue('slip_brand_bold', ''), 'true');
   assert.equal(normalizeSettingValue('slip_header_image', 'data:image/png;base64,x'), 'data:image/png;base64,x');
 });
+
+test('normalizeSettingValue loyalty keys (Settings UI wiring)', () => {
+  assert.equal(normalizeSettingValue('loyalty_enabled', false), 'false');
+  assert.equal(normalizeSettingValue('loyalty_enabled', 'off'), 'false');
+  assert.equal(normalizeSettingValue('loyalty_enabled', 'true'), 'true');
+  assert.equal(normalizeSettingValue('loyalty_enabled', ''), 'true');
+  assert.equal(normalizeSettingValue('loyalty_rate', '250'), '250');
+  assert.equal(normalizeSettingValue('loyalty_rate', 0), '100');
+  assert.equal(normalizeSettingValue('loyalty_rate', 'junk'), '100');
+  assert.equal(normalizeSettingValue('loyalty_point_value', '2.5'), '2.5');
+  assert.equal(normalizeSettingValue('loyalty_point_value', 0), '1');
+  assert.equal(normalizeSettingValue('loyalty_min_redeem', '50'), '50');
+  assert.equal(normalizeSettingValue('loyalty_min_redeem', -5), '0');
+  assert.equal(normalizeSettingValue('loyalty_expiry_days', '365'), '365');
+  assert.equal(normalizeSettingValue('loyalty_expiry_days', 'junk'), '0');
+});
