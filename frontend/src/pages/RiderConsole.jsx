@@ -29,7 +29,7 @@ function cleanPhoneForWhatsApp(phone) {
 }
 
 export default function RiderConsole() {
-  const { lang, setLang } = useLang();
+  const { lang, cycleLang } = useLang();
   const isUrdu = lang === 'ur';
   const toast = useToast();
   const [searchParams] = useSearchParams();
@@ -311,10 +311,11 @@ export default function RiderConsole() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setLang(isUrdu ? 'en' : 'ur')}
+              onClick={cycleLang}
               className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-bold border border-neutral-700 transition"
+              title="Language: English / Roman Urdu / اردو"
             >
-              {isUrdu ? 'English' : 'اردو'}
+              {lang === 'en' ? 'English' : lang === 'ur-roman' ? 'Roman Urdu' : 'اردو'}
             </button>
             <Link
               to="/kds"
