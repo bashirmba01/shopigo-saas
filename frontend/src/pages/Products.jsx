@@ -4,9 +4,10 @@ import { api, productsApi, uploadsApi, importApi, assetUrl, fmtRs } from '../api
 import { useLang } from '../lang';
 import { useToast } from '../toast';
 import {
-  Button, Input, Field, Select, Modal, ConfirmModal, Skeleton,
+  Button, Input, Field, Select, Modal, ConfirmModal, Skeleton, TableSkeleton,
   EmptyState, Badge, StockDot, ProductImage, ImageUpload, cx,
 } from '../components/ui';
+import { useWindowedList } from '../utils/windowing';
 import { ImportModal } from '../components/ImportModal';
 import { IconPlus, IconSearch, IconBox, IconTrash, IconImage } from '../components/icons';
 import { getProductPack, getCategoryPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
@@ -369,6 +370,14 @@ export default function Products() {
       return true;
     });
   }, [products, storeScope, pack, stockFilter, category, debounced, search]);
+
+  // Windowed rows: big catalogs render 50 rows at a time, growing on scroll.
+  const {
+    visible: windowedProducts,
+    hasMore: productsHasMore,
+    loadMore: loadMoreProducts,
+    sentinelRef: productsSentinelRef,
+  } = useWindowedList(visible, { step: 50, resetKey: `${debounced}|${category}|${stockFilter}|${storeScope}|${pack}` });
 
   const scopeProducts = useMemo(() => {
     return products.filter((p) => {
@@ -926,9 +935,7 @@ export default function Products() {
       {/* Table */}
       <div className="card overflow-hidden">
         {loading ? (
-          <div className="p-4 space-y-3">
-            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-12" />)}
-          </div>
+          <TableSkeleton rows={6} cols={6} className="border-0 shadow-none" />
         ) : visible.length === 0 ? (
           <div className="p-6">
             <EmptyState
@@ -953,7 +960,7 @@ export default function Products() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line dark:divide-white/10">
-                {visible.map((p) => {
+                {windowedProducts.map((p) => {
                   const st = effectiveStockStatus(p);
                   const effStock = effectiveStock(p);
                   const priceRange = variantPriceRange(p);
@@ -1043,6 +1050,13 @@ export default function Products() {
                 })}
               </tbody>
             </table>
+            {productsHasMore && (
+              <div ref={productsSentinelRef} className="flex justify-center py-3 border-t border-line dark:border-white/10">
+                <Button variant="secondary" className="!min-h-[40px]" onClick={loadMoreProducts}>
+                  {t('pos.showMore')} ({windowedProducts.length}/{visible.length})
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
