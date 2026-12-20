@@ -19,11 +19,16 @@
 //  - loyalty points accrue on customer sales (settings.loyalty_rate)
 //  - table_id  -> tables_r set to 'occupied'
 //  - room_id   -> open folio ensured + folio charge kind='sale' (skippable)
+//  - money is rounded to paisa (2dp) at every step; bill discount is
+//    capped at (subtotal - line discounts), promo/loyalty at what
+//    remains; change exists only for cash overpay
+//  - client_uuid (when supplied) is an idempotency key: a retried
+//    submit returns the original sale instead of double-selling
 import { getClient, nowIso } from './db.js';
 import { logAudit } from './audit.js';
 import { validatePromo, todayKey } from './promoService.js';
 import { businessTodayFor } from './businessDate.js';
-import { PAYMENT_METHODS, parseUnitMultiplier, computePayments } from './money.js';
+import { PAYMENT_METHODS, parseUnitMultiplier, computePayments, round2 } from './money.js';
 import { hasPermission } from './permissions.js';
 import { notify } from './notify.js';
 import { enqueueAlert } from './alerts/index.js';
@@ -95,6 +100,186 @@ export async function syncProductStockFromVariants(client, tenantId, productId) 
   );
 }
 
+// ---- Pure sale totals (mirrored by frontend/src/utils/saleMath.mjs) --------
+// Every value is rounded to paisa (2dp) at each step so the stored sale,
+// the receipt and the khata ledger always agree to the paisa. Bill
+// discount is capped at (subtotal - line discounts); promo and loyalty
+// are capped at what remains after the previous discounts; the total
+// never goes below 0.
+export function computeSaleTotals(items = [], opts = {}) {
+  const lines = (items || []).map((it) => {
+    const qty = Number(it?.qty);
+    const rate = Number(it?.rate);
+    const gross = round2(qty * rate);
+    const lineDiscount = round2(Math.min(Math.max(Number(it?.line_discount) || 0, 0), Math.max(gross, 0)));
+    return { qty, rate, gross, line_discount: lineDiscount, net: round2(gross - lineDiscount) };
+  });
+  const subtotal = round2(lines.reduce((s, l) => s + l.gross, 0));
+  const lineDiscountTotal = round2(lines.reduce((s, l) => s + l.line_discount, 0));
+  const afterLine = round2(subtotal - lineDiscountTotal);
+  const discount = round2(Math.min(Math.max(Number(opts.discount) || 0, 0), afterLine));
+  const promoDiscount = round2(Math.min(Math.max(Number(opts.promoDiscount) || 0, 0), afterLine - discount));
+  const loyaltyDiscount = round2(
+    Math.min(Math.max(Number(opts.loyaltyDiscount) || 0, 0), Math.max(0, afterLine - discount - promoDiscount))
+  );
+  const tax = round2(Math.max(Number(opts.tax) || 0, 0));
+  const total = round2(Math.max(0, afterLine - discount - promoDiscount - loyaltyDiscount + tax));
+  return { lines, subtotal, lineDiscountTotal, afterLine, discount, promoDiscount, loyaltyDiscount, tax, total };
+}
+
+// Return/refund math (mirrored by frontend saleMath.computeRefund).
+// A return refunds the NET amount the customer actually paid for the
+// returned units: line net (after line discount) scaled by
+// total/afterLine, so bill discount, promo, loyalty and tax reverse
+// proportionally. Cumulative refunds never exceed the sale total; a
+// full return refunds the exact remainder. Cash refunds first settle
+// the customer's outstanding khata due on the sale — cash is only
+// handed back for the part already paid — unless the refund is
+// explicitly credited to khata.
+export function computeReturnRefund({ sale, requests = [], priorKhataPart = 0, hasCustomer = false, refundMethod = 'cash' }) {
+  const items = Array.isArray(sale?.items) ? sale.items : [];
+  const total = round2(sale?.total);
+  const returnedTotal = round2(sale?.returned_total);
+  const remainingRefundable = round2(Math.max(0, total - returnedTotal));
+
+  const lineNets = items.map((it) => {
+    const qty = Number(it?.qty) || 0;
+    const gross = round2(qty * (Number(it?.rate) || 0));
+    const lineDisc = round2(Math.min(Math.max(Number(it?.line_discount) || 0, 0), Math.max(gross, 0)));
+    return { qty, gross, lineDisc, net: round2(gross - lineDisc) };
+  });
+  const afterLine = round2(lineNets.reduce((s, l) => s + l.net, 0));
+  const factor = afterLine > 0 ? total / afterLine : 0;
+
+  const lines = [];
+  items.forEach((orig, idx) => {
+    const match = (requests || []).find(
+      (r) =>
+        (r?.line_index !== undefined && r?.line_index !== null && Number(r.line_index) === idx) ||
+        (r?.line_index === undefined &&
+          String(r?.product_id ?? '') === String(orig?.product_id ?? '') &&
+          String(r?.variant_id ?? '') === String(orig?.variant_id ?? '') &&
+          String(r?.name ?? '') === String(orig?.name ?? orig?.product_name ?? ''))
+    );
+    if (!match || !(Number(match.qty) > 0)) return;
+    const soldQty = Number(orig?.qty) || 0;
+    const already = Number(orig?.returned_qty) || 0;
+    const maxAvail = Math.max(0, round2(soldQty - already));
+    const retQty = Math.min(maxAvail, Number(match.qty) || 0);
+    if (retQty <= 0 || soldQty <= 0) return;
+    const amount = round2(retQty * (lineNets[idx].net / soldQty) * factor);
+    lines.push({
+      index: idx,
+      sale_item_id: orig?.id ?? null,
+      product_id: orig?.product_id,
+      variant_id: orig?.variant_id || null,
+      name: orig?.name || orig?.product_name || 'Item',
+      qty: retQty,
+      rate: Number(orig?.rate) || 0,
+      amount,
+      unit_multiplier: Number(orig?.unit_multiplier || 1),
+      serial_no: match.serial_no || orig?.serial_no || '',
+      condition: match.condition === 'damaged' ? 'damaged' : 'good',
+    });
+  });
+
+  if (!lines.length) {
+    return { lines, refundTotal: 0, khataPart: 0, cashPart: 0, allReturned: false, remainingRefundable, outstandingDue: 0, effectiveMethod: 'cash' };
+  }
+
+  const allReturned = items.every((it, idx) => {
+    const ret = lines.find((l) => l.index === idx);
+    return Number(it?.returned_qty || 0) + (ret ? ret.qty : 0) >= (Number(it?.qty) || 0) - 1e-9;
+  });
+
+  let refundTotal = round2(lines.reduce((s, l) => s + l.amount, 0));
+  if (allReturned) {
+    const diff = round2(remainingRefundable - refundTotal);
+    if (diff !== 0) lines[lines.length - 1].amount = round2(lines[lines.length - 1].amount + diff);
+    refundTotal = remainingRefundable;
+  } else if (refundTotal > remainingRefundable) {
+    const diff = round2(refundTotal - remainingRefundable);
+    lines[lines.length - 1].amount = round2(Math.max(0, lines[lines.length - 1].amount - diff));
+    refundTotal = remainingRefundable;
+  }
+
+  const outstandingDue = round2(Math.max(0, (Number(sale?.due_amount) || 0) - (Number(priorKhataPart) || 0)));
+  let khataPart;
+  let cashPart;
+  let effectiveMethod;
+  if (refundMethod === 'khata_credit' && hasCustomer) {
+    khataPart = refundTotal;
+    cashPart = 0;
+    effectiveMethod = 'khata_credit';
+  } else {
+    khataPart = round2(Math.min(refundTotal, outstandingDue));
+    cashPart = round2(refundTotal - khataPart);
+    effectiveMethod = 'cash';
+  }
+  return { lines, refundTotal, khataPart, cashPart, allReturned, remainingRefundable, outstandingDue, effectiveMethod };
+}
+
+// Loyalty adjustment for a return: reverse accrued points and restore
+// redeemed points proportionally to the cumulative refunded share.
+export function loyaltyReturnAdjustment({ total, refundTotal, cumRefundBefore = 0, accruedPoints = 0, redeemedPoints = 0 }) {
+  const T = round2(total);
+  if (T <= 0 || !(Number(refundTotal) > 0)) return { deduct: 0, restore: 0 };
+  const before = round2(cumRefundBefore);
+  const after = round2(before + Number(refundTotal));
+  const share = (points, cum) => Math.round((Math.max(0, Number(points) || 0) * Math.min(cum, T)) / T);
+  return {
+    deduct: Math.max(0, share(accruedPoints, after) - share(accruedPoints, before)),
+    restore: Math.max(0, share(redeemedPoints, after) - share(redeemedPoints, before)),
+  };
+}
+
+// Returns/idempotency schema (idempotent DDL, same pattern as sync.js).
+// Kept here so sale creation (serial resale check, client_uuid insert)
+// and the return endpoint share one definition.
+let extrasSchemaPromise = null;
+export function ensureSaleExtrasSchema(client) {
+  if (!extrasSchemaPromise) {
+    extrasSchemaPromise = (async () => {
+      await client.query('ALTER TABLE sales ADD COLUMN IF NOT EXISTS client_uuid TEXT');
+      await client.query(`DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uq_sales_tenant_client_uuid') THEN
+          ALTER TABLE sales ADD CONSTRAINT uq_sales_tenant_client_uuid UNIQUE (tenant_id, client_uuid);
+        END IF;
+      END $$`);
+      await client.query('ALTER TABLE sales ADD COLUMN IF NOT EXISTS returned_total NUMERIC(12,2) NOT NULL DEFAULT 0');
+      await client.query('ALTER TABLE sales ADD COLUMN IF NOT EXISTS return_status TEXT');
+      await client.query('ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS returned_qty NUMERIC(12,2) NOT NULL DEFAULT 0');
+      await client.query(`CREATE TABLE IF NOT EXISTS sales_returns (
+        id SERIAL PRIMARY KEY,
+        tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        return_no TEXT NOT NULL,
+        sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+        invoice_no TEXT,
+        customer_id INTEGER,
+        customer_name TEXT,
+        items JSONB NOT NULL DEFAULT '[]'::jsonb,
+        refund_total NUMERIC(12,2) NOT NULL DEFAULT 0,
+        khata_part NUMERIC(12,2) NOT NULL DEFAULT 0,
+        cash_part NUMERIC(12,2) NOT NULL DEFAULT 0,
+        loyalty_deducted NUMERIC(12,2) NOT NULL DEFAULT 0,
+        loyalty_restored NUMERIC(12,2) NOT NULL DEFAULT 0,
+        refund_method TEXT NOT NULL DEFAULT 'cash',
+        reason TEXT,
+        return_uuid TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`);
+      await client.query('CREATE INDEX IF NOT EXISTS idx_sales_returns_tenant ON sales_returns(tenant_id)');
+      await client.query('CREATE INDEX IF NOT EXISTS idx_sales_returns_sale ON sales_returns(sale_id)');
+      await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_returns_tenant_uuid
+        ON sales_returns(tenant_id, return_uuid) WHERE return_uuid IS NOT NULL AND return_uuid <> ''`);
+    })().catch((err) => {
+      extrasSchemaPromise = null;
+      throw err;
+    });
+  }
+  return extrasSchemaPromise;
+}
+
 function dayStamp(businessDate) {
   // YYYYMMDD from a YYYY-MM-DD business date (tenant timezone).
   return String(businessDate).replace(/-/g, '');
@@ -158,13 +343,19 @@ export async function prepareSale(client, tenantId, input = {}) {
   if (!VALID_METHODS.includes(paymentMethod)) {
     fail(400, `payment_method must be one of: ${VALID_METHODS.join(', ')}`);
   }
-  const tendered = input.tendered === undefined || input.tendered === null ? null : Number(input.tendered);
+  let tendered = input.tendered === undefined || input.tendered === null ? null : Number(input.tendered);
+  if (tendered !== null) {
+    if (!Number.isFinite(tendered) || tendered < 0) fail(400, 'tendered must be a number >= 0');
+    tendered = round2(tendered);
+  }
   const customerName = input.customer_name || 'Walk-in';
   const customerId = input.customer_id === undefined || input.customer_id === null ? null : Number(input.customer_id);
   const tableId = input.table_id === undefined || input.table_id === null ? null : Number(input.table_id);
   const roomId = input.room_id === undefined || input.room_id === null ? null : Number(input.room_id);
   const cashierId = input.cashier_id;
-  const branchId = input.branch_id === undefined || input.branch_id === null ? null : Number(input.branch_id);
+  const branchRaw = input.branch_id !== undefined && input.branch_id !== null ? input.branch_id : input.branchId;
+  const branchId = branchRaw === undefined || branchRaw === null ? null : Number(branchRaw);
+  const clientUuid = input.client_uuid != null && String(input.client_uuid).trim() !== '' ? String(input.client_uuid).trim() : null;
   // Business date in the tenant's timezone (default Asia/Karachi), never UTC.
   const today = await businessTodayFor(client, tenantId);
 
@@ -224,8 +415,15 @@ export async function prepareSale(client, tenantId, input = {}) {
     if (serialNo) {
       if (seenSerials.has(serialNo)) fail(400, `Duplicate serial number in this sale: ${serialNo}`);
       seenSerials.add(serialNo);
+      await ensureSaleExtrasSchema(client);
+      // A serial blocks resale only while its sale stands: voided sales
+      // and fully returned lines release the serial back to stock.
       const sr = await client.query(
-        'SELECT id FROM sale_items WHERE tenant_id = $1 AND serial_no = $2 LIMIT 1',
+        `SELECT si.id FROM sale_items si JOIN sales s ON s.id = si.sale_id AND s.tenant_id = si.tenant_id
+         WHERE si.tenant_id = $1 AND si.serial_no = $2
+           AND COALESCE(s.voided, false) = false
+           AND COALESCE(si.returned_qty, 0) < si.qty
+         LIMIT 1`,
         [tenantId, serialNo]
       );
       if (sr.rows[0]) fail(400, `Serial number already sold: ${serialNo}`);
@@ -334,6 +532,7 @@ export async function prepareSale(client, tenantId, input = {}) {
         fail(403, `Rate below ${variant ? 'variant price' : 'sale rate'} for "${label}" requires discount permission or manager approval`);
       }
     }
+    const lineGross = round2(qty * effectiveRate);
     validated.push({
       product_id: productId,
       product_name: product.name,
@@ -346,14 +545,16 @@ export async function prepareSale(client, tenantId, input = {}) {
       serial_no: serialNo,
       warranty_months: Number(product.warranty_months) || 0,
       // Per-line discount (Rs off this line). Capped at the line total.
-      line_discount: Math.min(Math.max(Number(it.line_discount) || 0, 0), qty * effectiveRate),
-      total: qty * effectiveRate,
+      line_discount: round2(Math.min(Math.max(Number(it.line_discount) || 0, 0), lineGross)),
+      total: lineGross,
     });
   }
 
-  const subtotal = validated.reduce((s, i) => s + i.total, 0);
-  const lineDiscountTotal = validated.reduce((s, i) => s + i.line_discount, 0);
-  const afterLine = subtotal - lineDiscountTotal;
+  const stageTotals = computeSaleTotals(validated, { discount, tax });
+  const subtotal = stageTotals.subtotal;
+  const lineDiscountTotal = stageTotals.lineDiscountTotal;
+  const afterLine = stageTotals.afterLine;
+  const cappedDiscount = stageTotals.discount;
 
   // Promo code: re-validated here (inside the caller's transaction, with a
   // row lock) so used_count increments atomically with the sale.
@@ -369,10 +570,10 @@ export async function prepareSale(client, tenantId, input = {}) {
     promoCodeInput = pr.rows[0].code;
   }
   if (promoCodeInput) {
-    const v = await validatePromo(client, tenantId, promoCodeInput, afterLine - discount);
+    const v = await validatePromo(client, tenantId, promoCodeInput, round2(afterLine - cappedDiscount));
     if (!v.valid) fail(400, `Promo code: ${v.reason}`);
     promoId = v.promo_id;
-    promoAmount = v.discount_amount;
+    promoAmount = round2(Math.min(Math.max(Number(v.discount_amount) || 0, 0), afterLine - cappedDiscount));
   }
 
   // (Customer was fetched before the item loop for tier pricing; the
@@ -380,14 +581,16 @@ export async function prepareSale(client, tenantId, input = {}) {
   // it previously read dueAmount before its declaration and crashed
   // every customer sale.)
 
-  // Loyalty points redemption (clamped: balance, bill, min-redeem, enabled)
-  let loyaltyPointsRedeemed = Math.max(0, Number(input.loyalty_points_redeemed) || 0);
+  // Loyalty points redemption: advanced clamps (enabled gate, balance,
+  // bill, min-redeem) over the sweep's capped discount base; whole
+  // points only, so consumed points always match the discount given.
+  let loyaltyPointsRedeemed = Math.max(0, Math.floor(Number(input.loyalty_points_redeemed) || 0));
   let loyaltyDiscount = 0;
   const loyaltyEnabled = (await getSetting(client, tenantId, 'loyalty_enabled', 'true')) !== 'false';
   if (loyaltyPointsRedeemed > 0 && customer && loyaltyEnabled) {
     const pointValue = Number(await getSetting(client, tenantId, 'loyalty_point_value', '1')) || 1;
     const minRedeem = Number(await getSetting(client, tenantId, 'loyalty_min_redeem', '0')) || 0;
-    const maxDiscountAllowed = Math.max(0, afterLine - discount - promoAmount);
+    const maxDiscountAllowed = round2(Math.max(0, afterLine - cappedDiscount - promoAmount));
     const clamped = loyaltyRedeem(loyaltyPointsRedeemed, customer.loyalty_points, pointValue, maxDiscountAllowed, minRedeem);
     loyaltyPointsRedeemed = clamped.points;
     loyaltyDiscount = clamped.discount;
@@ -395,8 +598,17 @@ export async function prepareSale(client, tenantId, input = {}) {
     loyaltyPointsRedeemed = 0;
   }
 
-  const total = Math.max(0, afterLine - discount - promoAmount - loyaltyDiscount + tax);
-  const change = tendered === null ? 0 : Math.max(0, tendered - total);
+  const finalTotals = computeSaleTotals(validated, {
+    discount: cappedDiscount,
+    promoDiscount: promoAmount,
+    loyaltyDiscount,
+    tax,
+  });
+  const total = finalTotals.total;
+  const cappedTax = finalTotals.tax;
+  // Change is cash handed back — only a cash overpay can produce it.
+  // Card/transfer/split/credit/table/room never yield change.
+  const change = paymentMethod === 'cash' && tendered !== null ? round2(Math.max(0, tendered - total)) : 0;
 
   // Payment math (credit / split / partial) lives in money.js and is
   // unit-tested: split rows must sum to the total, credit rows are due,
@@ -418,8 +630,9 @@ export async function prepareSale(client, tenantId, input = {}) {
   const dueDate = input.due_date ? String(input.due_date).trim() : null;
 
   // Credit-limit block (settings.block_over_credit): evaluated with the
-  // real due amount now that totals exist.
-  if (customer && dueAmount > 0 && (await getSetting(client, tenantId, 'block_over_credit', '0')) === '1') {
+  // real due amount now that totals exist. Table/room folio charges
+  // are not khata dues, so the khata limit does not apply to them.
+  if (customer && dueAmount > 0 && !tableId && !roomId && (await getSetting(client, tenantId, 'block_over_credit', '0')) === '1') {
     const limit = Number(customer.credit_limit) || 0;
     if (Number(customer.balance) + dueAmount > limit) {
       fail(400, `Credit limit exceeded for "${customer.name}" (Credit limit: ${limit}, Current Due: ${customer.balance}, New Due: ${dueAmount})`);
@@ -437,11 +650,11 @@ export async function prepareSale(client, tenantId, input = {}) {
 
   return {
     tenantId, branchId, priceTier,
-    validated, subtotal, lineDiscountTotal, discount, promoId, promoAmount,
+    validated, subtotal, lineDiscountTotal, discount: cappedDiscount, promoId, promoAmount,
     loyaltyPointsRedeemed, loyaltyDiscount,
-    tax, total, paymentMethod,
+    tax: cappedTax, total, paymentMethod,
     tendered, change, paidAmount, dueAmount, dueDate, payments, customerName, customerId, tableId, roomId,
-    cashierId, today,
+    cashierId, today, clientUuid,
   };
 }
 
@@ -449,6 +662,7 @@ export async function prepareSale(client, tenantId, input = {}) {
 export async function insertSaleTx(client, prep, opts = {}) {
   const { validated, today, tenantId } = prep;
   const lowStockAlerts = [];
+  await ensureSaleExtrasSchema(client);
 
   for (const it of validated) {
     // Stock moves in base units: qty × unit_multiplier.
@@ -524,13 +738,13 @@ export async function insertSaleTx(client, prep, opts = {}) {
     `INSERT INTO sales (tenant_id, branch_id, invoice_no, cashier_id, customer_name, customer_id, table_id, room_id,
                        subtotal, discount, promo_code_id, promo_discount, loyalty_discount, loyalty_points_redeemed,
                        tax, total, payment_method, tendered, change,
-                       paid_amount, due_amount, due_date, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id`,
+                       paid_amount, due_amount, due_date, created_at, client_uuid)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id`,
     [
       tenantId, prep.branchId, invoiceNo, prep.cashierId, prep.customerName, prep.customerId, prep.tableId, prep.roomId,
       prep.subtotal, prep.discount, prep.promoId, prep.promoAmount, prep.loyaltyDiscount || 0, prep.loyaltyPointsRedeemed || 0,
       prep.tax, prep.total, prep.paymentMethod,
-      prep.tendered, prep.change, prep.paidAmount, prep.dueAmount, prep.dueDate, created,
+      prep.tendered, prep.change, prep.paidAmount, prep.dueAmount, prep.dueDate, created, prep.clientUuid || null,
     ]
   );
   const saleId = sr.rows[0].id;
@@ -617,28 +831,35 @@ export async function insertSaleTx(client, prep, opts = {}) {
   }
   if (prep.customerId) {
 
-    // 1. Debit the sale total in customer khata
-    await client.query(
-      `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, created_at)
-       VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`,
-      [tenantId, prep.customerId, today, invoiceNo, prep.total, 'Sale', nowIso()]
-    );
-
-    // 2. If payment was made at checkout (paidAmount > 0), credit it in
-    // customer ledger, tagged with the tender method so day-close can
-    // tell POS cash from later khata cash receipts.
-    if (prep.paidAmount > 0) {
+    // Table/room charges are folio receivables: the folio (not the
+    // customer's khata) owns the amount due until settle/checkout, so
+    // no khata debit/balance here — otherwise the customer is charged
+    // twice (khata + folio). Loyalty above still applies.
+    const folioReceivable = !!(prep.tableId || prep.roomId);
+    if (!folioReceivable) {
+      // 1. Debit the sale total in customer khata
       await client.query(
-        `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, method, created_at)
-         VALUES ($1, $2, $3, $4, 0, $5, $6, $7, $8)`,
-        [tenantId, prep.customerId, today, invoiceNo, prep.paidAmount, `POS Payment (${prep.paymentMethod})`, prep.paymentMethod, nowIso()]
+        `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, created_at)
+         VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`,
+        [tenantId, prep.customerId, today, invoiceNo, prep.total, 'Sale', nowIso()]
       );
-    }
 
-    // 3. Customer's net debt increases only by the unpaid dueAmount
-    if (prep.dueAmount > 0) {
-      await client.query('UPDATE customers SET balance = balance + $1 WHERE tenant_id = $2 AND id = $3',
-        [prep.dueAmount, tenantId, prep.customerId]);
+      // 2. If payment was made at checkout (paidAmount > 0), credit it in
+      // customer ledger, tagged with the tender method so day-close can
+      // tell POS cash from later khata cash receipts.
+      if (prep.paidAmount > 0) {
+        await client.query(
+          `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, method, created_at)
+           VALUES ($1, $2, $3, $4, 0, $5, $6, $7, $8)`,
+          [tenantId, prep.customerId, today, invoiceNo, prep.paidAmount, `POS Payment (${prep.paymentMethod})`, prep.paymentMethod, nowIso()]
+        );
+      }
+
+      // 3. Customer's net debt increases only by the unpaid dueAmount
+      if (prep.dueAmount > 0) {
+        await client.query('UPDATE customers SET balance = balance + $1 WHERE tenant_id = $2 AND id = $3',
+          [prep.dueAmount, tenantId, prep.customerId]);
+      }
     }
   }
   // Restaurant table becomes occupied.
@@ -657,11 +878,14 @@ export async function insertSaleTx(client, prep, opts = {}) {
   return {
     id: saleId,
     invoice_no: invoiceNo,
+    client_uuid: prep.clientUuid || null,
     subtotal: prep.subtotal,
     line_discount_total: prep.lineDiscountTotal,
     discount: prep.discount,
     promo_code_id: prep.promoId,
     promo_discount: prep.promoAmount,
+    loyalty_discount: prep.loyaltyDiscount || 0,
+    loyalty_points_redeemed: prep.loyaltyPointsRedeemed || 0,
     tax: prep.tax,
     total: prep.total,
     payment_method: prep.paymentMethod,
@@ -681,19 +905,51 @@ export async function insertSaleTx(client, prep, opts = {}) {
   };
 }
 
+async function findSaleByClientUuid(client, tenantId, clientUuid) {
+  const r = await client.query(
+    `SELECT id, invoice_no, subtotal, discount, promo_discount, loyalty_discount, loyalty_points_redeemed,
+            tax, total, payment_method, tendered, change, paid_amount, due_amount, due_date,
+            customer_name, customer_id, table_id, room_id, created_at
+     FROM sales WHERE tenant_id = $1 AND client_uuid = $2`,
+    [tenantId, clientUuid]
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  return { ...row, client_uuid: clientUuid, duplicate: true, items: [], payments: [] };
+}
+
 // Convenience: validate + insert inside a single transaction.
+// When input.client_uuid is present it acts as an idempotency key:
+// a retried/duplicated submit returns the original sale (duplicate:
+// true) instead of deducting stock and billing twice.
 export async function createSale(input = {}) {
   const tenantId = input.tenantId;
   if (tenantId === undefined || tenantId === null) fail(500, 'tenantId is required');
+  const clientUuid = input.client_uuid != null && String(input.client_uuid).trim() !== '' ? String(input.client_uuid).trim() : null;
   const client = await getClient();
   try {
     await client.query('BEGIN');
+    if (clientUuid) {
+      await ensureSaleExtrasSchema(client);
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sale-uuid:${tenantId}:${clientUuid}`]);
+      const existing = await findSaleByClientUuid(client, tenantId, clientUuid);
+      if (existing) {
+        await client.query('COMMIT');
+        return existing;
+      }
+    }
     const prep = await prepareSale(client, tenantId, input);
     const sale = await insertSaleTx(client, prep, input.opts || {});
     await client.query('COMMIT');
     return sale;
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+    // Lost a race against a concurrent submit of the same client_uuid:
+    // the unique constraint fired — return the winner's sale.
+    if (clientUuid && err && err.code === '23505') {
+      const existing = await findSaleByClientUuid(client, tenantId, clientUuid).catch(() => null);
+      if (existing) return existing;
+    }
     throw err;
   } finally {
     client.release();

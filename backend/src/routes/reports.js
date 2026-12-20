@@ -3,9 +3,9 @@
 import { query } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
-import { todayKey } from '../saleService.js';
-import { businessDateSql, tenantTimezone } from '../businessDate.js';
-import { addDays, expiryReport } from './batches.js';
+import { businessDateSql, businessTodayFor, tenantTimezone, addDaysKey } from '../businessDate.js';
+import { round2 } from '../money.js';
+import { expiryReport } from './batches.js';
 import { profitByProduct, profitByCategory, stockInsights } from '../advancedAnalytics.js';
 
 const router = newRouter();
@@ -25,16 +25,42 @@ function packParam(req) {
   return (!raw || raw === 'all') ? null : raw;
 }
 
-function range(req) {
-  const to = req.query.to || todayKey();
-  const from = req.query.from || addDays(to, -6);
+// Default range ends on the tenant's business today (PKT), so sales
+// rung up after midnight PKT are never cut off by a UTC "today".
+async function range(req, tid) {
+  const to = req.query.to || (await businessTodayFor({ query }, tid));
+  const from = req.query.from || addDaysKey(to, -6);
   return { from, to };
+}
+
+function dateKey(v) {
+  return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+}
+
+// Chakki peesai service income per business day (Cash + Khata charges;
+// Wheat_Katai is settled in wheat, not rupees). Shops without the
+// chakki table report zero.
+async function peesaiByDay(tid, from, to) {
+  const map = new Map();
+  try {
+    const r = await query(
+      `SELECT ${await bizDate(tid, 'created_at')} AS date, COALESCE(SUM(total_charges), 0) AS income
+       FROM chakki_peesai_orders
+       WHERE tenant_id = $1 AND payment_type IN ('Cash', 'Khata') AND ${await bizDate(tid, 'created_at')} BETWEEN $2 AND $3
+       GROUP BY 1`,
+      [tid, from, to]
+    );
+    for (const row of r.rows) map.set(dateKey(row.date), round2(row.income));
+  } catch (err) {
+    if (err?.code !== '42P01') throw err;
+  }
+  return map;
 }
 
 // GET /api/reports/daily?from&to
 router.get('/daily', async (req, res) => {
   const tid = req.user.tenantId;
-  const { from, to } = range(req);
+  const { from, to } = await range(req, tid);
   const r = await query(
     `SELECT ${await bizDate(tid)} AS date, COUNT(*) AS transactions,
             COALESCE(SUM(s.total), 0) AS revenue
@@ -42,19 +68,43 @@ router.get('/daily', async (req, res) => {
      GROUP BY 1 ORDER BY 1`,
     [tid, from, to]
   );
-  const days = r.rows.map((row) => ({
-    date: row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10),
-    transactions: Number(row.transactions) || 0,
-    revenue: Number(row.revenue) || 0,
-  }));
-  const total = days.reduce((s, d) => s + d.revenue, 0);
-  res.json({ from, to, days, total });
+  // Cash actually tendered per day (cash legs of sale_payments) — the
+  // Day Close screen reads this; revenue alone would count credit and
+  // card sales as drawer cash.
+  const cr = await query(
+    `SELECT ${await bizDate(tid)} AS date, COALESCE(SUM(sp.amount), 0) AS cash_sales
+     FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id AND s.tenant_id = $1
+     WHERE sp.tenant_id = $1 AND sp.method = 'cash' AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3
+     GROUP BY 1`,
+    [tid, from, to]
+  );
+  const cashByDay = new Map(cr.rows.map((row) => [dateKey(row.date), round2(row.cash_sales)]));
+  const peesai = await peesaiByDay(tid, from, to);
+  const days = r.rows.map((row) => {
+    const date = dateKey(row.date);
+    return {
+      date,
+      transactions: Number(row.transactions) || 0,
+      revenue: round2(row.revenue),
+      cash_sales: cashByDay.get(date) || 0,
+      peesai_income: peesai.get(date) || 0,
+    };
+  });
+  // Days with peesai income but no sales still belong in the report.
+  for (const [date, income] of peesai) {
+    if (!days.some((d) => d.date === date)) {
+      days.push({ date, transactions: 0, revenue: 0, cash_sales: cashByDay.get(date) || 0, peesai_income: income });
+    }
+  }
+  days.sort((a, b) => a.date.localeCompare(b.date));
+  const total = round2(days.reduce((s, d) => s + d.revenue, 0));
+  res.json({ from, to, days, data: days, total });
 });
 
 // GET /api/reports/product-wise?from&to
 router.get('/product-wise', async (req, res) => {
   const tid = req.user.tenantId;
-  const { from, to } = range(req);
+  const { from, to } = await range(req, tid);
   const pack = packParam(req);
   const r = await query(
     `SELECT p.id AS product_id, p.name AS product_name,
@@ -72,7 +122,7 @@ router.get('/product-wise', async (req, res) => {
 // GET /api/reports/cashier-wise?from&to
 router.get('/cashier-wise', async (req, res) => {
   const tid = req.user.tenantId;
-  const { from, to } = range(req);
+  const { from, to } = await range(req, tid);
   const r = await query(
     `SELECT u.username AS cashier, COUNT(*) AS transactions, COALESCE(SUM(s.total), 0) AS revenue
      FROM sales s LEFT JOIN users u ON u.id = s.cashier_id AND u.tenant_id = $1
@@ -86,14 +136,19 @@ router.get('/cashier-wise', async (req, res) => {
 // GET /api/reports/profit?from&to -> {revenue, cogs, expenses, net}
 router.get('/profit', async (req, res) => {
   const tid = req.user.tenantId;
-  const { from, to } = range(req);
+  const { from, to } = await range(req, tid);
   const sr = await query(
     `SELECT COALESCE(SUM(s.total), 0) AS revenue FROM sales s WHERE s.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3`,
     [tid, from, to]
   );
   const pack = packParam(req);
+  // COGS in BASE stock units: a 1-carton sale (qty 1 × multiplier 12)
+  // consumed 12 units of stock, so it costs 12 × purchase_rate — the
+  // multiplier was missing and carton sales understated COGS 12×.
+  // Cost is the product's current weighted-average purchase_rate
+  // (maintained at GRN receive); sale_items carries no cost snapshot.
   const cr = await query(
-    `SELECT COALESCE(SUM(si.qty * COALESCE(p.purchase_rate, 0)), 0) AS cogs,
+    `SELECT COALESCE(SUM(si.qty * COALESCE(si.unit_multiplier, 1) * COALESCE(p.purchase_rate, 0)), 0) AS cogs,
             COALESCE(SUM(si.total), 0) AS item_revenue
      FROM sale_items si
      JOIN sales s ON s.id = si.sale_id AND s.tenant_id = $1
@@ -105,17 +160,24 @@ router.get('/profit', async (req, res) => {
     'SELECT COALESCE(SUM(amount), 0) AS expenses FROM expenses WHERE tenant_id = $1 AND date BETWEEN $2 AND $3',
     [tid, from, to]
   );
+  const peesai = await peesaiByDay(tid, from, to);
+  // Peesai is chakki milling income: it belongs to the unscoped and
+  // chakki-scoped views, never to another pack's profit.
+  const peesaiIncome = (!pack || pack === 'chakki') ? round2([...peesai.values()].reduce((s, v) => s + v, 0)) : 0;
   // Pack-scoped profit uses item revenue (sale totals span packs).
-  const revenue = pack ? (Number(cr.rows[0].item_revenue) || 0) : (Number(sr.rows[0].revenue) || 0);
-  const cogsVal = Number(cr.rows[0].cogs) || 0;
-  const expVal = Number(er.rows[0].expenses) || 0;
-  res.json({ from, to, pack: pack || 'all', revenue, cogs: cogsVal, expenses: expVal, net: revenue - cogsVal - expVal });
+  const revenue = pack ? round2(cr.rows[0].item_revenue) : round2(sr.rows[0].revenue);
+  const cogsVal = round2(cr.rows[0].cogs);
+  const expVal = round2(er.rows[0].expenses);
+  res.json({
+    from, to, pack: pack || 'all', revenue, peesai_income: peesaiIncome, cogs: cogsVal, expenses: expVal,
+    net: round2(revenue + peesaiIncome - cogsVal - expVal),
+  });
 });
 
 // GET /api/reports/tax?from&to
 router.get('/tax', async (req, res) => {
   const tid = req.user.tenantId;
-  const { from, to } = range(req);
+  const { from, to } = await range(req, tid);
   const r = await query(
     `SELECT COUNT(*) AS transactions, COALESCE(SUM(s.total), 0) AS revenue,
             COALESCE(SUM(s.tax), 0) AS tax, COALESCE(SUM(s.discount), 0) AS discount
@@ -123,12 +185,25 @@ router.get('/tax', async (req, res) => {
     [tid, from, to]
   );
   const row = r.rows[0];
+  // Per-day breakdown for the chart/table (the totals object alone left
+  // the Tax tab empty in backend mode).
+  const dr = await query(
+    `SELECT ${await bizDate(tid)} AS date, COUNT(*) AS transactions,
+            COALESCE(SUM(s.tax), 0) AS tax, COALESCE(SUM(s.discount), 0) AS discount
+     FROM sales s WHERE s.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3
+     GROUP BY 1 ORDER BY 1`,
+    [tid, from, to]
+  );
   res.json({
     from, to,
     transactions: Number(row.transactions) || 0,
-    revenue: Number(row.revenue) || 0,
-    tax: Number(row.tax) || 0,
-    discount: Number(row.discount) || 0,
+    revenue: round2(row.revenue),
+    tax: round2(row.tax),
+    discount: round2(row.discount),
+    data: dr.rows.map((d) => ({
+      date: dateKey(d.date), transactions: Number(d.transactions) || 0,
+      tax: round2(d.tax), discount: round2(d.discount),
+    })),
   });
 });
 
@@ -147,9 +222,9 @@ router.get('/stock', async (req, res) => {
     ...row,
     is_active: row.is_active ? 1 : 0,
     low_stock: Number(row.low_stock) || 0,
-    stock_value: Number(row.stock_value) || 0,
+    stock_value: round2(row.stock_value),
   }));
-  const totalValue = rows.reduce((s, row) => s + row.stock_value, 0);
+  const totalValue = round2(rows.reduce((s, row) => s + row.stock_value, 0));
   res.json({ data: rows, total_value: totalValue });
 });
 
@@ -195,8 +270,8 @@ router.get('/stock-insights', async (req, res) => {
   const tid = req.user.tenantId;
   const windowDays = Math.min(365, Math.max(1, Number(req.query.days) || 30));
   const deadDays = Math.min(730, Math.max(1, Number(req.query.deadDays) || 90));
-  const to = todayKey();
-  const from = addDays(to, -(windowDays - 1));
+  const to = await businessTodayFor({ query }, tid);
+  const from = addDaysKey(to, -(windowDays - 1));
   const pr = await query(
     `SELECT id, name, category, stock_qty, purchase_rate, sale_rate, created_at
      FROM products WHERE tenant_id = $1 AND is_active = true`,

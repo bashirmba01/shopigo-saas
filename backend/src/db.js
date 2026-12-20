@@ -300,6 +300,37 @@ export async function initSchema() {
     WHERE NOT EXISTS (SELECT 1 FROM sale_payments sp WHERE sp.sale_id = s.id)
       AND COALESCE(s.paid_amount, s.total, 0) > 0;
 
+    -- Sales returns (backend parity with the SaaS fallback): sales.total
+    -- stays gross; refunds accumulate in sales.returned_total and each
+    -- return is a credit-note row in sales_returns. sale_items tracks
+    -- per-line returned_qty so partial returns can never over-return.
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS returned_total NUMERIC(12,2) NOT NULL DEFAULT 0;
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS return_status TEXT;
+    ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS returned_qty NUMERIC(12,2) NOT NULL DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS sales_returns (
+      id SERIAL PRIMARY KEY,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      return_no TEXT NOT NULL,
+      sale_id INTEGER NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
+      invoice_no TEXT,
+      customer_id INTEGER,
+      customer_name TEXT,
+      items JSONB NOT NULL DEFAULT '[]'::jsonb,
+      refund_total NUMERIC(12,2) NOT NULL DEFAULT 0,
+      khata_part NUMERIC(12,2) NOT NULL DEFAULT 0,
+      cash_part NUMERIC(12,2) NOT NULL DEFAULT 0,
+      loyalty_deducted NUMERIC(12,2) NOT NULL DEFAULT 0,
+      loyalty_restored NUMERIC(12,2) NOT NULL DEFAULT 0,
+      refund_method TEXT NOT NULL DEFAULT 'cash',
+      reason TEXT,
+      return_uuid TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_sales_returns_tenant ON sales_returns(tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_returns_sale ON sales_returns(sale_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_sales_returns_tenant_uuid
+      ON sales_returns(tenant_id, return_uuid) WHERE return_uuid IS NOT NULL AND return_uuid <> '';
+
     CREATE TABLE IF NOT EXISTS settings (
       tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
       key TEXT NOT NULL,
@@ -527,6 +558,11 @@ export async function initSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS idx_appointments_tenant ON appointments(tenant_id);
+    ALTER TABLE appointments ADD COLUMN IF NOT EXISTS price NUMERIC(12,2) DEFAULT 0;
+    ALTER TABLE appointments ADD COLUMN IF NOT EXISTS duration_min INTEGER DEFAULT 30;
+    ALTER TABLE appointments ADD COLUMN IF NOT EXISTS commission_pct NUMERIC(6,2) DEFAULT 0;
+    ALTER TABLE appointments ADD COLUMN IF NOT EXISTS walkin BOOLEAN DEFAULT false;
+    ALTER TABLE appointments ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
 
     CREATE TABLE IF NOT EXISTS product_batches (
       id SERIAL PRIMARY KEY,

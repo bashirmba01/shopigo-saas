@@ -299,13 +299,14 @@ router.post('/receipt-share', async (req, res) => {
   const saleId = Number((req.body || {}).sale_id);
   if (!saleId) return res.status(400).json({ error: 'sale_id is required' });
   const sr = await query(
-    `SELECT s.id, s.invoice_no, s.total, s.customer_name, s.customer_id, s.created_at, c.phone AS customer_phone
+    `SELECT s.id, s.invoice_no, s.total, s.customer_name, s.customer_id, s.created_at, s.voided, c.phone AS customer_phone
      FROM sales s LEFT JOIN customers c ON c.tenant_id = s.tenant_id AND c.id = s.customer_id
      WHERE s.tenant_id = $1 AND s.id = $2`,
     [tid, saleId]
   );
   const sale = sr.rows[0];
   if (!sale) return res.status(404).json({ error: 'sale not found' });
+  if (sale.voided) return res.status(400).json({ error: 'sale is voided — receipt cannot be shared' });
   const to = (req.body || {}).to || sale.customer_phone;
   const phone = normalizePhone(to);
   if (!phone) return res.status(400).json({ error: 'customer has no usable phone — pass `to` explicitly' });

@@ -20,35 +20,41 @@ export async function pullAll() {
     db.sales_cache,
     db.meta,
     async () => {
-      const products = Array.isArray(snap.products) ? snap.products : [];
-      if (products.length) {
+      // Server-wins replace: an EMPTY array from the server means the
+      // shop really has none (e.g. every product deleted) — clear the
+      // local table too. Only skip when the key is absent entirely
+      // (older backend), so deletions can never be masked by stale rows.
+      const products = Array.isArray(snap.products) ? snap.products : null;
+      if (products) {
         await db.products.clear();
-        await db.products.bulkPut(products);
+        if (products.length) await db.products.bulkPut(products);
       }
-      counts.products = products.length;
+      counts.products = products ? products.length : 0;
 
       const categories = Array.isArray(snap.categories)
         ? snap.categories
-        : [...new Set(products.map((p) => p.category).filter(Boolean))];
-      if (categories.length) {
+        : products
+          ? [...new Set(products.map((p) => p.category).filter(Boolean))]
+          : null;
+      if (categories) {
         const catRows = categories.map((c) =>
           typeof c === 'string' ? { name: c, pack: 'all', icon: '📦' } : c
         );
         await db.categories.clear();
-        await db.categories.bulkPut(catRows);
+        if (catRows.length) await db.categories.bulkPut(catRows);
       }
 
-      const customers = Array.isArray(snap.customers) ? snap.customers : [];
-      if (customers.length) {
+      const customers = Array.isArray(snap.customers) ? snap.customers : null;
+      if (customers) {
         await db.customers.clear();
-        await db.customers.bulkPut(customers);
+        if (customers.length) await db.customers.bulkPut(customers);
       }
-      counts.customers = customers.length;
+      counts.customers = customers ? customers.length : 0;
 
-      const promos = Array.isArray(snap.promo_codes) ? snap.promo_codes : [];
-      if (promos.length) {
+      const promos = Array.isArray(snap.promo_codes) ? snap.promo_codes : null;
+      if (promos) {
         await db.promo_codes.clear();
-        await db.promo_codes.bulkPut(promos);
+        if (promos.length) await db.promo_codes.bulkPut(promos);
       }
 
       const settings = snap.settings && typeof snap.settings === 'object' ? snap.settings : {};
@@ -58,12 +64,24 @@ export async function pullAll() {
         await db.settings.bulkPut(srows);
       }
 
-      const sales = Array.isArray(snap.sales) ? snap.sales : [];
-      if (sales.length) {
+      const sales = Array.isArray(snap.sales) ? snap.sales : null;
+      if (sales) {
         await db.sales_cache.clear();
-        await db.sales_cache.bulkPut(sales);
+        if (sales.length) await db.sales_cache.bulkPut(sales);
       }
-      counts.sales = sales.length;
+      counts.sales = sales ? sales.length : 0;
+
+      // Soft-delete tombstones from the backend (ids deleted server-side
+      // since the snapshot window). The full replace above already
+      // excludes them; apply explicitly so a partial/older snapshot can
+      // never resurrect a deleted row.
+      const deleted = snap.deleted && typeof snap.deleted === 'object' ? snap.deleted : {};
+      const tomb = async (table, ids) => {
+        if (Array.isArray(ids) && ids.length) await table.bulkDelete(ids);
+      };
+      await tomb(db.products, deleted.products);
+      await tomb(db.customers, deleted.customers);
+      await tomb(db.promo_codes, deleted.promo_codes);
 
       await db.meta.put({ key: 'lastSync', value: Date.now() });
       if (snap.server_time) await db.meta.put({ key: 'serverTime', value: snap.server_time });

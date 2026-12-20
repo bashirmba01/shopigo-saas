@@ -68,25 +68,51 @@ router.get('/', async (req, res) => {
   res.json(await Promise.all(r.rows.map(productWithVariants)));
 });
 
+function nonNeg(v, fallback = 0) {
+  if (v === undefined || v === null || v === '') return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null; // null = invalid
+}
+
+function validExpiry(v) {
+  if (v === undefined || v === null || v === '') return true;
+  return /^\d{4}-\d{2}(-\d{2})?$/.test(String(v));
+}
+
 // POST /api/products
 router.post('/', async (req, res) => {
   const b = req.body || {};
   const tid = req.user.tenantId;
-  if (!b.name || b.sale_rate === undefined || b.sale_rate === null || Number(b.sale_rate) < 0) {
-    return res.status(400).json({ error: 'name and sale_rate are required' });
+  const saleRate = nonNeg(b.sale_rate, null);
+  const purchaseRate = nonNeg(b.purchase_rate);
+  const stockQty = nonNeg(b.stock_qty);
+  const minStock = nonNeg(b.min_stock);
+  const mrp = b.mrp === undefined || b.mrp === null || b.mrp === '' ? null : nonNeg(b.mrp, null);
+  if (!b.name || !String(b.name).trim() || saleRate === null || purchaseRate === null || stockQty === null || minStock === null || mrp === null && b.mrp) {
+    return res.status(400).json({ error: 'name and valid non-negative rates/stock are required' });
   }
+  if (!validExpiry(b.expiry_date)) {
+    return res.status(400).json({ error: 'expiry_date must be YYYY-MM or YYYY-MM-DD' });
+  }
+  const variants = Array.isArray(b.variants) ? b.variants.filter((v) => v && v.variant_name) : [];
+  for (const v of variants) {
+    if (nonNeg(v.stock_qty) === null || (v.price !== undefined && v.price !== null && nonNeg(v.price, null) === null)) {
+      return res.status(400).json({ error: 'variant price/stock must be non-negative numbers' });
+    }
+  }
+  const client = await getClient();
   try {
-    const hasVariants = Array.isArray(b.variants) && b.variants.some((v) => v && v.variant_name);
-    const ir = await query(
+    await client.query('BEGIN');
+    const ir = await client.query(
       `INSERT INTO products (tenant_id, name, name_ur, sku, barcode, category, unit, purchase_rate, sale_rate, mrp, stock_qty, min_stock, image_url, generic_name, batch_no, expiry_date, rack_location, pack, attributes, wholesale_rate, distributor_rate, wholesale_min_qty, track_serial, warranty_months, is_service, is_active, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, true, $26) RETURNING id`,
       [
         tid, String(b.name).trim(), b.name_ur ?? null, b.sku ?? null, b.barcode ?? null,
-        b.category ?? null, b.unit || 'pcs', Number(b.purchase_rate) || 0,
-        Number(b.sale_rate), b.mrp ?? null,
+        b.category ?? null, b.unit || 'pcs', purchaseRate,
+        saleRate, mrp,
         // Variant products: product stock is the sum of variant stocks.
-        hasVariants ? variantStockSum(b.variants) : Number(b.stock_qty) || 0,
-        Number(b.min_stock) || 0, imageUrlOrNull(b.image_url),
+        variants.length ? variantStockSum(variants) : stockQty,
+        minStock, imageUrlOrNull(b.image_url),
         b.generic_name ?? null, b.batch_no ?? null, b.expiry_date ?? null, b.rack_location ?? null,
         b.pack || 'all', b.attributes ? JSON.stringify(b.attributes) : null,
         b.wholesale_rate ?? null, b.distributor_rate ?? null, Number(b.wholesale_min_qty) || 0,
@@ -97,30 +123,31 @@ router.post('/', async (req, res) => {
     const productId = ir.rows[0].id;
 
     // Optional: create variants inline — [{variant_name, price?, wholesale_price?, stock_qty?}]
-    if (Array.isArray(b.variants)) {
-      for (const v of b.variants) {
-        if (v && v.variant_name) {
-          await query(
-            'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, wholesale_price, stock_qty) VALUES ($1, $2, $3, $4, $5, $6)',
-            [tid, productId, String(v.variant_name), v.price ?? null, v.wholesale_price ?? null, Number(v.stock_qty) || 0]
-          );
-        }
-      }
+    for (const v of variants) {
+      await client.query(
+        'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, wholesale_price, stock_qty) VALUES ($1, $2, $3, $4, $5, $6)',
+        [tid, productId, String(v.variant_name), v.price ?? null, v.wholesale_price ?? null, Number(v.stock_qty) || 0]
+      );
     }
-    // Price history: record initial prices (old_value NULL).
-    for (const ch of priceChanges(null, { sale_rate: b.sale_rate, purchase_rate: b.purchase_rate, mrp: b.mrp })) {
-      await query(
+    // Price history: record initial prices (old_value NULL), inside the
+    // same transaction so a rolled-back create leaves no orphan history.
+    for (const ch of priceChanges(null, { sale_rate: saleRate, purchase_rate: purchaseRate, mrp })) {
+      await client.query(
         'INSERT INTO price_history (tenant_id, product_id, field, old_value, new_value, changed_by, changed_by_name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
         [tid, productId, ch.field, ch.old_value, ch.new_value, req.user.id || null, req.user.username || null]
       );
     }
+    await client.query('COMMIT');
     const pr = await query('SELECT * FROM products WHERE tenant_id = $1 AND id = $2', [tid, productId]);
     res.status(201).json(await productWithVariants(pr.rows[0]));
   } catch (err) {
+    try { await client.query('ROLLBACK'); } catch { /* ignore */ }
     if (isUniqueViolation(err)) {
       return res.status(400).json({ error: 'SKU or barcode already exists' });
     }
     throw err;
+  } finally {
+    client.release();
   }
 });
 
@@ -141,6 +168,24 @@ router.put('/:id', async (req, res) => {
   if (!er.rows[0]) return res.status(404).json({ error: 'Product not found' });
 
   const b = req.body || {};
+  for (const f of ['purchase_rate', 'sale_rate', 'stock_qty', 'min_stock', 'wholesale_rate', 'distributor_rate', 'wholesale_min_qty']) {
+    if (b[f] !== undefined && b[f] !== null && b[f] !== '' && nonNeg(b[f], null) === null) {
+      return res.status(400).json({ error: `${f} must be a non-negative number` });
+    }
+  }
+  if (b.mrp !== undefined && b.mrp !== null && b.mrp !== '' && nonNeg(b.mrp, null) === null) {
+    return res.status(400).json({ error: 'mrp must be a non-negative number' });
+  }
+  if (b.expiry_date !== undefined && !validExpiry(b.expiry_date)) {
+    return res.status(400).json({ error: 'expiry_date must be YYYY-MM or YYYY-MM-DD' });
+  }
+  if (Array.isArray(b.variants)) {
+    for (const v of b.variants) {
+      if (v && v.variant_name && (nonNeg(v.stock_qty) === null || (v.price !== undefined && v.price !== null && nonNeg(v.price, null) === null) || (v.wholesale_price !== undefined && v.wholesale_price !== null && nonNeg(v.wholesale_price, null) === null))) {
+        return res.status(400).json({ error: 'variant price/stock must be non-negative numbers' });
+      }
+    }
+  }
   const fields = ['name', 'name_ur', 'sku', 'barcode', 'category', 'unit', 'purchase_rate', 'sale_rate', 'mrp', 'stock_qty', 'min_stock', 'image_url', 'generic_name', 'batch_no', 'expiry_date', 'rack_location', 'pack', 'attributes', 'wholesale_rate', 'distributor_rate', 'wholesale_min_qty', 'track_serial', 'warranty_months', 'is_service', 'is_active'];
   const sets = [];
   const params = [];

@@ -12,12 +12,13 @@ import { applyVariantSale, applyVariantReturn, hasVariants } from '../utils/vari
 import { fefoPick, addBatch, productBatches } from '../utils/fefo';
 import {
   profitByProduct, profitByCategory, stockInsights, loyaltyEarnPoints, loyaltyRedeem,
-  scheduleDueState, scheduleSummary, shiftExpectedCash, shiftDifference, priceChanges, round2,
+  scheduleDueState, scheduleSummary, shiftExpectedCash, shiftDifference, priceChanges,
 } from '../utils/advanced';
 import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 import { defaultCategoriesForPack } from '../utils/packs.js';
 import { validateSaleSerials } from '../utils/serialSale.js';
+import { round2, computeSaleTotals, computePayments, computeRefund, loyaltyReturnAdjustment } from '../utils/saleMath.mjs';
 import {
   SAMPLE_PRODUCTS,
   SAMPLE_CUSTOMERS,
@@ -158,17 +159,19 @@ function parseUrl(rawPath) {
 
 function calcDistOrderTotal(o) {
   if (Array.isArray(o?.items) && o.items.length > 0) {
-    const sum = o.items.reduce(
-      (s, it) =>
-        s +
-        Number(
-          it.line_total ??
-            it.amount ??
-            ((Number(it.qty ?? it.total_units ?? 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))
-        ),
-      0
-    );
-    return Math.round(sum * 100) / 100;
+    const subtotal = o.items.reduce((s, it) => {
+      const units = Number(it.total_units ?? it.qty ?? 0) || 0;
+      const tp = Number(it.unit_tp ?? it.rate ?? 0) || 0;
+      const discPct = Math.min(100, Math.max(0, Number(it.discount_percent) || 0));
+      const computed = units * tp * (1 - discPct / 100);
+      // Prefer recomputed value; fall back to stored line_total only when
+      // the line carries no rate information (legacy rows).
+      return s + (tp > 0 ? computed : Number(it.line_total ?? it.amount ?? 0) || 0);
+    }, 0);
+    const discount = Math.min(subtotal, Math.max(0, Number(o.discount) || 0));
+    const schemeDiscount = Math.min(subtotal - discount, Math.max(0, Number(o.scheme_discount) || 0));
+    const tax = Math.max(0, Number(o.tax) || 0);
+    return Math.round(Math.max(0, subtotal - discount - schemeDiscount + tax) * 100) / 100;
   }
   return Math.round(Number(o?.total || 0) * 100) / 100;
 }
@@ -179,8 +182,25 @@ function daysBetween(dateStr, refNow = Date.now()) {
   return Math.max(0, Math.floor((refNow - ts) / 86400000));
 }
 
-// FIFO Receivable Aging: settles oldest debits first using total payments/credits
-export function computeCustomerAging(ledgerRows = [], fallbackBalance = 0) {
+// Calendar days between two local date keys ("din" ageing, matching the
+// backend khataAgeing semantics — not 24h wall-clock spans).
+function calendarDaysBetweenKeys(aKey, bKey) {
+  const toMs = (k) => {
+    const [y, m, d] = String(k).split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((toMs(bKey) - toMs(aKey)) / 86400000);
+}
+
+// round2 comes from ../utils/saleMath.mjs (shared sale-math mirror).
+
+// FIFO Receivable Aging: settles oldest debits first using total
+// payments/credits, then RECONCILES against the customer balance (the
+// KPI source) exactly like backend khataAgeing: ledger-open above the
+// balance is trimmed from the newest items; a balance above the ledger
+// (seeded/opening khata with no rows) is aged from the customer's
+// created_at. Bucket totals therefore always equal the balance.
+export function computeCustomerAging(ledgerRows = [], fallbackBalance = 0, customerCreatedAt = null) {
   const sorted = [...ledgerRows].sort(
     (a, b) => new Date(a.date || a.created_at) - new Date(b.date || b.created_at)
   );
@@ -199,9 +219,26 @@ export function computeCustomerAging(ledgerRows = [], fallbackBalance = 0) {
     if (remCredit >= d.amount) {
       remCredit -= d.amount;
     } else {
-      openItems.push({ date: d.date, amount: d.amount - remCredit });
+      openItems.push({ date: d.date, amount: round2(d.amount - remCredit) });
       remCredit = 0;
     }
+  }
+
+  const balance = Math.max(0, round2(fallbackBalance));
+  let openTotal = round2(openItems.reduce((s, i) => s + i.amount, 0));
+  if (openTotal > balance + 0.005) {
+    // Balance is authoritative: stale ledger excess comes off the
+    // newest open items first (FIFO keeps the oldest outstanding).
+    let excess = round2(openTotal - balance);
+    for (let i = openItems.length - 1; i >= 0 && excess > 0; i--) {
+      const cut = Math.min(openItems[i].amount, excess);
+      openItems[i] = { ...openItems[i], amount: round2(openItems[i].amount - cut) };
+      excess = round2(excess - cut);
+    }
+  } else if (balance > openTotal + 0.005) {
+    // Opening/seeded debit with no ledger row: it predates the ledger,
+    // so it is aged from the customer's creation date.
+    openItems.unshift({ date: customerCreatedAt || new Date().toISOString(), amount: round2(balance - openTotal) });
   }
 
   const aging = {
@@ -212,21 +249,20 @@ export function computeCustomerAging(ledgerRows = [], fallbackBalance = 0) {
     oldest_days: 0,
   };
 
-  const now = Date.now();
+  const today = todayKey();
   for (const it of openItems) {
-    const age = daysBetween(it.date, now);
+    if (!(it.amount > 0.005)) continue;
+    const age = Math.max(0, calendarDaysBetweenKeys(localDateKey(it.date), today));
     if (age > aging.oldest_days) aging.oldest_days = age;
     if (age <= 15) aging.current_0_15 += it.amount;
     else if (age <= 30) aging.bucket_16_30 += it.amount;
     else if (age <= 60) aging.bucket_31_60 += it.amount;
     else aging.bucket_60_plus += it.amount;
   }
-
-  const totalOpen =
-    aging.current_0_15 + aging.bucket_16_30 + aging.bucket_31_60 + aging.bucket_60_plus;
-  if (totalOpen === 0 && Number(fallbackBalance) > 0) {
-    aging.current_0_15 = Number(fallbackBalance);
-  }
+  aging.current_0_15 = round2(aging.current_0_15);
+  aging.bucket_16_30 = round2(aging.bucket_16_30);
+  aging.bucket_31_60 = round2(aging.bucket_31_60);
+  aging.bucket_60_plus = round2(aging.bucket_60_plus);
   return aging;
 }
 
@@ -250,6 +286,10 @@ const SYNC_TABLE_KEYS = [
   'chakki_runs',
   'sales_cache',
   'sales_returns',
+  'employees',
+  'attendance',
+  'payroll',
+  'appointments',
   'settings',
   'users', // PIN hashes (never plaintext) sync so counter PINs work per-tenant, not per-device
   'loyalty_transactions',
@@ -257,6 +297,14 @@ const SYNC_TABLE_KEYS = [
   'shifts',
   'price_history',
 ];
+
+// Settings keys that must never leave the device in a cloud snapshot
+// (mirrors backend secrets.js): credentials stay local even though the
+// snapshot store is tenant-scoped.
+const SECRET_SETTING_RE = /(token|secret|password|passwd|api[_-]?key|private[_-]?key|license_key|_pin$|pin_hash|credential)/i;
+export function isSecretFallbackSettingKey(key) {
+  return SECRET_SETTING_RE.test(String(key || ''));
+}
 
 export async function pushSnapshotToCloud() {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, offline: true };
@@ -268,9 +316,16 @@ export async function pushSnapshotToCloud() {
       if (key === 'settings') {
         const srows = await db.settings.toArray();
         tables.settings = srows.reduce((acc, r) => {
-          acc[r.key] = r.value;
+          if (!isSecretFallbackSettingKey(r.key)) acc[r.key] = r.value;
           return acc;
         }, {});
+      } else if (key === 'users') {
+        // Hashes sync (cross-device PIN/password login); plaintext
+        // fields never do.
+        tables.users = (await db.users.toArray()).map((u) => {
+          const { pin, password, ...rest } = u;
+          return rest;
+        });
       } else {
         tables[key] = await db[key].toArray();
       }
@@ -402,13 +457,18 @@ export async function pullRemoteShopigoSnapshot() {
       for (const [k, rows] of Object.entries(tables)) {
         if (!db[k]) continue;
         if (k === 'settings' && rows && typeof rows === 'object' && !Array.isArray(rows)) {
-          const srows = Object.entries(rows).map(([key, value]) => ({ key, value }));
-          if (srows.length) {
-            await db.settings.clear();
-            await db.settings.bulkPut(srows);
-          }
+          // Per-key merge (remote wins for keys it carries): clearing
+          // first would wipe local-only keys (roles matrix, pending
+          // renewal request, device prefs) the snapshot does not hold.
+          const srows = Object.entries(rows)
+            .filter(([key]) => !isSecretFallbackSettingKey(key))
+            .map(([key, value]) => ({ key, value }));
+          if (srows.length) await db.settings.bulkPut(srows);
         } else if (Array.isArray(rows) && rows.length > 0) {
-          // Non-destructive merge by primary key (never wipe local rows missing from remote snapshot — N1)
+          // Non-destructive merge by primary key (never wipe local rows missing from remote snapshot — N1).
+          // Last-write-wins by updated_at/created_at; when neither side
+          // carries a timestamp the LOCAL row wins (a remote row with no
+          // clock must not overwrite a local edit).
           const existing = await db[k].toArray().catch(() => []);
           const byId = new Map(existing.map((x) => [x.id ?? x.key, x]));
           const merged = [...existing];
@@ -421,7 +481,7 @@ export async function pullRemoteShopigoSnapshot() {
             } else {
               const pTs = new Date(prev.updated_at || prev.created_at || 0).getTime();
               const rTs = new Date(row.updated_at || row.created_at || 0).getTime();
-              if (rTs >= pTs) {
+              if (rTs > pTs || (rTs === pTs && rTs > 0)) {
                 const idx = merged.findIndex((m) => (m.id ?? m.key) === rid);
                 if (idx >= 0) merged[idx] = row;
               }
@@ -755,6 +815,35 @@ export async function handleCloudFallback(path, method, body) {
   // 2. Settings
   if (cleanPath === '/api/settings') {
     if (m === 'PUT' && body) {
+      // Mirror the backend: billing/license/trial-owned keys are not
+      // writable through settings (the SaaS mirror writes them directly
+      // to db.settings, never through this handler).
+      const BLOCKED_SETTING_KEYS = new Set([
+        'subscription_status', 'subscription_expiry', 'subscription_plan',
+        'license_key', 'license_status', 'license_pack',
+        'trial_started_at', 'trial_pack', 'trial_device_id', 'last_close_date',
+        'permissions',
+      ]);
+      const pairs = body.key !== undefined
+        ? [[String(body.key), body.value]]
+        : Object.entries(body);
+      const ignored = [];
+      const updated = [];
+      for (const [k, v] of pairs) {
+        if (BLOCKED_SETTING_KEYS.has(k)) { ignored.push(k); continue; }
+        if (k === 'tax_rate' && v !== '' && v !== null && v !== undefined) {
+          const n = Number(v);
+          if (!Number.isFinite(n) || n < 0 || n > 100) {
+            const err = new Error('tax_rate must be a number between 0 and 100');
+            err.status = 400;
+            throw err;
+          }
+        }
+        // Object values (cashmemo_columns...) persist as JSON text.
+        const stored = v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
+        await db.settings.put({ key: k, value: stored === undefined || stored === null ? '' : String(stored) });
+        updated.push(k);
+      }
       if (body.store_name !== undefined) localStorage.setItem('shopigo_store_name', String(body.store_name));
       if (body.store_address !== undefined) localStorage.setItem('shopigo_store_address', String(body.store_address));
       if (body.store_phone !== undefined) localStorage.setItem('shopigo_store_phone', String(body.store_phone));
@@ -762,33 +851,81 @@ export async function handleCloudFallback(path, method, body) {
       if (body.business_pack) localStorage.setItem('shopigo_active_pack', body.business_pack);
       if (body.currency) localStorage.setItem('shopigo_currency', body.currency);
       localStorage.setItem('shopigo_onboarded', '1');
-      if (body.key !== undefined) {
-        await db.settings.put({ key: String(body.key), value: body.value === undefined ? '' : String(body.value) });
-      } else {
-        for (const [k, v] of Object.entries(body)) {
-          await db.settings.put({ key: k, value: v === undefined || v === null ? '' : String(v) });
-        }
-      }
       scheduleCloudSync();
-      return { ok: true };
+      return { ok: true, updated, ...(ignored.length ? { ignored } : {}) };
     }
     return await getSettingsMap();
+  }
+
+  // 2b. Change password (offline/cloud mode): verify the current
+  // password against the local hash/verifier, then store the new hash.
+  // Previously this fell through to the {ok:true} tail — a false success.
+  if (cleanPath === '/api/auth/change-password' && m === 'POST') {
+    const { oldPassword, newPassword } = body || {};
+    if (!oldPassword || !newPassword || String(newPassword).length < 8) {
+      const err = new Error('New password must be at least 8 characters');
+      err.status = 400;
+      throw err;
+    }
+    if (String(newPassword) === String(oldPassword)) {
+      const err = new Error('New password must be different from the current password');
+      err.status = 400;
+      throw err;
+    }
+    let profile = null;
+    try {
+      const cur = JSON.parse(localStorage.getItem('shopigo_user') || 'null');
+      if (cur?.username) profile = await verifyLocalPassword(String(cur.username).toLowerCase(), String(oldPassword));
+    } catch {}
+    if (!profile) {
+      // Fall back to the offline verifier (throws 401/429 on failure).
+      const cur = JSON.parse(localStorage.getItem('shopigo_user') || 'null');
+      profile = await verifyOfflineLogin(String(cur?.username || '').toLowerCase(), String(oldPassword));
+    }
+    await ensureFallbackUsers();
+    const users = await db.users.toArray();
+    const row = users.find((x) => String(x.username || '').trim().toLowerCase() === String(profile.username || '').toLowerCase());
+    if (row) {
+      const pair = await makePasswordHash(String(newPassword));
+      await db.users.put({ ...row, ...pair, updated_at: new Date().toISOString() });
+    }
+    await provisionOfflineVerifier(String(profile.username || '').toLowerCase(), String(newPassword), profile);
+    scheduleCloudSync();
+    return { ok: true };
   }
 
   // 3. Users (ensureFallbackUsers defined above, before Auth Login)
   if (cleanPath === '/api/auth/pin-login' && m === 'POST') {
     await ensureFallbackUsers();
     const pin = String(body?.pin ?? '');
-    const users = await db.users.toArray();
+    // Brute-force lockout mirrors the backend (5 failures -> 15 min).
+    const PIN_LOCK_KEY = 'shopigo_pin_lockout';
+    let lock = { attempts: 0, lockedUntil: 0 };
+    try { lock = JSON.parse(localStorage.getItem(PIN_LOCK_KEY) || 'null') || lock; } catch {}
+    if (lock.lockedUntil && lock.lockedUntil > Date.now()) {
+      const err = new Error('Too many failed PIN attempts — try again in 15 minutes');
+      err.status = 429;
+      throw err;
+    }
+    const users = (await db.users.toArray()).sort(
+      (a, b) => String(a.created_at || a.id).localeCompare(String(b.created_at || b.id))
+    );
     let matched = null;
     for (const u of users) {
       if (await verifyFallbackPin(u, pin)) { matched = u; break; }
     }
     if (!matched) {
+      lock.attempts = (lock.attempts || 0) + 1;
+      if (lock.attempts >= 5) {
+        lock.lockedUntil = Date.now() + 15 * 60 * 1000;
+        lock.attempts = 0;
+      }
+      try { localStorage.setItem(PIN_LOCK_KEY, JSON.stringify(lock)); } catch {}
       const err = new Error('Wrong PIN');
       err.status = 401;
       throw err;
     }
+    try { localStorage.removeItem(PIN_LOCK_KEY); } catch {}
     // Upgrade a legacy plaintext PIN row to a hash on first good login.
     if (!matched.pin_hash && matched.pin) {
       await db.users.put(mergeFallbackUser(matched, {}, await hashPin(matched.username, pin)));
@@ -812,7 +949,29 @@ export async function handleCloudFallback(path, method, body) {
         err.status = 400;
         throw err;
       }
-      const username = String(body?.username || 'staff').trim();
+      const username = String(body?.username || '').trim();
+      if (!username) {
+        const err = new Error('username is required');
+        err.status = 400;
+        throw err;
+      }
+      if (body?.password && String(body.password).length < 8) {
+        const err = new Error('password must be at least 8 characters');
+        err.status = 400;
+        throw err;
+      }
+      const VALID_FALLBACK_ROLES = ['admin', 'manager', 'cashier', 'chef', 'teacher', 'order_booker', 'distributor'];
+      if (body?.role && !VALID_FALLBACK_ROLES.includes(body.role)) {
+        const err = new Error(`role must be one of: ${VALID_FALLBACK_ROLES.join(', ')}`);
+        err.status = 400;
+        throw err;
+      }
+      const existingUsers = await db.users.toArray();
+      if (existingUsers.some((x) => String(x.username || '').trim().toLowerCase() === username.toLowerCase())) {
+        const err = new Error('username already exists');
+        err.status = 400;
+        throw err;
+      }
       const u = {
         id: `usr_${Date.now()}`,
         username,
@@ -838,6 +997,26 @@ export async function handleCloudFallback(path, method, body) {
         err.status = 400;
         throw err;
       }
+      if (body?.password && String(body.password).length < 8) {
+        const err = new Error('password must be at least 8 characters');
+        err.status = 400;
+        throw err;
+      }
+      // Never strand the shop without an active admin (mirrors backend).
+      if (body && (body.role !== undefined || body.is_active !== undefined)) {
+        const all = await db.users.toArray();
+        const target = all.find((x) => String(x.id) === String(id));
+        if (target && target.role === 'admin' && target.is_active !== false) {
+          const demotes = body.role !== undefined && body.role !== 'admin';
+          const deactivates = body.is_active !== undefined && !body.is_active;
+          const activeAdmins = all.filter((x) => x.role === 'admin' && x.is_active !== false);
+          if ((demotes || deactivates) && activeAdmins.length <= 1) {
+            const err = new Error('Cannot demote or deactivate the last active admin');
+            err.status = 400;
+            throw err;
+          }
+        }
+      }
       const existing = await db.users.get(id);
       const base = existing || {
         id,
@@ -861,7 +1040,14 @@ export async function handleCloudFallback(path, method, body) {
     }
     if (m === 'DELETE') {
       const id = cleanPath.replace('/api/users/', '');
-      await db.users.delete(id);
+      // Soft-delete like the backend (deactivate, never hard-delete):
+      // a hard delete would resurrect on the next cloud merge, and the
+      // tombstone row (is_active:false + fresh updated_at) is what
+      // propagates the removal to other devices.
+      const existing = await db.users.get(id);
+      if (existing) {
+        await db.users.put({ ...existing, is_active: false, updated_at: new Date().toISOString() });
+      }
       scheduleCloudSync();
       return { ok: true };
     }
@@ -1082,11 +1268,36 @@ export async function handleCloudFallback(path, method, body) {
       const id = cleanPath.replace('/api/products/', '');
       return (await db.products.get(id)) || null;
     }
+    const prodBad = (b, partial) => {
+      const nn = (v) => Number.isFinite(Number(v)) && Number(v) >= 0;
+      if (!partial && (!b?.name || !String(b.name).trim())) return 'name is required';
+      if (b?.name !== undefined && !String(b.name).trim()) return 'name cannot be empty';
+      for (const f of ['sale_rate', 'purchase_rate', 'stock_qty', 'min_stock']) {
+        if (b?.[f] !== undefined && b[f] !== null && b[f] !== '' && !nn(b[f])) return `${f} must be a non-negative number`;
+      }
+      if (!partial && (b?.sale_rate === undefined || b?.sale_rate === null || !nn(b.sale_rate))) return 'valid sale_rate is required';
+      if (b?.expiry_date && !/^\d{4}-\d{2}(-\d{2})?$/.test(String(b.expiry_date))) return 'expiry_date must be YYYY-MM or YYYY-MM-DD';
+      return null;
+    };
+    const dupCheck = async (b, excludeId) => {
+      const all = await db.products.toArray();
+      return all.some((p) => String(p.id) !== String(excludeId || '') && p.is_active !== false && (
+        (b?.sku && p.sku && String(p.sku).toLowerCase() === String(b.sku).toLowerCase()) ||
+        (b?.barcode && p.barcode && String(p.barcode) === String(b.barcode))
+      ));
+    };
     if (m === 'POST') {
+      const bad = prodBad(body, false);
+      if (bad) { const e = new Error(bad); e.status = 400; throw e; }
+      if (await dupCheck(body, null)) { const e = new Error('SKU or barcode already exists'); e.status = 400; throw e; }
       const stockNum = Number(body?.stock_qty) || 0;
       const ws = body?.warehouse_stocks || { wh_shop: stockNum, wh_godown: 0, wh_van: 0 };
       const newProd = {
         ...body,
+        name: String(body.name).trim(),
+        sale_rate: Number(body.sale_rate) || 0,
+        purchase_rate: Number(body.purchase_rate) || 0,
+        min_stock: Number(body.min_stock) || 0,
         id: body?.id || `prd_${Date.now()}`,
         stock_qty: stockNum,
         warehouse_stocks: ws,
@@ -1106,7 +1317,12 @@ export async function handleCloudFallback(path, method, body) {
     }
     if (m === 'PUT') {
       const id = cleanPath.replace('/api/products/', '');
-      const before = await db.products.get(id);
+      const cur = await db.products.get(id);
+      if (!cur) { const e = new Error('Product not found'); e.status = 404; throw e; }
+      const bad = prodBad(body, true);
+      if (bad) { const e = new Error(bad); e.status = 400; throw e; }
+      if (await dupCheck(body, id)) { const e = new Error('SKU or barcode already exists'); e.status = 400; throw e; }
+      const before = cur;
       await db.products.update(id, body || {});
       if (before) {
         for (const ch of priceChanges(before, body || {})) {
@@ -1118,13 +1334,15 @@ export async function handleCloudFallback(path, method, body) {
         }
       }
       scheduleCloudSync();
-      return (await db.products.get(id)) || body;
+      return await db.products.get(id);
     }
     if (m === 'DELETE') {
       const id = cleanPath.replace('/api/products/', '');
-      await db.products.delete(id);
+      const cur = await db.products.get(id);
+      if (!cur) { const e = new Error('Product not found'); e.status = 404; throw e; }
+      await db.products.update(id, { is_active: false });
       scheduleCloudSync();
-      return { ok: true };
+      return { ok: true, id };
     }
   }
 
@@ -1173,7 +1391,8 @@ export async function handleCloudFallback(path, method, body) {
       return all.find((c) => String(c.id || '') === dec || String(c.name || '').toLowerCase() === dec.toLowerCase()) || null;
     };
     if (m === 'POST') {
-      const cat = { id: body?.id || `cat_${Date.now()}`, sort_order: 99, icon: '📦', pack: 'all', ...body };
+      if (!body?.name || !String(body.name).trim()) { const e = new Error('Category name is required'); e.status = 400; throw e; }
+      const cat = { id: body?.id || `cat_${Date.now()}`, sort_order: 99, icon: '📦', pack: 'all', ...body, name: String(body.name).trim() };
       await db.categories.put(cat);
       scheduleCloudSync();
       return cat;
@@ -1181,9 +1400,17 @@ export async function handleCloudFallback(path, method, body) {
     if (m === 'PUT') {
       const rawKey = cleanPath.replace('/api/categories/', '');
       const existing = await resolveCatKey(rawKey);
-      const nextCat = { ...(existing || {}), ...(body || {}) };
-      if (existing && body?.name && body.name !== existing.name) {
+      if (!existing) { const e = new Error('Category not found'); e.status = 404; throw e; }
+      if (body?.name !== undefined && !String(body.name).trim()) { const e = new Error('Category name cannot be empty'); e.status = 400; throw e; }
+      if (body?.name && body.name !== existing.name) {
+        const dup = await db.categories.get(String(body.name).trim());
+        if (dup) { const e = new Error('Category already exists'); e.status = 400; throw e; }
+      }
+      const nextCat = { ...existing, ...(body || {}) };
+      if (body?.name && body.name !== existing.name) {
         await db.categories.delete(existing.name);
+        const prods = (await db.products.toArray()).filter((x) => x.category === existing.name);
+        for (const p of prods) await db.products.update(p.id, { category: nextCat.name });
       }
       if (nextCat.name) await db.categories.put(nextCat);
       scheduleCloudSync();
@@ -1192,9 +1419,16 @@ export async function handleCloudFallback(path, method, body) {
     if (m === 'DELETE') {
       const rawKey = cleanPath.replace('/api/categories/', '');
       const existing = await resolveCatKey(rawKey);
-      if (existing?.name) await db.categories.delete(existing.name);
+      if (!existing) { const e = new Error('Category not found'); e.status = 404; throw e; }
+      const prods = (await db.products.toArray()).filter((x) => x.category === existing.name);
+      for (const p of prods) await db.products.update(p.id, { category: 'Uncategorized' });
+      if (prods.length) {
+        const unc = await db.categories.get('Uncategorized');
+        if (!unc) await db.categories.put({ id: 'cat_uncategorized', name: 'Uncategorized', icon: '📦', pack: 'all', sort_order: 999 });
+      }
+      await db.categories.delete(existing.name);
       scheduleCloudSync();
-      return { ok: true };
+      return { ok: true, message: 'Category deleted', products_moved: prods.length };
     }
     const cats = await db.categories.toArray();
     return cats.map((c) => ({ ...c, id: c.id || c.name }));
@@ -1210,8 +1444,19 @@ export async function handleCloudFallback(path, method, body) {
         err.status = 404;
         throw err;
       }
-      const amt = Math.max(0, Number(body?.amount) || 0);
-      const nextBal = Math.max(0, (Number(cust.balance ?? cust.current_balance ?? 0)) - amt);
+      const amt = round2(body?.amount);
+      if (!(amt > 0)) {
+        const err = new Error('amount must be > 0');
+        err.status = 400;
+        throw err;
+      }
+      // Balance moves by exactly the payment: overpayment becomes a
+      // customer advance (negative balance), never a silent clamp at
+      // 0 that would leave the ledger credit disagreeing with it.
+      const nextBal = round2((Number(cust.balance ?? cust.current_balance ?? 0)) - amt);
+      const method = ['cash', 'card', 'transfer'].includes(String(body?.method || '').toLowerCase())
+        ? String(body.method).toLowerCase()
+        : 'cash';
       await db.customers.update(id, { balance: nextBal, current_balance: nextBal });
       await db.customer_ledger.put({
         id: `cl_${Date.now()}`,
@@ -1222,17 +1467,92 @@ export async function handleCloudFallback(path, method, body) {
         debit: 0,
         credit: amt,
         note: body?.note || '',
+        method,
+        ...(body?.proof_url ? { proof_url: body.proof_url, proof_type: body.proof_type || 'other' } : {}),
+        created_at: new Date().toISOString(),
+      });
+      scheduleCloudSync();
+      return { ok: true, balance: nextBal, advance: nextBal < 0 ? round2(-nextBal) : 0 };
+    }
+
+    if (cleanPath.endsWith('/write-off') && m === 'POST') {
+      const id = cleanPath.replace('/api/customers/', '').replace('/write-off', '');
+      const cust = await db.customers.get(id);
+      if (!cust) {
+        const err = new Error('Customer not found');
+        err.status = 404;
+        throw err;
+      }
+      const amt = round2(body?.amount);
+      const bal = round2(cust.balance ?? cust.current_balance ?? 0);
+      if (!(amt > 0)) {
+        const err = new Error('amount must be > 0');
+        err.status = 400;
+        throw err;
+      }
+      // A write-off forgives debt; it can never exceed what is owed.
+      if (bal <= 0 || amt > bal) {
+        const err = new Error(bal <= 0
+          ? 'Nothing to write off: this customer has no outstanding balance'
+          : `Write-off Rs ${amt} exceeds the outstanding balance Rs ${bal}`);
+        err.status = 400;
+        throw err;
+      }
+      const nextBal = round2(bal - amt);
+      await db.customers.update(id, { balance: nextBal, current_balance: nextBal });
+      await db.customer_ledger.put({
+        id: `cl_${Date.now()}`,
+        customer_id: id,
+        date: todayKey(),
+        ref: 'WRITE-OFF',
+        description: body?.note ? `Write-off: ${body.note}` : 'Write-off',
+        debit: 0,
+        credit: amt,
+        note: body?.note ? `Write-off: ${body.note}` : 'Write-off',
+        method: 'writeoff',
         created_at: new Date().toISOString(),
       });
       scheduleCloudSync();
       return { ok: true, balance: nextBal };
     }
 
+    if (cleanPath.includes('/ledger/') && cleanPath.endsWith('/proof') && m === 'POST') {
+      const parts = cleanPath.replace('/api/customers/', '').split('/');
+      const entryId = parts[2];
+      const entry = await db.customer_ledger.get(entryId);
+      if (!entry || String(entry.customer_id) !== String(parts[0])) {
+        const err = new Error('Ledger entry not found');
+        err.status = 404;
+        throw err;
+      }
+      await db.customer_ledger.update(entryId, { proof_url: body?.proof_url, proof_type: body?.proof_type || 'other' });
+      scheduleCloudSync();
+      return { ok: true, entry_id: entryId, proof_url: body?.proof_url, proof_type: body?.proof_type || 'other' };
+    }
+
     if (cleanPath.startsWith('/api/customers/') && m === 'GET') {
       const id = cleanPath.replace('/api/customers/', '');
       const cust = await db.customers.get(id);
-      const ledger = await db.customer_ledger.where('customer_id').equals(id).toArray();
-      const aging = computeCustomerAging(ledger, cust?.balance ?? 0);
+      const rawLedger = await db.customer_ledger.where('customer_id').equals(id).toArray();
+      // Running balance reconciled against the stored balance (seeded /
+      // opening khata may have no ledger rows): the gap is an explicit
+      // opening entry so the ledger ends exactly at the balance.
+      const sorted = [...rawLedger].sort((a, b) => new Date(a.created_at || a.date) - new Date(b.created_at || b.date));
+      const ledgerNet = round2(sorted.reduce((s, r) => s + (Number(r.debit) || 0) - (Number(r.credit) || 0), 0));
+      const opening = round2((Number(cust?.balance ?? cust?.current_balance ?? 0)) - ledgerNet);
+      let running = opening;
+      const ledger = sorted.map((r) => {
+        running = round2(running + (Number(r.debit) || 0) - (Number(r.credit) || 0));
+        return { ...r, running_balance: running };
+      });
+      if (opening !== 0) {
+        ledger.unshift({
+          id: null, customer_id: id, date: localDateKey(cust?.created_at) || todayKey(),
+          ref: 'OPENING', debit: opening > 0 ? opening : 0, credit: opening < 0 ? -opening : 0,
+          note: 'Opening balance', description: 'Opening balance', running_balance: opening, opening: true,
+        });
+      }
+      const aging = computeCustomerAging(rawLedger, cust?.balance ?? 0, cust?.created_at || null);
       return { customer: cust, ledger, aging };
     }
 
@@ -1248,11 +1568,16 @@ export async function handleCloudFallback(path, method, body) {
       }
       return custs.map((c) => ({
         ...c,
-        aging: computeCustomerAging(byCust.get(c.id) || [], c.balance ?? c.current_balance ?? 0),
+        aging: computeCustomerAging(byCust.get(c.id) || [], c.balance ?? c.current_balance ?? 0, c.created_at || null),
       }));
     }
 
-    if (m === 'POST') {
+    if (cleanPath === '/api/customers' && m === 'POST') {
+      if (body?.credit_limit !== undefined && !(Number(body.credit_limit) >= 0)) {
+        const err = new Error('credit_limit must be a number >= 0');
+        err.status = 400;
+        throw err;
+      }
       const newCust = {
         balance: 0,
         current_balance: 0,
@@ -1260,7 +1585,9 @@ export async function handleCloudFallback(path, method, body) {
         loyalty_points: 0,
         price_tier: 'retail',
         ...body,
+        credit_limit: round2(body?.credit_limit ?? 0),
         id: body?.id || `cust_${Date.now()}`,
+        created_at: body?.created_at || new Date().toISOString(),
       };
       await db.customers.put(newCust);
       scheduleCloudSync();
@@ -1269,7 +1596,14 @@ export async function handleCloudFallback(path, method, body) {
 
     if (m === 'PUT') {
       const id = cleanPath.replace('/api/customers/', '');
-      await db.customers.update(id, body || {});
+      if (body?.credit_limit !== undefined && !(Number(body.credit_limit) >= 0)) {
+        const err = new Error('credit_limit must be a number >= 0');
+        err.status = 400;
+        throw err;
+      }
+      const patch = { ...(body || {}) };
+      if (patch.credit_limit !== undefined) patch.credit_limit = round2(patch.credit_limit);
+      await db.customers.update(id, patch);
       scheduleCloudSync();
       return await db.customers.get(id);
     }
@@ -1360,19 +1694,28 @@ export async function handleCloudFallback(path, method, body) {
         err.status = 404;
         throw err;
       }
-      const amt = Math.max(0, Number(body?.amount) || 0);
-      const nextBal = Math.max(0, Number(sup.balance ?? sup.payable ?? 0) - amt);
+      const amt = round2(body?.amount);
+      if (!(amt > 0)) {
+        const err = new Error('amount must be > 0');
+        err.status = 400;
+        throw err;
+      }
+      // Balance moves by exactly the payment: overpaying a supplier
+      // leaves an advance with them (negative balance), never a clamp.
+      const nextBal = round2(Number(sup.balance ?? sup.payable ?? 0) - amt);
+      const mode = ['cash', 'bank', 'transfer'].includes(body?.payment_mode) ? body.payment_mode : 'cash';
       await db.suppliers.update(id, { balance: nextBal, payable: nextBal });
       await db.supplier_payments.put({
         id: `sp_${Date.now()}`,
         supplier_id: id,
         amount: amt,
-        payment_mode: body?.payment_mode || 'cash',
+        date: todayKey(),
+        payment_mode: mode,
         note: body?.note || '',
         created_at: new Date().toISOString(),
       });
       scheduleCloudSync();
-      return { ok: true, balance: nextBal };
+      return { ok: true, balance: nextBal, advance: nextBal < 0 ? round2(-nextBal) : 0 };
     }
 
     if (cleanPath.startsWith('/api/suppliers/') && m === 'GET') {
@@ -1453,59 +1796,219 @@ export async function handleCloudFallback(path, method, body) {
     if (cleanPath.endsWith('/receive') && m === 'POST') {
       const id = cleanPath.replace('/api/purchase-orders/', '').replace('/receive', '');
       const po = await db.purchase_orders.get(id);
-      if (!po) return { ok: false };
+      if (!po) {
+        const err = new Error('Purchase order not found');
+        err.status = 404;
+        throw err;
+      }
+      if (po.status === 'received') {
+        const err = new Error('Purchase order is already fully received');
+        err.status = 400;
+        throw err;
+      }
       const recvItems = body?.items || [];
-      let totalRecvValue = 0;
-
-      const updatedItems = (po.items || []).map((it) => {
-        const match = recvItems.find((r) => String(r.product_id) === String(it.product_id));
-        if (!match) return it;
-        const addQty = Math.max(0, Number(match.qty) || 0);
-        totalRecvValue += addQty * Number(it.rate || 0);
-        return {
-          ...it,
-          received_qty: Number(it.received_qty || 0) + addQty,
-          batch_no: match.batch_no || it.batch_no || '',
-          expiry_date: match.expiry_date || it.expiry_date || '',
-        };
-      });
-
+      if (!recvItems.length) {
+        const err = new Error('At least one item is required');
+        err.status = 400;
+        throw err;
+      }
+      // Aggregate rows per product BEFORE the over-receive guard so
+      // split-batch rows cannot slip past it one by one; items not on
+      // the PO are rejected instead of adding free stock.
+      const poByProduct = new Map((po.items || []).map((it) => [String(it.product_id), it]));
+      const totals = new Map();
       for (const r of recvItems) {
-        const addQty = Math.max(0, Number(r.qty) || 0);
-        if (!addQty || !r.product_id) continue;
-        const prod = await db.products.get(r.product_id);
-        if (prod) {
-          const mult = Math.max(1, Number(r.unit_multiplier) || 1);
-          const unitsToAdd = addQty * mult;
-          const ws = { wh_shop: Number(prod.stock_qty || 0), wh_godown: 0, wh_van: 0, ...(prod.warehouse_stocks || {}) };
-          ws.wh_godown = Number(ws.wh_godown || 0) + unitsToAdd;
-          const patch = {
-            stock_qty: Number(prod.stock_qty || 0) + unitsToAdd,
-            warehouse_stocks: ws,
-          };
-          if (r.batch_no) patch.batch_no = r.batch_no;
-          if (r.expiry_date) patch.expiry_date = r.expiry_date;
-          if (r.batch_no || r.expiry_date) {
-            patch.batches = addBatch(prod, { batch_no: r.batch_no, expiry_date: r.expiry_date, qty: unitsToAdd });
-          }
-          await db.products.update(prod.id, patch);
+        const qty = Number(r.qty);
+        if (!r.product_id || !(qty > 0)) {
+          const err = new Error('Each item needs product_id and qty > 0');
+          err.status = 400;
+          throw err;
+        }
+        if (!poByProduct.has(String(r.product_id))) {
+          const err = new Error(`Product #${r.product_id} is not on this purchase order`);
+          err.status = 400;
+          throw err;
+        }
+        totals.set(String(r.product_id), (totals.get(String(r.product_id)) || 0) + qty);
+      }
+      for (const [pid, qty] of totals) {
+        const it = poByProduct.get(pid);
+        if (Number(it.received_qty || 0) + qty > Number(it.qty || 0)) {
+          const err = new Error(`Cannot receive ${qty} of product #${pid}: ordered ${it.qty}, already received ${it.received_qty || 0}`);
+          err.status = 400;
+          throw err;
         }
       }
 
-      const allReceived = updatedItems.every((it) => Number(it.received_qty || 0) >= Number(it.qty || 0));
-      const newStatus = allReceived ? 'received' : 'partial';
+      let totalRecvValue = 0;
+      const updatedItems = (po.items || []).map((it) => {
+        const addQty = totals.get(String(it.product_id)) || 0;
+        if (!addQty) return it;
+        totalRecvValue = round2(totalRecvValue + round2(addQty * Number(it.rate || 0)));
+        const firstRow = recvItems.find((r) => String(r.product_id) === String(it.product_id));
+        return {
+          ...it,
+          received_qty: Number(it.received_qty || 0) + addQty,
+          batch_no: firstRow?.batch_no || it.batch_no || '',
+          expiry_date: firstRow?.expiry_date || it.expiry_date || '',
+        };
+      });
+
+      for (const [pid, addQty] of totals) {
+        const it = poByProduct.get(pid);
+        const prod = await db.products.get(it.product_id);
+        if (!prod) continue;
+        const row = recvItems.find((r) => String(r.product_id) === pid);
+        const mult = Math.max(1, Number(row?.unit_multiplier ?? it.unit_multiplier) || 1);
+        const unitsToAdd = addQty * mult;
+        const lineValue = round2(addQty * Number(it.rate || 0));
+        const oldStock = Number(prod.stock_qty || 0);
+        const oldCost = Number(prod.purchase_rate || 0);
+        // Weighted-average cost: stock and cost move together so COGS
+        // and stock value price the new units at what they cost.
+        const newCost = oldStock > 0
+          ? round2((oldStock * oldCost + lineValue) / (oldStock + unitsToAdd))
+          : round2(lineValue / unitsToAdd);
+        const ws = { wh_shop: oldStock, wh_godown: 0, wh_van: 0, ...(prod.warehouse_stocks || {}) };
+        ws.wh_godown = Number(ws.wh_godown || 0) + unitsToAdd;
+        const patch = {
+          stock_qty: oldStock + unitsToAdd,
+          purchase_rate: newCost,
+          warehouse_stocks: ws,
+        };
+        if (row?.batch_no) patch.batch_no = row.batch_no;
+        if (row?.expiry_date) patch.expiry_date = row.expiry_date;
+        // Batch ledger: every receive row with batch/expiry accumulates
+        // its own batch (split-batch receives keep separate FEFO lots).
+        let batchCarrier = prod;
+        for (const r of recvItems.filter((x) => String(x.product_id) === pid)) {
+          if (r.batch_no || r.expiry_date) {
+            const rowUnits = Number(r.qty) * Math.max(1, Number(r.unit_multiplier ?? it.unit_multiplier) || 1);
+            batchCarrier = { ...batchCarrier, batches: addBatch(batchCarrier, { batch_no: r.batch_no, expiry_date: r.expiry_date, qty: rowUnits }) };
+          }
+        }
+        if (batchCarrier !== prod) patch.batches = batchCarrier.batches;
+        await db.products.update(prod.id, patch);
+      }
+
+      const allReceived = updatedItems.length > 0 && updatedItems.every((it) => Number(it.received_qty || 0) >= Number(it.qty || 0));
+      const anyReceived = updatedItems.some((it) => Number(it.received_qty || 0) > 0);
+      const newStatus = allReceived ? 'received' : anyReceived ? 'partial' : po.status;
       await db.purchase_orders.update(id, { items: updatedItems, status: newStatus });
 
       if (po.supplier_id && totalRecvValue > 0) {
         const sup = await db.suppliers.get(po.supplier_id);
         if (sup) {
-          const nextBal = Number(sup.balance ?? sup.payable ?? 0) + totalRecvValue;
+          const nextBal = round2(Number(sup.balance ?? sup.payable ?? 0) + totalRecvValue);
           await db.suppliers.update(sup.id, { balance: nextBal, payable: nextBal, last_purchase_at: new Date().toISOString() });
         }
       }
       scheduleCloudSync();
       const updatedPo = await db.purchase_orders.get(id);
-      return { po: updatedPo, items: updatedPo?.items || [] };
+      return { po: updatedPo, items: updatedPo?.items || [], status: newStatus, received_value: totalRecvValue };
+    }
+
+    if (cleanPath.endsWith('/return') && m === 'POST') {
+      const id = cleanPath.replace('/api/purchase-orders/', '').replace('/return', '');
+      const po = await db.purchase_orders.get(id);
+      if (!po) {
+        const err = new Error('Purchase order not found');
+        err.status = 404;
+        throw err;
+      }
+      if (po.status !== 'partial' && po.status !== 'received') {
+        const err = new Error('Only a partially or fully received purchase order can be returned');
+        err.status = 400;
+        throw err;
+      }
+      const retItems = body?.items || [];
+      if (!retItems.length) {
+        const err = new Error('At least one item is required');
+        err.status = 400;
+        throw err;
+      }
+      const poByProduct = new Map((po.items || []).map((it) => [String(it.product_id), it]));
+      const totals = new Map();
+      for (const r of retItems) {
+        const qty = Number(r.qty);
+        if (!r.product_id || !(qty > 0)) {
+          const err = new Error('Each item needs product_id and qty > 0');
+          err.status = 400;
+          throw err;
+        }
+        if (!poByProduct.has(String(r.product_id))) {
+          const err = new Error(`Product #${r.product_id} is not on this purchase order`);
+          err.status = 400;
+          throw err;
+        }
+        totals.set(String(r.product_id), (totals.get(String(r.product_id)) || 0) + qty);
+      }
+      for (const [pid, qty] of totals) {
+        const it = poByProduct.get(pid);
+        if (qty > Number(it.received_qty || 0)) {
+          const err = new Error(`Cannot return ${qty} of product #${pid}: only ${it.received_qty || 0} received`);
+          err.status = 400;
+          throw err;
+        }
+        const prod = await db.products.get(it.product_id);
+        const mult = Math.max(1, Number(it.unit_multiplier) || 1);
+        if (prod && qty * mult > Number(prod.stock_qty || 0)) {
+          const err = new Error(`Cannot return ${qty} of product #${pid}: only ${prod.stock_qty || 0} in stock (the rest is already sold)`);
+          err.status = 400;
+          throw err;
+        }
+      }
+
+      let returnedValue = 0;
+      const updatedItems = (po.items || []).map((it) => {
+        const qty = totals.get(String(it.product_id)) || 0;
+        if (!qty) return it;
+        returnedValue = round2(returnedValue + round2(qty * Number(it.rate || 0)));
+        return { ...it, received_qty: Number(it.received_qty || 0) - qty };
+      });
+
+      for (const [pid, qty] of totals) {
+        const it = poByProduct.get(pid);
+        const prod = await db.products.get(it.product_id);
+        if (!prod) continue;
+        const mult = Math.max(1, Number(it.unit_multiplier) || 1);
+        const units = qty * mult;
+        const lineValue = round2(qty * Number(it.rate || 0));
+        const oldStock = Number(prod.stock_qty || 0);
+        const oldCost = Number(prod.purchase_rate || 0);
+        const left = oldStock - units;
+        const newCost = left > 0 ? round2(Math.max(0, (oldStock * oldCost - lineValue) / left)) : oldCost;
+        const ws = { wh_shop: oldStock, wh_godown: 0, wh_van: 0, ...(prod.warehouse_stocks || {}) };
+        ws.wh_godown = Math.max(0, Number(ws.wh_godown || 0) - units);
+        await db.products.update(prod.id, {
+          stock_qty: Math.max(0, oldStock - units),
+          purchase_rate: newCost,
+          warehouse_stocks: ws,
+        });
+      }
+
+      const allReceived = updatedItems.length > 0 && updatedItems.every((it) => Number(it.received_qty || 0) >= Number(it.qty || 0));
+      const anyReceived = updatedItems.some((it) => Number(it.received_qty || 0) > 0);
+      const newStatus = allReceived ? 'received' : anyReceived ? 'partial' : 'sent';
+      const returns = [...(po.returns || []), {
+        id: `rtn_${Date.now()}`,
+        return_no: `RTN-${todayKey().replace(/-/g, '')}-${String((po.returns || []).length + 1).padStart(4, '0')}`,
+        items: [...totals].map(([pid, qty]) => ({ product_id: poByProduct.get(pid).product_id, qty })),
+        returned_value: returnedValue,
+        created_at: new Date().toISOString(),
+      }];
+      await db.purchase_orders.update(id, { items: updatedItems, status: newStatus, returns });
+
+      if (po.supplier_id && returnedValue > 0) {
+        const sup = await db.suppliers.get(po.supplier_id);
+        if (sup) {
+          const nextBal = round2(Number(sup.balance ?? sup.payable ?? 0) - returnedValue);
+          await db.suppliers.update(sup.id, { balance: nextBal, payable: nextBal });
+        }
+      }
+      scheduleCloudSync();
+      const updatedPo = await db.purchase_orders.get(id);
+      return { po: updatedPo, items: updatedPo?.items || [], status: newStatus, returned_value: returnedValue };
     }
 
     if (cleanPath.startsWith('/api/purchase-orders/') && m === 'GET') {
@@ -1520,18 +2023,69 @@ export async function handleCloudFallback(path, method, body) {
     }
     if (cleanPath.startsWith('/api/purchase-orders/') && m === 'DELETE') {
       const id = cleanPath.replace('/api/purchase-orders/', '');
+      const po = await db.purchase_orders.get(id);
+      // Deleting a received PO would orphan its stock and payable.
+      const receivedTotal = (po?.items || []).reduce((s, it) => s + Number(it.received_qty || 0), 0);
+      if (po && ((po.status !== 'draft' && po.status !== 'sent') || receivedTotal > 0)) {
+        const err = new Error('Only an unreceived draft/sent purchase order can be deleted — return received goods instead');
+        err.status = 400;
+        throw err;
+      }
       await db.purchase_orders.delete(id);
       scheduleCloudSync();
       return { ok: true };
     }
     if (cleanPath.startsWith('/api/purchase-orders/') && m === 'PUT') {
       const id = cleanPath.replace('/api/purchase-orders/', '');
-      await db.purchase_orders.update(id, body || {});
+      const po = await db.purchase_orders.get(id);
+      if (!po) {
+        const err = new Error('Purchase order not found');
+        err.status = 404;
+        throw err;
+      }
+      // Manual status moves are draft<->sent only; partial/received are
+      // derived from received quantities by GRN receive / return.
+      if (body?.status !== undefined) {
+        const from = po.status || 'draft';
+        const to = body.status;
+        const allowed = from === to || (from === 'draft' && to === 'sent') || (from === 'sent' && to === 'draft');
+        if (!allowed) {
+          const err = new Error(`Cannot move a ${from} purchase order to ${to} manually — partial/received are set by receiving or returning goods`);
+          err.status = 400;
+          throw err;
+        }
+      }
+      const { items: _items, subtotal: _subtotal, total: _total, ...patch } = body || {};
+      await db.purchase_orders.update(id, patch);
       scheduleCloudSync();
       return await db.purchase_orders.get(id);
     }
     if (cleanPath === '/api/purchase-orders' && m === 'POST') {
       const sup = body?.supplier_id ? await db.suppliers.get(body.supplier_id) : null;
+      if (!body?.supplier_id || !sup) {
+        const err = new Error('Supplier not found or inactive');
+        err.status = 400;
+        throw err;
+      }
+      if (!Array.isArray(body?.items) || body.items.length === 0) {
+        const err = new Error('At least one item is required');
+        err.status = 400;
+        throw err;
+      }
+      const seenProducts = new Set();
+      for (const it of body.items) {
+        if (!it.product_id || !(Number(it.qty) > 0) || !(Number(it.rate) >= 0)) {
+          const err = new Error('Each item needs product_id, qty > 0 and rate >= 0');
+          err.status = 400;
+          throw err;
+        }
+        if (seenProducts.has(String(it.product_id))) {
+          const err = new Error(`Duplicate line for product #${it.product_id} — combine the quantities into one line`);
+          err.status = 400;
+          throw err;
+        }
+        seenProducts.add(String(it.product_id));
+      }
       const items = await Promise.all(
         (body?.items || []).map(async (it) => {
           const prod = await db.products.get(it.product_id);
@@ -1541,18 +2095,19 @@ export async function handleCloudFallback(path, method, body) {
             qty: Number(it.qty) || 0,
             ordered_qty: Number(it.qty) || 0,
             received_qty: 0,
-            rate: Number(it.rate) || 0,
+            rate: round2(it.rate),
           };
         })
       );
-      const total = items.reduce((s, x) => s + x.qty * x.rate, 0);
+      const total = round2(items.reduce((s, x) => s + round2(x.qty * x.rate), 0));
       const po = {
         id: `po_${Date.now()}`,
-        po_no: `PO-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(Math.floor(Math.random() * 900 + 100))}`,
+        po_no: `PO-${todayKey().replace(/-/g, '')}-${String(Math.floor(Math.random() * 900 + 100))}`,
         supplier_id: body?.supplier_id,
         supplier_name: sup?.name || 'Supplier',
         expected_date: body?.expected_date || todayKey(),
-        status: body?.status || 'draft',
+        // partial/received are earned by receiving, never declared.
+        status: body?.status === 'sent' ? 'sent' : 'draft',
         items,
         subtotal: total,
         total,
@@ -1572,6 +2127,17 @@ export async function handleCloudFallback(path, method, body) {
   // 13. Expenses
   if (cleanPath === '/api/expenses' || cleanPath.startsWith('/api/expenses/')) {
     if (m === 'POST') {
+      const amt = round2(body?.amount);
+      if (!(amt > 0)) {
+        const err = new Error('amount must be > 0');
+        err.status = 400;
+        throw err;
+      }
+      if (body?.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(body.date))) {
+        const err = new Error('date must be YYYY-MM-DD');
+        err.status = 400;
+        throw err;
+      }
       const allExps = await db.expenses.toArray();
       const dateTag = (body?.date || todayKey()).replace(/-/g, '');
       const seq = String(allExps.length + 1).padStart(3, '0');
@@ -1580,8 +2146,8 @@ export async function handleCloudFallback(path, method, body) {
         voucher_no: `VCH-${dateTag}-${seq}`,
         title: body?.note || body?.title || body?.category || 'Expense',
         category: body?.category || 'Other',
-        amount: Number(body?.amount) || 0,
-        payment_mode: body?.payment_mode || 'cash',
+        amount: amt,
+        payment_mode: ['cash', 'bank', 'transfer'].includes(body?.payment_mode) ? body.payment_mode : 'cash',
         paid_to: body?.paid_to || 'General',
         note: body?.note || '',
         date: body?.date || todayKey(),
@@ -1612,20 +2178,102 @@ export async function handleCloudFallback(path, method, body) {
       });
     }
     list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-    return { data: list, rows: list, total: list.length };
+    // total is the Rs sum (backend parity) — it previously returned
+    // the row COUNT, which the Expenses screen showed as rupees.
+    return { data: list, rows: list, total: round2(list.reduce((s, e) => s + (Number(e.amount) || 0), 0)) };
   }
 
   // 14. Day Close / Z-Report
   if (cleanPath === '/api/day-close') {
     const date = params.get('date') || todayKey();
+    // Expected drawer cash (backend parity):
+    //   + cash tendered on sales (cash legs only)
+    //   + khata cash receipts + chakki peesai cash charges
+    //   − cash expenses − cash supplier payments − cash refunds
+    // All day matching uses the LOCAL business date key, never the UTC
+    // slice of the ISO stamp (00:00–05:00 PKT sales belong to today).
+    const computeBreakdown = async () => {
+      const sales = (await db.sales_cache.toArray()).filter(
+        (s) => !s.voided && localDateKey(s.created_at) === date
+      );
+      const cashLegOf = (s) => {
+        if (Array.isArray(s.split) && s.split.length) {
+          return s.split
+            .filter((r) => String(r.method || '').toLowerCase() === 'cash')
+            .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+        }
+        const pm = String(s.payment_method || 'cash').toLowerCase();
+        if (pm === 'cash' || pm === 'split') return Number(s.paid_amount ?? s.total ?? 0) || 0;
+        return 0;
+      };
+      const cashSales = round2(sales.reduce((sum, s) => sum + cashLegOf(s), 0));
+      const totalSales = round2(sales.reduce(
+        (sum, s) => sum + Math.max(0, Number(s.total || 0) - Number(s.returned_total || 0)), 0
+      ));
+
+      const ledger = await db.customer_ledger.toArray().catch(() => []);
+      const khataCash = round2(ledger
+        .filter((r) => {
+          if (!(Number(r.credit) > 0)) return false;
+          if (localDateKey(r.date || r.created_at) !== date) return false;
+          const method = String(r.method || 'cash').toLowerCase();
+          if (method !== 'cash') return false;
+          const note = String(r.note || r.description || '');
+          if (note.startsWith('POS Payment') || note.startsWith('Write-off') || note.startsWith('Sale voided')) return false;
+          if (String(r.ref || '').startsWith('VOID-')) return false;
+          return true;
+        })
+        .reduce((sum, r) => sum + (Number(r.credit) || 0), 0));
+
+      const runs = await db.chakki_runs.toArray().catch(() => []);
+      const peesaiCash = round2(runs
+        .filter((r) => r.type === 'peesai'
+          && localDateKey(r.created_at) === date
+          && String(r.payment_type || 'Cash') === 'Cash')
+        .reduce((sum, r) => sum + (Number(r.total_charges ?? r.amount_paid ?? r.charges) || 0), 0));
+
+      const exps = (await db.expenses.toArray()).filter(
+        (e) => localDateKey(e.date || e.created_at) === date
+      );
+      const cashExpenses = round2(exps
+        .filter((e) => String(e.payment_mode || 'cash').toLowerCase() === 'cash')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0));
+
+      const supPays = await db.supplier_payments.toArray().catch(() => []);
+      const supplierCashPayments = round2(supPays
+        .filter((p) => localDateKey(p.date || p.created_at) === date
+          && String(p.payment_mode || 'cash').toLowerCase() === 'cash')
+        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0));
+
+      const dayReturns = (await db.sales_returns.toArray().catch(() => [])).filter(
+        (r) => localDateKey(r.created_at) === date
+      );
+      // Only the cash portion of a refund leaves the drawer; the khata
+      // portion settles customer due and never touches counted cash.
+      const cashRefunds = round2(dayReturns
+        .reduce((sum, r) => sum + Number(r.cash_part ?? ((r.refund_method || 'cash') === 'cash' ? r.refund_total : 0) ?? 0), 0));
+
+      const expected = round2(cashSales + khataCash + peesaiCash - cashExpenses - supplierCashPayments - cashRefunds);
+      return {
+        total_sales: totalSales,
+        cash_sales: cashSales,
+        khata_cash: khataCash,
+        peesai_cash: peesaiCash,
+        cash_expenses: cashExpenses,
+        expenses_total: cashExpenses,
+        supplier_cash_payments: supplierCashPayments,
+        cash_refunds: cashRefunds,
+        expected_cash: expected,
+        orders_count: sales.length,
+      };
+    };
+
     if (m === 'GET') {
       const existing = await db.day_closes.get(date);
-      if (!existing) {
-        const err = new Error('Not closed');
-        err.status = 404;
-        throw err;
-      }
-      return existing;
+      if (existing) return { ...existing, closed: true };
+      // Preview (backend parity): the screen shows the same expected
+      // cash the close will record, instead of recomputing its own.
+      return { date, ...(await computeBreakdown()), closed: false };
     }
     if (m === 'POST') {
       const existing = await db.day_closes.get(date);
@@ -1634,38 +2282,19 @@ export async function handleCloudFallback(path, method, body) {
         err.status = 400;
         throw err;
       }
-      const sales = (await db.sales_cache.toArray()).filter(
-        (s) => !s.voided && String(s.created_at || '').slice(0, 10) === date
-      );
-      const dayReturns = (await db.sales_returns.toArray()).filter(
-        (r) => String(r.created_at || '').slice(0, 10) === date
-      );
-      const cashRefunds = dayReturns
-        .filter((r) => (r.refund_method || 'cash') === 'cash')
-        .reduce((sum, r) => sum + Number(r.refund_total || 0), 0);
-      const exps = (await db.expenses.toArray()).filter(
-        (e) => (e.date || String(e.created_at || '').slice(0, 10)) === date
-      );
-      const totalSales = Math.max(
-        0,
-        sales.reduce((sum, s) => sum + Math.max(0, Number(s.total || 0) - Number(s.returned_total || 0)), 0)
-      );
-      const grossCashSales = sales
-        .filter((s) => ['cash', 'split'].includes(String(s.payment_method || 'cash').toLowerCase()))
-        .reduce((sum, s) => sum + Number(s.paid_amount ?? s.total ?? 0), 0);
-      const cashSales = Math.max(0, grossCashSales - cashRefunds);
-      const expTotal = exps.reduce((sum, e) => sum + Number(e.amount || 0), 0);
-      const expected = cashSales - expTotal;
-      const counted = Number(body?.counted_cash) || 0;
+      const breakdown = await computeBreakdown();
+      const counted = round2(body?.counted_cash);
+      if (!(counted >= 0)) {
+        const err = new Error('counted_cash must be >= 0');
+        err.status = 400;
+        throw err;
+      }
       const zrep = {
         date,
-        total_sales: totalSales,
-        cash_sales: cashSales,
-        expenses_total: expTotal,
-        expected_cash: expected,
+        ...breakdown,
         counted_cash: counted,
-        difference: counted - expected,
-        orders_count: sales.length,
+        difference: round2(counted - breakdown.expected_cash),
+        closed: true,
         closed_at: new Date().toISOString(),
       };
       await db.day_closes.put(zrep);
@@ -1834,18 +2463,39 @@ export async function handleCloudFallback(path, method, body) {
 
     if (cleanPath === '/api/reports/daily') {
       const byDay = new Map();
+      const cashLegOf = (s) => {
+        if (Array.isArray(s.split) && s.split.length) {
+          return s.split
+            .filter((r) => String(r.method || '').toLowerCase() === 'cash')
+            .reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+        }
+        const pm = String(s.payment_method || 'cash').toLowerCase();
+        if (pm === 'cash' || pm === 'split') return Number(s.paid_amount ?? s.total ?? 0) || 0;
+        return 0;
+      };
       for (const s of validSales) {
         const d = localDateKey(s.created_at);
-        const cur = byDay.get(d) || { date: d, revenue: 0, cash_sales: 0, orders: 0 };
+        const cur = byDay.get(d) || { date: d, revenue: 0, cash_sales: 0, peesai_income: 0, orders: 0 };
         const tot = Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
         cur.revenue += tot;
-        if (String(s.payment_method || 'cash').toLowerCase() === 'cash') {
-          cur.cash_sales += Math.max(0, Number(s.paid_amount ?? tot) - Number(s.returned_total || 0));
-        }
+        cur.cash_sales += Math.max(0, cashLegOf(s) - Number(s.returned_cash_total ?? 0));
         cur.orders += 1;
         byDay.set(d, cur);
       }
-      return Array.from(byDay.values()).sort((a, b) => a.date.localeCompare(b.date));
+      // Chakki peesai service income (Cash + Khata) per day, backend parity.
+      const runs = await db.chakki_runs.toArray().catch(() => []);
+      for (const r of runs) {
+        if (r.type !== 'peesai') continue;
+        if (!['Cash', 'Khata'].includes(String(r.payment_type || 'Cash'))) continue;
+        const d = localDateKey(r.created_at);
+        if (d < from || d > to) continue;
+        const cur = byDay.get(d) || { date: d, revenue: 0, cash_sales: 0, peesai_income: 0, orders: 0 };
+        cur.peesai_income = round2(cur.peesai_income + (Number(r.total_charges ?? r.amount_paid ?? r.charges) || 0));
+        byDay.set(d, cur);
+      }
+      return Array.from(byDay.values())
+        .map((d) => ({ ...d, revenue: round2(d.revenue), cash_sales: round2(d.cash_sales) }))
+        .sort((a, b) => a.date.localeCompare(b.date));
     }
 
     // ?pack= scopes item-level reports; absent = shop-wide.
@@ -1863,19 +2513,22 @@ export async function handleCloudFallback(path, method, body) {
     };
 
     if (cleanPath === '/api/reports/product-wise') {
+      // Backend parity: product revenue is the line total net of its
+      // LINE discount (sale_items.total) — order-level discount/promo/
+      // tax are not allocated per product in either mode.
       const byProd = new Map();
       for (const s of validSales) {
-        const discFactor = Number(s.subtotal || 0) > 0 && Number(s.discount || 0) > 0
-          ? Math.max(0, (Number(s.subtotal) - Number(s.discount || 0) - Number(s.promo_discount || 0)) / Number(s.subtotal))
-          : 1;
         for (const it of s.items || []) {
           if (!inReportPack(it.product_id)) continue;
-          const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
-          if (netQty <= 0) continue;
+          const qty = Number(it.qty || 0);
+          const netQty = Math.max(0, qty - Number(it.returned_qty || 0));
+          if (netQty <= 0 || qty <= 0) continue;
           const name = it.product_name || it.name || 'Item';
-          const cur = byProd.get(name) || { product: name, qty: 0, revenue: 0 };
+          const cur = byProd.get(name) || { product: name, qty: 0, base_qty: 0, revenue: 0 };
+          const lineNet = Math.max(0, qty * Number(it.rate || 0) - Number(it.line_discount || 0));
           cur.qty += netQty;
-          cur.revenue += Math.round(netQty * Number(it.rate || 0) * discFactor * 100) / 100;
+          cur.base_qty += netQty * Number(it.unit_multiplier || 1);
+          cur.revenue = round2(cur.revenue + round2(lineNet * (netQty / qty)));
           byProd.set(name, cur);
         }
       }
@@ -1939,8 +2592,14 @@ export async function handleCloudFallback(path, method, body) {
         .filter((p) => p.is_active !== false && !p.is_service && packMatches(getProductPack(p), activePack))
         .map((p) => ({
           product: p.name,
+          name: p.name,
           stock_qty: Number(p.stock_qty || 0),
           min_stock: Number(p.min_stock || 0),
+          purchase_rate: Number(p.purchase_rate || 0),
+          sale_rate: Number(p.sale_rate || 0),
+          // Stock value at weighted-average cost (backend parity).
+          stock_value: round2(Number(p.stock_qty || 0) * Number(p.purchase_rate || 0)),
+          low_stock: Number(p.stock_qty || 0) < Number(p.min_stock || 0) ? 1 : 0,
         }));
     }
 
@@ -2222,14 +2881,22 @@ export async function handleCloudFallback(path, method, body) {
       const cOut = Number(r.chokar_output_kg ?? r.chokar_kg ?? 0);
       return s + Math.max(0, wIn - fOut - cOut);
     }, 0);
-    const baggedKgFromRuns = baggingRuns.reduce((s, r) => s + Number(r.flour_consumed_kg ?? (Number(r.bag_count || 0) * Number(r.bag_size_kg || 20))), 0);
+    const baggedKgFromRuns = baggingRuns.reduce((s, r) => s + Number(r.flour_consumed_kg ?? (Number(r.bag_count ?? r.bags_produced ?? 0) * Number(r.bag_size_kg || 20))), 0);
     const baggedKg = (bags20 * 20) + (bags10 * 10);
-    // Reconciled mass balance baseline (0 kg unexplained gap):
-    // Historical milled wheat 2,000 kg = 530 kg loose flour + 950 kg packed bags (60 bags) + 460 kg chokar bran + 60 kg (3%) cleaning/moisture loss.
-    const looseFlourKg = Math.max(0, 530 + milledFlour - baggedKgFromRuns);
-    const chokarTotal = 460 + millingRuns.reduce((s, r) => s + Number(r.chokar_output_kg ?? r.chokar_kg ?? 0), 0);
-    const totalLossKg = 60 + extraLossKg;
-    const totalMilledWheatKg = 2000 + extraMilledWheat;
+    // Real ledger only — no invented baselines. Loose flour/chokar are
+    // tracked on their products (CHK-FLOUR / CHK-CHOKAR) by the POST
+    // handlers below; legacy runs without those products fall back to
+    // run-derived totals starting from zero.
+    const flourProd = products.find((p) => p.sku === 'CHK-FLOUR');
+    const chokarProd = products.find((p) => p.sku === 'CHK-CHOKAR');
+    const looseFlourKg = flourProd
+      ? Math.max(0, Number(flourProd.stock_qty || 0))
+      : Math.max(0, milledFlour - baggedKgFromRuns);
+    const chokarTotal = chokarProd
+      ? Math.max(0, Number(chokarProd.stock_qty || 0))
+      : millingRuns.reduce((s, r) => s + Number(r.chokar_output_kg ?? r.chokar_kg ?? 0), 0);
+    const totalLossKg = extraLossKg;
+    const totalMilledWheatKg = extraMilledWheat;
     const wheatKg = Math.max(0, Number(wheat?.stock_qty || 0) * 50);
 
     const tk = todayKey();
@@ -2269,32 +2936,72 @@ export async function handleCloudFallback(path, method, body) {
   }
   if (cleanPath.startsWith('/api/chakki/') && m === 'POST') {
     const opType = cleanPath.replace('/api/chakki/', '');
+    const fail = (msg) => { const e = new Error(msg); e.status = 400; throw e; };
+    const prods0 = await db.products.toArray();
+    const findSku = (sku) => prods0.find((p) => p.sku === sku);
+    const ensureKgProduct = async (sku, name, category, purchase, sale) => {
+      let p = findSku(sku);
+      if (!p) {
+        p = { id: `prd_${sku.toLowerCase()}`, sku, name, category, unit: 'kg', purchase_rate: purchase, sale_rate: sale, stock_qty: 0, pack: 'chakki', is_active: true };
+        await db.products.put(p);
+        prods0.push(p);
+      }
+      return p;
+    };
     const entry = { id: `chk_${Date.now()}`, type: opType, ...(body || {}), created_at: new Date().toISOString() };
-    await db.chakki_runs.put(entry);
-    if (opType === 'milling' && Number(body?.wheat_input_kg) > 0) {
-      const prods = await db.products.toArray();
-      const wheat = prods.find((p) => p.sku === 'CHK-001');
-      if (wheat) {
-        const bagsUsed = Number(body.wheat_input_kg) / 50;
-        await db.products.update(wheat.id, { stock_qty: Math.max(0, Number(wheat.stock_qty || 0) - bagsUsed) });
+    if (opType === 'milling') {
+      const input = Number(body?.wheat_input_kg);
+      const flour = Number(body?.flour_output_kg);
+      const chokar = Number(body?.chokar_output_kg ?? 0);
+      if (!Number.isFinite(input) || !Number.isFinite(flour) || !Number.isFinite(chokar) || input <= 0 || flour <= 0 || chokar < 0) fail('Valid wheat input and flour output quantities are required');
+      if (flour + chokar > input) fail('Flour + chokar output cannot exceed wheat input (mass balance)');
+      const wheat = findSku('CHK-001');
+      const wheatKgAvail = Number(wheat?.stock_qty || 0) * 50;
+      if (wheatKgAvail < input) fail('Insufficient raw wheat stock for this milling run');
+      const flourProd = await ensureKgProduct('CHK-FLOUR', 'Loose Flour (کھلا آٹا)', 'Flour', 95, 120);
+      const chokarProd = await ensureKgProduct('CHK-CHOKAR', 'Chokar (چوکر)', 'Byproduct', 40, 50);
+      if (wheat) await db.products.update(wheat.id, { stock_qty: Math.round((Number(wheat.stock_qty || 0) - input / 50) * 100) / 100 });
+      await db.products.update(flourProd.id, { stock_qty: Math.round((Number(flourProd.stock_qty || 0) + flour) * 100) / 100 });
+      if (chokar > 0) await db.products.update(chokarProd.id, { stock_qty: Math.round((Number(chokarProd.stock_qty || 0) + chokar) * 100) / 100 });
+      entry.loss_kg = Math.max(0, input - flour - chokar);
+      entry.recovery_pct = Math.round(((flour + chokar) / input) * 10000) / 100;
+    } else if (opType === 'peesai') {
+      const wheatKg = Number(body?.wheat_received_kg ?? body?.wheat_kg ?? body?.wheat_weight_kg);
+      const rate = Number(body?.peesai_rate_per_kg ?? body?.rate ?? 0);
+      if (!Number.isFinite(wheatKg) || wheatKg <= 0) fail('Valid wheat received quantity is required');
+      const payType = body?.payment_type || 'Cash';
+      if (!['Cash', 'Wheat_Katai'].includes(payType)) fail("payment_type must be 'Cash' or 'Wheat_Katai'");
+      let katai = 0;
+      if (payType === 'Wheat_Katai') {
+        katai = body?.wheat_katai_kg === undefined || body?.wheat_katai_kg === null || body?.wheat_katai_kg === '' ? wheatKg * 0.05 : Number(body.wheat_katai_kg);
+        if (!Number.isFinite(katai) || katai < 0 || katai > wheatKg) fail('wheat_katai_kg cannot exceed wheat received');
       }
-    } else if (opType === 'peesai' && Number(body?.wheat_katai_kg) > 0) {
-      const prods = await db.products.toArray();
-      const wheat = prods.find((p) => p.sku === 'CHK-001');
-      if (wheat) {
-        const bagsEarned = Number(body.wheat_katai_kg) / 50;
-        await db.products.update(wheat.id, { stock_qty: Number(wheat.stock_qty || 0) + bagsEarned });
+      entry.wheat_received_kg = wheatKg;
+      entry.wheat_katai_kg = katai;
+      entry.flour_delivered_kg = Math.max(0, wheatKg - katai);
+      entry.total_charges = Math.round(wheatKg * (Number.isFinite(rate) ? rate : 0) * 100) / 100;
+      entry.charges = entry.total_charges;
+      entry.amount_paid = payType === 'Cash' ? entry.total_charges : 0;
+      if (katai > 0) {
+        const wheat = findSku('CHK-001');
+        if (wheat) await db.products.update(wheat.id, { stock_qty: Math.round((Number(wheat.stock_qty || 0) + katai / 50) * 100) / 100 });
       }
-    } else if (opType === 'bagging' && Number(body?.bag_count) > 0) {
+    } else if (opType === 'bagging') {
       const sz = Number(body?.bag_size_kg || 20);
+      const count = Number(body?.bag_count ?? body?.bags_produced);
+      if (!Number.isFinite(sz) || sz <= 0 || !Number.isInteger(count) || count <= 0) fail('Valid bag size and whole bags produced count are required');
+      const flourProd = await ensureKgProduct('CHK-FLOUR', 'Loose Flour (کھلا آٹا)', 'Flour', 95, 120);
+      const needed = sz * count;
+      if (Number(flourProd.stock_qty || 0) < needed) fail('Insufficient loose flour stock for this bagging run');
       const sku = sz === 10 ? 'CHK-003' : 'CHK-002';
-      const prods = await db.products.toArray();
-      const targetBag = prods.find((p) => p.sku === sku);
-      if (targetBag) {
-        const eqUnits = sku === 'CHK-002' && sz !== 20 ? (Number(body.bag_count) * sz) / 20 : Number(body.bag_count);
-        await db.products.update(targetBag.id, { stock_qty: Math.round((Number(targetBag.stock_qty || 0) + eqUnits) * 100) / 100 });
-      }
+      const targetBag = findSku(sku) || await ensureKgProduct(sku, `Atta Bag (${sz} kg)`, 'Flour Bags', sz * 95, sz * 115);
+      await db.products.update(flourProd.id, { stock_qty: Math.round((Number(flourProd.stock_qty || 0) - needed) * 100) / 100 });
+      const eqUnits = sku === 'CHK-002' && sz !== 20 ? (count * sz) / 20 : count;
+      await db.products.update(targetBag.id, { stock_qty: Math.round((Number(targetBag.stock_qty || 0) + eqUnits) * 100) / 100 });
+      entry.flour_consumed_kg = needed;
+      entry.bags_produced = count;
     }
+    await db.chakki_runs.put(entry);
     scheduleCloudSync();
     return { ok: true, id: entry.id, entry };
   }
@@ -2438,9 +3145,26 @@ export async function handleCloudFallback(path, method, body) {
     if (cleanPath === '/api/distribution/orders' && m === 'POST') {
       const cust = body?.customer_id ? await db.customers.get(body.customer_id) : null;
       const items = Array.isArray(body?.items) ? body.items : [];
-      const lineTotal = items.length > 0
-        ? items.reduce((s, it) => s + Number(it.line_total ?? it.amount ?? ((Number(it.qty || 0) * Number(it.unit_tp ?? it.rate ?? 0)) - Number(it.discount || 0))), 0)
-        : Number(body?.total || 0);
+      // Server-style recompute (parity with backend): units from
+      // cartons*pack_size+pieces (or explicit total_units/qty), line =
+      // units*unit_tp*(1-discount%), totals capped, never client-trusted.
+      const normItems = items.map((it) => {
+        const packSize = Math.max(1, Number(it.pack_size) || 1);
+        const cartons = Math.max(0, Number(it.qty_cartons) || 0);
+        const pieces = Math.max(0, Number(it.qty_pieces) || 0);
+        const units = it.total_units !== undefined && it.total_units !== null
+          ? Math.max(0, Number(it.total_units) || 0)
+          : (cartons * packSize + pieces) || Math.max(0, Number(it.qty) || 0);
+        const unitTp = Math.max(0, Number(it.unit_tp ?? it.rate ?? 0) || 0);
+        const discPct = Math.min(100, Math.max(0, Number(it.discount_percent) || 0));
+        const line_total = Math.round(units * unitTp * (1 - discPct / 100) * 100) / 100;
+        return { ...it, pack_size: packSize, qty_cartons: cartons, qty_pieces: pieces, total_units: units, unit_tp: unitTp, discount_percent: discPct, scheme_free_units: Math.max(0, Number(it.scheme_free_units) || 0), line_total };
+      });
+      const subtotal = Math.round(normItems.reduce((s, it) => s + it.line_total, 0) * 100) / 100;
+      const discount = Math.min(subtotal, Math.max(0, Number(body?.discount) || 0));
+      const schemeDiscount = Math.min(subtotal - discount, Math.max(0, Number(body?.scheme_discount) || 0));
+      const tax = Math.max(0, Number(body?.tax) || 0);
+      const total = Math.round(Math.max(0, subtotal - discount - schemeDiscount + tax) * 100) / 100;
       const ord = {
         id: `ord_${Date.now()}`,
         order_no: `ORD-${Date.now().toString().slice(-4)}`,
@@ -2450,7 +3174,12 @@ export async function handleCloudFallback(path, method, body) {
         route_area: body?.route_area || cust?.route_area || 'Main City Route',
         created_at: new Date().toISOString(),
         ...(body || {}),
-        total: Math.round(lineTotal * 100) / 100,
+        items: normItems,
+        subtotal,
+        discount,
+        scheme_discount: schemeDiscount,
+        tax,
+        total,
       };
       await db.distribution_orders.put(ord);
       scheduleCloudSync();
@@ -2458,12 +3187,25 @@ export async function handleCloudFallback(path, method, body) {
     }
     if (cleanPath.endsWith('/status') && m === 'PUT') {
       const id = cleanPath.replace('/api/distribution/orders/', '').replace('/status', '');
-      await db.distribution_orders.update(id, { status: body?.status || 'packed' });
+      const ord = await db.distribution_orders.get(id);
+      if (!ord) { const e = new Error('Order not found'); e.status = 404; throw e; }
+      const next = body?.status || 'packed';
+      if (next === 'delivered') { const e = new Error('Use the deliver endpoint to mark an order delivered (stock + khata settlement)'); e.status = 400; throw e; }
+      const transitions = { booked: ['approved', 'packed', 'cancelled'], approved: ['packed', 'cancelled'], packed: ['dispatched', 'cancelled'], dispatched: [], delivered: [], cancelled: [], visit_recorded: [] };
+      if (ord.status !== next && !(transitions[ord.status] || []).includes(next)) {
+        const e = new Error(`Cannot move order from '${ord.status}' to '${next}'`); e.status = 409; throw e;
+      }
+      await db.distribution_orders.update(id, { status: next });
       scheduleCloudSync();
       return await db.distribution_orders.get(id);
     }
     if (cleanPath.endsWith('/dispatch') && m === 'POST') {
       const id = cleanPath.replace('/api/distribution/orders/', '').replace('/dispatch', '');
+      const ord = await db.distribution_orders.get(id);
+      if (!ord) { const e = new Error('Order not found'); e.status = 404; throw e; }
+      if (!['booked', 'approved', 'packed'].includes(ord.status)) {
+        const e = new Error(`Order in status '${ord.status}' cannot be dispatched`); e.status = 409; throw e;
+      }
       await db.distribution_orders.update(id, { status: 'dispatched', dispatch_info: body || {}, dispatched_at: new Date().toISOString() });
       scheduleCloudSync();
       return await db.distribution_orders.get(id);
@@ -2471,25 +3213,59 @@ export async function handleCloudFallback(path, method, body) {
     if (cleanPath.endsWith('/deliver') && m === 'POST') {
       const id = cleanPath.replace('/api/distribution/orders/', '').replace('/deliver', '');
       const ord = await db.distribution_orders.get(id);
-      await db.distribution_orders.update(id, { status: 'delivered', delivered_at: new Date().toISOString(), ...(body || {}) });
-      if (ord?.customer_id) {
-        const due = Math.max(0, Number(ord.total || 0) - Number(body?.cash_collected || 0));
-        if (due > 0) {
-          const cust = await db.customers.get(ord.customer_id);
-          if (cust) {
-            const nextBal = Number(cust.balance || 0) + due;
-            await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal });
-            await db.customer_ledger.put({
-              id: `cl_${Date.now()}`,
-              customer_id: cust.id,
-              date: todayKey(),
-              ref: ord.order_no,
-              description: `Van Delivery (${ord.order_no})`,
-              debit: due,
-              credit: 0,
-              created_at: new Date().toISOString(),
-            });
-          }
+      if (!ord) { const e = new Error('Order not found'); e.status = 404; throw e; }
+      if (ord.status === 'delivered') { const e = new Error('Order is already marked delivered'); e.status = 400; throw e; }
+      if (!['booked', 'approved', 'packed', 'dispatched'].includes(ord.status)) {
+        const e = new Error(`Order in status '${ord.status}' cannot be delivered`); e.status = 409; throw e;
+      }
+      const total = calcDistOrderTotal(ord);
+      const paidRaw = body?.paid_amount !== undefined ? body.paid_amount : body?.cash_collected;
+      if (paidRaw !== undefined && (!Number.isFinite(Number(paidRaw)) || Number(paidRaw) < 0)) {
+        const e = new Error('paid_amount must be a non-negative number'); e.status = 400; throw e;
+      }
+      const paid = paidRaw !== undefined ? Number(paidRaw) || 0 : total;
+      // Stock availability + deduction (paid + scheme free units)
+      const items = Array.isArray(ord.items) ? ord.items : [];
+      for (const it of items) {
+        if (!it.product_id) continue;
+        const need = (Number(it.total_units ?? it.qty) || 0) + (Number(it.scheme_free_units) || 0);
+        const prod = await db.products.get(it.product_id);
+        if (prod && Number(prod.stock_qty || 0) < need) {
+          const e = new Error(`Insufficient stock for ${prod.name}: need ${need}, have ${Number(prod.stock_qty || 0)}`); e.status = 400; throw e;
+        }
+      }
+      for (const it of items) {
+        if (!it.product_id) continue;
+        const need = (Number(it.total_units ?? it.qty) || 0) + (Number(it.scheme_free_units) || 0);
+        const prod = await db.products.get(it.product_id);
+        if (prod && need > 0) await db.products.update(prod.id, { stock_qty: Math.round((Number(prod.stock_qty || 0) - need) * 100) / 100 });
+      }
+      await db.distribution_orders.update(id, { status: 'delivered', delivered_at: new Date().toISOString(), paid_amount: paid, total });
+      if (ord.customer_id) {
+        const cust = await db.customers.get(ord.customer_id);
+        if (cust) {
+          const remaining = Math.round((total - paid) * 100) / 100;
+          const nextBal = Math.round((Number(cust.balance || 0) + remaining) * 100) / 100;
+          await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal });
+          await db.customer_ledger.put({
+            id: `cl_${Date.now()}`,
+            customer_id: cust.id,
+            date: todayKey(),
+            ref: ord.order_no,
+            description: `Van Delivery (${ord.order_no})`,
+            debit: total,
+            credit: paid,
+            created_at: new Date().toISOString(),
+          });
+        }
+      }
+      if (body?.trip_id) {
+        const trip = await db.distribution_trips.get(body.trip_id);
+        if (trip) {
+          await db.distribution_trips.update(trip.id, {
+            delivered_orders: Number(trip.delivered_orders || 0) + 1,
+            total_cash_collected: Math.round((Number(trip.total_cash_collected || 0) + paid) * 100) / 100,
+          });
         }
       }
       scheduleCloudSync();
@@ -2515,6 +3291,13 @@ export async function handleCloudFallback(path, method, body) {
   if (cleanPath === '/api/sales' || cleanPath.startsWith('/api/sales/')) {
     if (cleanPath.endsWith('/return') && m === 'POST') {
       const id = cleanPath.replace('/api/sales/', '').replace('/return', '');
+      // Idempotent submit: a retried return with the same return_uuid
+      // returns the original credit note instead of refunding twice.
+      const returnUuid = body?.return_uuid ? String(body.return_uuid) : '';
+      if (returnUuid) {
+        const dup = (await db.sales_returns.toArray()).find((r) => r.return_uuid === returnUuid);
+        if (dup) return { ...dup, duplicate: true };
+      }
       const sale = await db.sales_cache.get(id);
       if (!sale) {
         const err = new Error('Sale invoice not found');
@@ -2526,46 +3309,54 @@ export async function handleCloudFallback(path, method, body) {
         err.status = 400;
         throw err;
       }
+      // A cash refund after today's close would break the counted drawer.
+      if (await db.day_closes.get(todayKey()).catch(() => null)) {
+        const err = new Error('Day already closed — returns can be processed tomorrow');
+        err.status = 400;
+        throw err;
+      }
       const reqItems = Array.isArray(body?.items) ? body.items : [];
-      const validLines = [];
-      let refundTotal = 0;
-
-      const updatedSaleItems = (sale.items || []).map((orig, idx) => {
-        const match = reqItems.find(
-          (r) =>
-            (r.line_index !== undefined && Number(r.line_index) === idx) ||
-            (String(r.product_id || '') === String(orig.product_id || '') &&
-              String(r.variant_id || '') === String(orig.variant_id || '') &&
-              String(r.name || '') === String(orig.name || ''))
-        );
-        if (!match || !(Number(match.qty) > 0)) return orig;
-        const maxAvail = Math.max(0, Number(orig.qty || 0) - Number(orig.returned_qty || 0));
-        const retQty = Math.min(maxAvail, Number(match.qty) || 0);
-        if (retQty <= 0) return orig;
-        const unitRate = Number(orig.rate || 0);
-        const lineRefund = Math.round(retQty * unitRate * 100) / 100;
-        refundTotal += lineRefund;
-        validLines.push({
-          product_id: orig.product_id,
-          variant_id: orig.variant_id || null,
-          name: orig.name || orig.product_name || 'Item',
-          qty: retQty,
-          rate: unitRate,
-          amount: lineRefund,
-          unit_multiplier: Number(orig.unit_multiplier || 1),
-          serial_no: match.serial_no || orig.serial_no || '',
-          condition: match.condition === 'damaged' ? 'damaged' : 'good',
-        });
-        return { ...orig, returned_qty: Number(orig.returned_qty || 0) + retQty };
+      const priorReturns = (await db.sales_returns.toArray()).filter((r) => String(r.sale_id) === String(sale.id));
+      const priorKhataPart = round2(priorReturns.reduce((s, r) => s + Number(r.khata_part || 0), 0));
+      const priorRefunded = round2(priorReturns.reduce((s, r) => s + Number(r.refund_total || 0), 0));
+      // Refund = NET paid value of the returned units (line discount,
+      // bill discount, promo, loyalty and tax reverse proportionally);
+      // cash refunds settle outstanding khata before cash is handed back.
+      const calc = computeRefund({
+        sale,
+        requests: reqItems,
+        priorKhataPart,
+        hasCustomer: !!sale.customer_id,
+        refundMethod: body?.refund_method === 'khata_credit' ? 'khata_credit' : 'cash',
       });
-
-      if (!validLines.length) {
+      if (!calc.lines.length || calc.refundTotal <= 0) {
         const err = new Error('Enter at least one valid return quantity');
         err.status = 400;
         throw err;
       }
+      const refundTotal = calc.refundTotal;
+      const validLines = calc.lines;
+      // Folio (table/room) sales were never paid or khata-debited: the
+      // refund reduces the folio/table bill, moving neither cash nor
+      // khata.
+      let folioPart = 0;
+      if (['table', 'room'].includes(String(sale.payment_method || '').toLowerCase())) {
+        folioPart = refundTotal;
+        calc.khataPart = 0;
+        calc.cashPart = 0;
+        calc.effectiveMethod = 'folio';
+      }
 
-      const returnNo = `RTN-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(Math.floor(Math.random() * 9000 + 1000))}`;
+      const updatedSaleItems = (sale.items || []).map((orig, idx) => {
+        const line = validLines.find((l) => l.index === idx);
+        if (!line) return orig;
+        return { ...orig, returned_qty: Number(orig.returned_qty || 0) + line.qty };
+      });
+
+      const dayTag = todayKey().replace(/-/g, '').slice(2);
+      const todayReturns = (await db.sales_returns.toArray()).filter((r) => String(r.return_no || '').startsWith(`RTN-${dayTag}-`));
+      const maxSeq = todayReturns.reduce((mx, r) => Math.max(mx, parseInt(String(r.return_no).slice(11), 10) || 0), 0);
+      const returnNo = `RTN-${dayTag}-${String(maxSeq + 1).padStart(4, '0')}`;
       const wh = sale.warehouse_id || 'wh_shop';
       for (const line of validLines) {
         if (line.condition === 'good' && line.product_id) {
@@ -2584,42 +3375,85 @@ export async function handleCloudFallback(path, method, body) {
         }
       }
 
-      const refundMethod = body?.refund_method === 'khata_credit' && sale.customer_id ? 'khata_credit' : 'cash';
-      if (refundMethod === 'khata_credit' && sale.customer_id) {
+      const refundMethod = calc.effectiveMethod;
+      let loyaltyDeducted = 0;
+      let loyaltyRestored = 0;
+      if (sale.customer_id) {
         const cust = await db.customers.get(sale.customer_id);
         if (cust) {
-          const nextBal = Math.max(0, Number(cust.balance || 0) - refundTotal);
-          await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal });
-          await db.customer_ledger.put({
-            id: `cl_${Date.now()}`,
-            customer_id: cust.id,
-            date: todayKey(),
-            ref: returnNo,
-            description: `Sales Return (${sale.invoice_no})`,
-            debit: 0,
-            credit: refundTotal,
-            note: body?.reason || '',
-            created_at: new Date().toISOString(),
+          const settings = await getSettingsMap();
+          const loyaltyRate = Number(settings.loyalty_rate || 100) || 100;
+          const adj = loyaltyReturnAdjustment({
+            total: Number(sale.total) || 0,
+            refundTotal,
+            cumRefundBefore: priorRefunded,
+            accruedPoints: Number(sale.loyalty_points_earned) > 0
+              ? Math.floor(Number(sale.loyalty_points_earned))
+              : Math.floor((Number(sale.total) || 0) / loyaltyRate),
+            redeemedPoints: Math.max(0, Number(sale.loyalty_points_redeemed) || 0),
           });
+          loyaltyDeducted = adj.deduct;
+          loyaltyRestored = adj.restore;
+          const patch = {};
+          if (calc.khataPart > 0) {
+            // Balance may go negative = advance credit the shop owes.
+            const nextBal = round2(Number(cust.balance || 0) - calc.khataPart);
+            patch.balance = nextBal;
+            patch.current_balance = nextBal;
+          }
+          if (loyaltyDeducted > 0 || loyaltyRestored > 0) {
+            patch.loyalty_points = Math.max(0, Number(cust.loyalty_points || 0) - loyaltyDeducted) + loyaltyRestored;
+          }
+          if (Object.keys(patch).length) await db.customers.update(cust.id, patch);
+          if (loyaltyDeducted > 0 || loyaltyRestored > 0) {
+            await db.loyalty_transactions.put({
+              id: `lt_${Date.now()}_adj`, customer_id: cust.id, type: 'adjust',
+              points: loyaltyRestored - loyaltyDeducted,
+              balance_after: patch.loyalty_points ?? Math.max(0, Number(cust.loyalty_points || 0)),
+              sale_id: sale.id, invoice_no: sale.invoice_no, note: 'Return adjustment',
+              created_at: new Date().toISOString(),
+            });
+          }
+          if (calc.khataPart > 0) {
+            await db.customer_ledger.put({
+              id: `cl_${Date.now()}`,
+              customer_id: cust.id,
+              date: todayKey(),
+              ref: returnNo,
+              description: `Sales Return (${sale.invoice_no})`,
+              debit: 0,
+              credit: calc.khataPart,
+              method: 'khata_credit',
+              note: body?.reason || '',
+              created_at: new Date().toISOString(),
+            });
+          }
         }
       }
 
-      const allReturned = updatedSaleItems.every((it) => Number(it.returned_qty || 0) >= Number(it.qty || 0));
       await db.sales_cache.update(sale.id, {
         items: updatedSaleItems,
-        return_status: allReturned ? 'returned' : 'partial_return',
-        returned_total: Number(sale.returned_total || 0) + refundTotal,
+        return_status: calc.allReturned ? 'returned' : 'partial_return',
+        returned_total: round2(Number(sale.returned_total || 0) + refundTotal),
+        returned_cash_total: round2(Number(sale.returned_cash_total || 0) + calc.cashPart),
+        returned_khata_total: round2(Number(sale.returned_khata_total || 0) + calc.khataPart),
       });
 
       const returnDoc = {
         id: `rtn_${Date.now()}`,
         return_no: returnNo,
+        return_uuid: returnUuid || undefined,
         sale_id: sale.id,
         invoice_no: sale.invoice_no,
         customer_id: sale.customer_id || null,
         customer_name: sale.customer_name || 'Walk-in',
-        items: validLines,
-        refund_total: Math.round(refundTotal * 100) / 100,
+        items: validLines.map(({ index, ...rest }) => rest),
+        refund_total: refundTotal,
+        khata_part: calc.khataPart,
+        cash_part: calc.cashPart,
+        folio_part: folioPart,
+        loyalty_deducted: loyaltyDeducted,
+        loyalty_restored: loyaltyRestored,
         refund_method: refundMethod,
         reason: body?.reason || 'Customer Return',
         created_at: new Date().toISOString(),
@@ -2642,6 +3476,24 @@ export async function handleCloudFallback(path, method, body) {
         err.status = 400;
         throw err;
       }
+      // A sale with returns is corrected through returns, not voiding:
+      // voiding would restore already-returned stock a second time and
+      // reverse khata amounts the returns already settled.
+      if (Number(sale.returned_total || 0) > 0) {
+        const err = new Error('This sale has returns and can no longer be voided. Process a return for the remaining items instead.');
+        err.status = 400;
+        throw err;
+      }
+      // A closed day is final: voids after close would retroactively
+      // change the counted cash (mirrors the backend guard).
+      const closes = await db.day_closes.toArray().catch(() => []);
+      const lastClose = closes.map((c) => String(c.date || '')).sort().pop() || '';
+      const saleDate = localDateKey(sale.created_at);
+      if (lastClose && saleDate && saleDate <= lastClose) {
+        const err = new Error('Day is already closed — this sale can no longer be voided. Use a reversal entry instead.');
+        err.status = 400;
+        throw err;
+      }
       await db.sales_cache.update(id, { voided: true, void_reason: body?.reason || '' });
       for (const it of sale.items || []) {
         const prod = it.product_id ? await db.products.get(it.product_id) : null;
@@ -2658,23 +3510,51 @@ export async function handleCloudFallback(path, method, body) {
           if (sr) await db.imei_serials.update(sr.id, { status: 'in_stock', invoice_no: null, customer_name: null });
         }
       }
-      // Reverse ONLY the unpaid Khata portion (due_amount)
-      const creditToReverse = Math.max(0, Number(sale.due_amount ?? 0) || 0);
-      if (sale.customer_id && creditToReverse > 0) {
+      // Reverse ONLY the unpaid Khata portion (due_amount). The balance
+      // is NOT clamped at 0: if the customer already paid the due,
+      // voiding leaves an advance credit the shop owes them. Folio
+      // (table/room) sales never debited khata, so nothing reverses.
+      const creditToReverse = ['table', 'room'].includes(String(sale.payment_method || '').toLowerCase())
+        ? 0
+        : Math.max(0, Number(sale.due_amount ?? 0) || 0);
+      if (sale.customer_id) {
         const cust = await db.customers.get(sale.customer_id);
         if (cust) {
-          const nextBal = Math.max(0, Number(cust.balance || 0) - creditToReverse);
-          await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal });
-          await db.customer_ledger.put({
-            id: `cl_${Date.now()}`,
-            customer_id: cust.id,
-            date: todayKey(),
-            ref: `VOID-${sale.invoice_no}`,
-            description: 'Sale voided',
-            debit: 0,
-            credit: creditToReverse,
-            created_at: new Date().toISOString(),
+          const settings = await getSettingsMap();
+          const loyaltyRate = Number(settings.loyalty_rate || 100) || 100;
+          const accrued = Number(sale.loyalty_points_earned) > 0
+            ? Math.floor(Number(sale.loyalty_points_earned))
+            : Math.floor((Number(sale.total) || 0) / loyaltyRate);
+          const redeemed = Math.max(0, Number(sale.loyalty_points_redeemed) || 0);
+          const nextBal = round2(Number(cust.balance || 0) - creditToReverse);
+          const nextPts = Math.max(0, Number(cust.loyalty_points || 0) - accrued) + redeemed;
+          await db.customers.update(cust.id, {
+            balance: nextBal,
+            current_balance: nextBal,
+            loyalty_points: nextPts,
           });
+          if (accrued > 0 || redeemed > 0) {
+            await db.loyalty_transactions.put({
+              id: `lt_${Date.now()}_void`, customer_id: cust.id, type: 'adjust',
+              points: redeemed - accrued, balance_after: nextPts,
+              sale_id: sale.id, invoice_no: sale.invoice_no, note: 'Sale void reversal',
+              created_at: new Date().toISOString(),
+            });
+          }
+          if (creditToReverse > 0) {
+            await db.customer_ledger.put({
+              id: `cl_${Date.now()}`,
+              customer_id: cust.id,
+              date: todayKey(),
+              ref: `VOID-${sale.invoice_no}`,
+              description: 'Sale voided',
+              note: 'Sale voided',
+              method: 'void',
+              debit: 0,
+              credit: creditToReverse,
+              created_at: new Date().toISOString(),
+            });
+          }
         }
       }
       scheduleCloudSync();
@@ -2683,30 +3563,171 @@ export async function handleCloudFallback(path, method, body) {
 
     if (m === 'POST') {
       const settings = await getSettingsMap();
+      // Duplicate submit protection: the same client_uuid (or explicit
+      // id) returns the original sale instead of double-selling.
+      const clientUuid = body?.client_uuid ? String(body.client_uuid) : '';
+      if (clientUuid) {
+        const dup = (await db.sales_cache.toArray()).find((s) => s.client_uuid === clientUuid);
+        if (dup) return { ...dup, duplicate: true };
+      }
+      if (body?.id) {
+        const dup = await db.sales_cache.get(body.id).catch(() => null);
+        if (dup) return { ...dup, duplicate: true };
+      }
+      // Day-close guard (mirrors the backend): no new sales once today
+      // is closed.
+      if (await db.day_closes.get(todayKey()).catch(() => null)) {
+        const err = new Error('Day already closed');
+        err.status = 400;
+        throw err;
+      }
+
+      // Totals are RECOMPUTED from the items (never trusted from the
+      // body): line discounts apply, the bill discount is capped at
+      // subtotal-line-discounts, promo/loyalty are capped at what
+      // remains, and every amount is rounded to paisa — exactly like
+      // the backend saleService.
+      const rawItems = Array.isArray(body?.items) ? body.items : [];
+      if (!rawItems.length) {
+        const err = new Error('At least one item is required');
+        err.status = 400;
+        throw err;
+      }
+      for (const it of rawItems) {
+        const q = Number(it?.qty);
+        const r = Number(it?.rate);
+        if (!Number.isFinite(q) || q <= 0 || !Number.isFinite(r) || r < 0) {
+          const err = new Error('Each item needs qty > 0 and rate >= 0');
+          err.status = 400;
+          throw err;
+        }
+        if (!(it?.product_id || it?.id)) {
+          const err = new Error('Each item needs a product_id');
+          err.status = 400;
+          throw err;
+        }
+      }
+      // Loyalty redemption: whole points, value from settings, capped
+      // by the customer's balance and the remaining bill base.
+      let loyaltyPointsRedeemed = Math.max(0, Math.floor(Number(body?.loyalty_points_redeemed) || 0));
+      let loyaltyDiscount = 0;
+      let redeemCustomer = null;
+      if (loyaltyPointsRedeemed > 0 && body?.customer_id && settings.loyalty_enabled !== 'false') {
+        redeemCustomer = await db.customers.get(body.customer_id).catch(() => null);
+        if (redeemCustomer) {
+          const pointValue = Number(settings.loyalty_point_value || 1) || 1;
+          const stage = computeSaleTotals(rawItems, { discount: body?.discount, promoDiscount: body?.promo_discount, tax: body?.tax });
+          const maxAllowed = Math.max(0, stage.afterLine - stage.discount - stage.promoDiscount);
+          const minRedeem = Math.max(0, Math.floor(Number(settings.loyalty_min_redeem || 0)) || 0);
+          const clamped = loyaltyRedeem(loyaltyPointsRedeemed, redeemCustomer.loyalty_points, pointValue, maxAllowed, minRedeem);
+          loyaltyPointsRedeemed = clamped.points;
+          loyaltyDiscount = clamped.discount;
+        } else {
+          loyaltyPointsRedeemed = 0;
+        }
+      } else {
+        loyaltyPointsRedeemed = 0;
+      }
+      const totals = computeSaleTotals(rawItems, {
+        discount: body?.discount,
+        promoDiscount: body?.promo_discount,
+        loyaltyDiscount,
+        tax: body?.tax,
+      });
+      const { subtotal, total } = totals;
+
+      // Stock feasibility for plain products (aggregate base units);
+      // variant stock handling stays with the variant-stock owner.
+      const warehouseId = body?.warehouse_id || 'wh_shop';
+      const demand = new Map();
+      for (const item of rawItems) {
+        if (item.variant_id) continue;
+        const pid = item.product_id || item.id;
+        const mult = Math.max(1, Number(item.unit_multiplier) || 1);
+        demand.set(pid, (demand.get(pid) || 0) + Number(item.qty) * mult);
+      }
+      for (const [pid, need] of demand) {
+        const p = await db.products.get(pid).catch(() => null);
+        if (p && need > Number(p.stock_qty || 0)) {
+          const err = new Error(`Insufficient stock for "${p.name || pid}": requested ${need}, available ${Number(p.stock_qty || 0)}`);
+          err.status = 400;
+          throw err;
+        }
+      }
+
+      // Payment math mirrors the backend: split rows must sum to the
+      // total, credit/khata is fully due, any due requires a customer,
+      // and paid can never exceed the total.
+      const payment = computePayments({
+        total,
+        paymentMethod: body?.payment_method || 'cash',
+        tendered: body?.tendered !== undefined && body?.tendered !== null ? Number(body.tendered) : null,
+        paidAmountInput: body?.paid_amount !== undefined && body?.paid_amount !== null ? Number(body.paid_amount) : null,
+        split: body?.split,
+        hasCustomer: !!body?.customer_id,
+      });
+      const paidAmt = payment.paidAmount;
+      const dueAmt = payment.dueAmount;
+
+      // Credit-limit block (settings.block_over_credit), backend
+      // parity: a due that would push the customer past their limit
+      // is refused before anything is written. An advance (negative
+      // balance) counts in the customer's favour.
+      if (body?.customer_id && dueAmt > 0 && String(settings.block_over_credit || '0') === '1') {
+        const cust = redeemCustomer || (await db.customers.get(body.customer_id).catch(() => null));
+        if (cust) {
+          const limit = Number(cust.credit_limit) || 0;
+          const bal = Number(cust.balance ?? cust.current_balance ?? 0) || 0;
+          if (bal + dueAmt > limit) {
+            const err = new Error(`Credit limit exceeded for "${cust.name}" (Credit limit: ${limit}, Current Due: ${bal}, New Due: ${dueAmt})`);
+            err.status = 400;
+            throw err;
+          }
+        }
+      }
+      const tenderedAmt = body?.tendered !== undefined && body?.tendered !== null ? round2(Math.max(0, Number(body.tendered) || 0)) : paidAmt;
+      // Change is cash handed back — only a cash overpay produces it.
+      const changeAmt = payment.method === 'cash' ? round2(Math.max(0, tenderedAmt - total)) : 0;
+
       const localTag = todayKey().replace(/-/g, '');
       const existingToday = (await db.sales_cache.toArray().catch(() => []))
         .filter((x) => String(x.invoice_no || '').startsWith(`INV-${localTag}-`));
-      const nextSeq = String(existingToday.length + 1).padStart(4, '0');
-      const invNo = body?.invoice_no || `INV-${localTag}-${nextSeq}`;
-      const subtotal = Number(body?.subtotal ?? (body?.items || []).reduce((s, x) => s + Number(x.qty || 0) * Number(x.rate || 0), 0)) || 0;
-      const total = Number(body?.total ?? Math.max(0, subtotal - Number(body?.discount || 0) - Number(body?.promo_discount || 0) + Number(body?.tax || 0))) || 0;
-      const paidAmt = Number(body?.paid_amount ?? (body?.payment_method === 'khata' ? 0 : total)) || 0;
-      const dueAmt = Math.max(0, Number(body?.due_amount ?? (total - paidAmt)) || 0);
-      const warehouseId = body?.warehouse_id || 'wh_shop';
+      const maxSeq = existingToday.reduce((mx, x) => Math.max(mx, parseInt(String(x.invoice_no).slice(13), 10) || 0), 0);
+      const invNo = body?.invoice_no || `INV-${localTag}-${String(maxSeq + 1).padStart(4, '0')}`;
       const fbrEnabled = settings.fbr_enabled === '1' || settings.fbr_enabled === 'true' || Boolean(settings.fbr_pos_id);
 
       const sale = {
         ...body,
         id: body?.id || `sl_${Date.now()}`,
+        client_uuid: clientUuid || undefined,
         invoice_no: invNo,
-        items: await Promise.all((body?.items || []).map(async (it) => {
+        items: await Promise.all(rawItems.map(async (it, idx) => {
           const p = it.product_id ? await db.products.get(it.product_id) : null;
-          return { ...it, cost_rate: Number(it.cost_rate ?? p?.purchase_rate ?? 0) };
+          const line = totals.lines[idx];
+          return {
+            ...it,
+            qty: line.qty,
+            rate: line.rate,
+            line_discount: line.line_discount,
+            total: line.net,
+            cost_rate: Number(it.cost_rate ?? p?.purchase_rate ?? 0),
+          };
         })),
         subtotal,
+        line_discount_total: totals.lineDiscountTotal,
+        discount: totals.discount,
+        promo_discount: totals.promoDiscount,
+        loyalty_discount: totals.loyaltyDiscount,
+        loyalty_points_redeemed: loyaltyPointsRedeemed,
+        tax: totals.tax,
         total,
+        payment_method: payment.method,
+        payments: payment.payments,
+        tendered: tenderedAmt,
+        change: changeAmt,
         paid_amount: paidAmt,
         due_amount: dueAmt,
+        returned_total: 0,
         warehouse_id: warehouseId,
         fbr_pos_id: fbrEnabled ? (settings.fbr_pos_id || '') : undefined,
         fbr_invoice_no: fbrEnabled && settings.fbr_pos_id ? `${settings.fbr_pos_id}-${Date.now().toString().slice(-6)}` : undefined,
@@ -2811,31 +3832,31 @@ export async function handleCloudFallback(path, method, body) {
               }
             }
           }
-          if (item.serial_no) {
-            const sr = await db.imei_serials.where('serial_no').equals(item.serial_no).first();
-            if (sr) {
-              await db.imei_serials.update(sr.id, {
-                status: 'sold',
-                invoice_no: invNo,
-                customer_name: body?.customer_name || 'Walk-in',
-                sold_at: sale.created_at,
-              });
-            } else if (pid) {
-              const prod = await db.products.get(pid);
-              await db.imei_serials.put({
-                id: `ser_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-                product_id: pid,
-                product_name: prod?.name || item.name || 'Item',
-                serial_no: item.serial_no,
-                warehouse_id: warehouseId,
-                warranty_months: Number(prod?.warranty_months || 12),
-                status: 'sold',
-                invoice_no: invNo,
-                customer_name: body?.customer_name || 'Walk-in',
-                sold_at: sale.created_at,
-                created_at: sale.created_at,
-              });
-            }
+        }
+        if (item.serial_no) {
+          const sr = await db.imei_serials.where('serial_no').equals(item.serial_no).first();
+          if (sr) {
+            await db.imei_serials.update(sr.id, {
+              status: 'sold',
+              invoice_no: invNo,
+              customer_name: body?.customer_name || 'Walk-in',
+              sold_at: sale.created_at,
+            });
+          } else if (pid) {
+            const prod = await db.products.get(pid);
+            await db.imei_serials.put({
+              id: `ser_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              product_id: pid,
+              product_name: prod?.name || item.name || 'Item',
+              serial_no: item.serial_no,
+              warehouse_id: warehouseId,
+              warranty_months: Number(prod?.warranty_months || 12),
+              status: 'sold',
+              invoice_no: invNo,
+              customer_name: body?.customer_name || 'Walk-in',
+              sold_at: sale.created_at,
+              created_at: sale.created_at,
+            });
           }
         }
       }
@@ -2851,23 +3872,20 @@ export async function handleCloudFallback(path, method, body) {
       }
 
       if (body?.customer_id) {
-        const cust = await db.customers.get(body.customer_id);
+        const cust = redeemCustomer || (await db.customers.get(body.customer_id));
         if (cust) {
-          // Loyalty: clamp redemption to balance/bill/min-redeem, write the
-          // earn+redeem ledger with running balance (mirrors backend).
+          // Loyalty ledger (advanced) over the sweep's recomputed totals:
+          // loyaltyPointsRedeemed was clamped pre-persist (balance, bill,
+          // enabled, min-redeem); write earn+redeem rows with running
+          // balance and stamp the sale, mirroring the backend.
           const loyaltyEnabled = settings.loyalty_enabled !== 'false';
-          const pointValue = Number(settings.loyalty_point_value || 1) || 1;
-          const minRedeem = Number(settings.loyalty_min_redeem || 0) || 0;
-          let bal = Math.max(0, Number(cust.loyalty_points || 0));
-          let redeemedPts = 0;
+          let bal = Math.max(0, Math.floor(Number(cust.loyalty_points || 0)));
           let earnedPts = 0;
           if (loyaltyEnabled) {
-            const clamped = loyaltyRedeem(body?.loyalty_points_redeemed || 0, bal, pointValue, total + Number(body?.loyalty_discount || 0), minRedeem);
-            redeemedPts = clamped.points;
-            if (redeemedPts > 0) {
-              bal = Math.max(0, bal - redeemedPts);
+            if (loyaltyPointsRedeemed > 0) {
+              bal = Math.max(0, bal - loyaltyPointsRedeemed);
               await db.loyalty_transactions.put({
-                id: `lt_${Date.now()}_r`, customer_id: cust.id, type: 'redeem', points: -redeemedPts,
+                id: `lt_${Date.now()}_r`, customer_id: cust.id, type: 'redeem', points: -loyaltyPointsRedeemed,
                 balance_after: bal, sale_id: sale.id, invoice_no: invNo, note: 'POS redemption',
                 created_at: sale.created_at,
               });
@@ -2883,18 +3901,22 @@ export async function handleCloudFallback(path, method, body) {
                 created_at: sale.created_at,
               });
             }
-            await db.sales_cache.update(sale.id, { loyalty_points_earned: earnedPts, loyalty_points_redeemed: redeemedPts });
+            await db.sales_cache.update(sale.id, { loyalty_points_earned: earnedPts, loyalty_points_redeemed: loyaltyPointsRedeemed });
+            sale.loyalty_points_earned = earnedPts;
           }
-          const nextBal = Number(cust.balance || 0) + dueAmt;
+          // Table/room charges are folio receivables: loyalty applies
+          // but khata is not debited (the folio settles later).
+          const folioReceivable = payment.method === 'table' || payment.method === 'room';
+          const nextBal = folioReceivable ? Number(cust.balance || 0) : round2(Number(cust.balance || 0) + dueAmt);
           await db.customers.update(cust.id, { balance: nextBal, current_balance: nextBal, loyalty_points: bal });
 
-          if (dueAmt > 0) {
+          if (dueAmt > 0 && !folioReceivable) {
             await db.customer_ledger.put({
               id: `cl_${Date.now()}`,
               customer_id: cust.id,
               date: todayKey(),
               ref: invNo,
-              description: `POS Sale (${body.payment_method || 'khata'})`,
+              description: `POS Sale (${payment.method})`,
               debit: dueAmt,
               credit: 0,
               created_at: sale.created_at,
@@ -3020,42 +4042,82 @@ export async function handleCloudFallback(path, method, body) {
   }
 
   // 22B. Database Backup Export & Restore
+  // Mirrors the backend contract: credential hashes never leave in an
+  // export, users are never restored (live credentials are preserved),
+  // secret settings are dropped, and settings travel as rows so a
+  // fallback backup restores on the backend and vice versa.
   if (cleanPath === '/api/backup/export') {
     const tables = {};
     for (const key of SYNC_TABLE_KEYS) {
       if (!db[key]) continue;
       if (key === 'settings') {
         const srows = await db.settings.toArray();
-        tables.settings = srows.reduce((acc, r) => {
-          acc[r.key] = r.value;
-          return acc;
-        }, {});
+        tables.settings = srows.map((r) => ({
+          key: r.key,
+          value: isSecretFallbackSettingKey(r.key) ? '' : r.value,
+        }));
+      } else if (key === 'users') {
+        tables.users = (await db.users.toArray()).map((u) => {
+          const { pin, pin_hash, password, password_hash, password_salt, ...rest } = u;
+          return rest;
+        });
       } else {
         tables[key] = await db[key].toArray();
       }
     }
-    return { ok: true, app: 'shopigo', exported_at: new Date().toISOString(), tables };
+    return { ok: true, app: 'shopigo', exported_at: new Date().toISOString(), tenant_id: getShopigoTenantDomain(), tables };
   }
 
   if (cleanPath === '/api/backup/restore' && m === 'POST') {
-    const tables = body?.tables || body || {};
+    const rawTables = body?.tables;
+    if (!rawTables || typeof rawTables !== 'object' || Array.isArray(rawTables)) {
+      const err = new Error('Invalid backup file: tables object missing');
+      err.status = 400;
+      throw err;
+    }
+    const dryRun = Boolean(body?.dry_run);
+    const tables = { ...rawTables };
+    if (tables.settings && typeof tables.settings === 'object' && !Array.isArray(tables.settings)) {
+      tables.settings = Object.entries(tables.settings).map(([key, value]) => ({ key, value }));
+    }
     let restored_rows = 0;
+    const report = {};
     for (const [key, val] of Object.entries(tables)) {
       if (!db[key]) continue;
-      if (key === 'settings' && val && typeof val === 'object' && !Array.isArray(val)) {
-        const entries = Object.entries(val).map(([k, v]) => ({ key: k, value: v }));
-        if (entries.length) {
-          await db.settings.bulkPut(entries);
-          restored_rows += entries.length;
-        }
-      } else if (Array.isArray(val)) {
-        await db[key].clear();
-        if (val.length) await db[key].bulkPut(val);
-        restored_rows += val.length;
+      if (key === 'users') {
+        // Credentials are preserved: restoring users would wipe PINs
+        // and passwords (exports carry none).
+        report.users = { inserted: 0, failed: 0, skipped: 'users are not restored' };
+        continue;
       }
+      if (!Array.isArray(val)) {
+        report[key] = { inserted: 0, failed: 0, skipped: 'not an array' };
+        continue;
+      }
+      let rows = val.filter((r) => r && typeof r === 'object');
+      if (key === 'settings') {
+        rows = rows.filter((r) => !isSecretFallbackSettingKey(r.key));
+      }
+      if (!dryRun) {
+        if (key === 'settings') {
+          // Replace non-secret settings; live secrets survive.
+          const live = await db.settings.toArray();
+          const keep = live.filter((r) => isSecretFallbackSettingKey(r.key) && r.value);
+          await db.settings.clear();
+          if (keep.length) await db.settings.bulkPut(keep);
+          if (rows.length) await db.settings.bulkPut(rows);
+        } else {
+          await db[key].clear();
+          if (rows.length) await db[key].bulkPut(rows);
+        }
+      }
+      report[key] = { inserted: rows.length, failed: val.length - rows.length };
+      restored_rows += rows.length;
     }
-    scheduleCloudSync();
-    return { ok: true, restored_rows };
+    if (!dryRun) scheduleCloudSync();
+    return dryRun
+      ? { ok: true, dry_run: true, would_restore_rows: restored_rows, tables: report }
+      : { ok: true, restored_rows, tables: report };
   }
 
   // 22C. AI Key Verification Endpoint
@@ -3091,18 +4153,319 @@ export async function handleCloudFallback(path, method, body) {
     return { ok: true, model: 'gemini-2.5-flash', latency_ms: Math.round(performance.now() - t0) };
   }
 
+  // 22C. Staff (employees/attendance/payroll) + Appointments — SaaS parity
+  if (cleanPath === '/api/employees' || cleanPath.startsWith('/api/employees/')) {
+    const empId = cleanPath.replace('/api/employees/', '');
+    if (cleanPath === '/api/employees' && m === 'GET') {
+      const rows = (await db.employees.toArray()).filter((e) => e.is_active !== false);
+      return rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    }
+    if (cleanPath === '/api/employees' && m === 'POST') {
+      if (!body?.name || !String(body.name).trim()) { const e = new Error('name is required'); e.status = 400; throw e; }
+      const emp = {
+        id: `emp_${Date.now()}`,
+        name: String(body.name).trim(),
+        role: body.role || null,
+        branch: body.branch || null,
+        phone: body.phone || null,
+        salary: Math.max(0, Number(body.salary) || 0),
+        employee_code: body.employee_code || null,
+        blood_group: body.blood_group || null,
+        emergency_contact: body.emergency_contact || null,
+        photo_url: body.photo_url || null,
+        assigned_route: body.assigned_route || null,
+        commission_rate: Math.max(0, Number(body.commission_rate) || 0),
+        monthly_target: Math.max(0, Number(body.monthly_target) || 0),
+        vehicle_type: body.vehicle_type || null,
+        vehicle_no: body.vehicle_no || null,
+        is_active: true,
+        created_at: new Date().toISOString(),
+      };
+      await db.employees.put(emp);
+      scheduleCloudSync();
+      return emp;
+    }
+    if (m === 'PUT') {
+      const cur = await db.employees.get(empId);
+      if (!cur) { const e = new Error('Employee not found'); e.status = 404; throw e; }
+      const patch = { ...cur };
+      for (const f of ['name', 'role', 'branch', 'phone', 'employee_code', 'blood_group', 'emergency_contact', 'photo_url', 'assigned_route', 'vehicle_type', 'vehicle_no']) {
+        if (body?.[f] !== undefined) patch[f] = body[f] || null;
+      }
+      for (const f of ['salary', 'commission_rate', 'monthly_target']) {
+        if (body?.[f] !== undefined) patch[f] = Math.max(0, Number(body[f]) || 0);
+      }
+      if (body?.is_active !== undefined) patch.is_active = !!body.is_active;
+      await db.employees.put(patch);
+      scheduleCloudSync();
+      return patch;
+    }
+    if (m === 'DELETE') {
+      const cur = await db.employees.get(empId);
+      if (!cur) { const e = new Error('Employee not found'); e.status = 404; throw e; }
+      await db.employees.update(empId, { is_active: false });
+      scheduleCloudSync();
+      return { ok: true, id: empId };
+    }
+    const one = await db.employees.get(empId);
+    if (!one) { const e = new Error('Employee not found'); e.status = 404; throw e; }
+    return one;
+  }
+  if (cleanPath === '/api/attendance') {
+    const ATT_STATUSES = ['present', 'absent', 'late', 'half_day', 'leave'];
+    if (m === 'GET') {
+      const date = params.get('date') || todayKey();
+      const [emps, rows] = await Promise.all([db.employees.toArray(), db.attendance.where('date').equals(date).toArray()]);
+      const byEmp = new Map(rows.map((r) => [String(r.employee_id), r.status]));
+      return {
+        date,
+        records: emps.filter((e) => e.is_active !== false).map((e) => ({ id: e.id, name: e.name, role: e.role, branch: e.branch, status: byEmp.get(String(e.id)) || null })),
+      };
+    }
+    if (m === 'POST') {
+      const date = body?.date;
+      const records = Array.isArray(body?.records) ? body.records : [];
+      if (!date || !records.length) { const e = new Error('date and records are required'); e.status = 400; throw e; }
+      for (const rec of records) {
+        const emp = await db.employees.get(rec.employee_id);
+        if (!emp || emp.is_active === false) { const e = new Error(`Employee #${rec.employee_id} not found or inactive`); e.status = 400; throw e; }
+        if (rec.status && !ATT_STATUSES.includes(rec.status)) { const e = new Error(`status must be one of: ${ATT_STATUSES.join(', ')}`); e.status = 400; throw e; }
+      }
+      for (const rec of records) {
+        await db.attendance.put({ id: `att_${rec.employee_id}_${date}`, employee_id: rec.employee_id, date, status: rec.status || 'present' });
+      }
+      scheduleCloudSync();
+      return { ok: true, date, count: records.length };
+    }
+  }
+  if (cleanPath === '/api/payroll' || cleanPath.startsWith('/api/payroll/')) {
+    const monthOf = () => todayKey().slice(0, 7);
+    const commissionFor = async (empId, month) => {
+      const appts = await db.appointments.toArray();
+      const sum = appts
+        .filter((a) => String(a.staff_id) === String(empId) && String(a.date || '').startsWith(month) && ['done', 'completed'].includes(a.status))
+        .reduce((s, a) => s + (Number(a.price) || 0) * (Number(a.commission_pct) || 0) / 100, 0);
+      return Math.round(sum * 100) / 100;
+    };
+    if (cleanPath === '/api/payroll' && m === 'GET') {
+      const month = params.get('month') || monthOf();
+      const [rows, emps] = await Promise.all([db.payroll.where('month').equals(month).toArray(), db.employees.toArray()]);
+      const byId = new Map(emps.map((e) => [String(e.id), e]));
+      return { month, records: rows.map((r) => ({ ...r, employee_name: byId.get(String(r.employee_id))?.name || '', role: byId.get(String(r.employee_id))?.role || null })) };
+    }
+    if (cleanPath === '/api/payroll' && m === 'POST') {
+      const month = body?.month || monthOf();
+      if (!/^\d{4}-\d{2}$/.test(month)) { const e = new Error('month must be YYYY-MM'); e.status = 400; throw e; }
+      const [emps, existing, attRows] = await Promise.all([
+        db.employees.toArray(),
+        db.payroll.where('month').equals(month).toArray(),
+        db.attendance.toArray(),
+      ]);
+      const have = new Set(existing.map((r) => String(r.employee_id)));
+      const [yy, mm] = month.split('-').map(Number);
+      const dim = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+      let created = 0;
+      for (const emp of emps.filter((e) => e.is_active !== false)) {
+        if (have.has(String(emp.id))) continue;
+        const basic = Math.max(0, Number(emp.salary) || 0);
+        let absentDays = 0;
+        for (const r of attRows.filter((a) => String(a.employee_id) === String(emp.id) && String(a.date).startsWith(month))) {
+          if (r.status === 'absent') absentDays += 1;
+          if (r.status === 'half_day') absentDays += 0.5;
+        }
+        const deductions = Math.min(basic, Math.round((basic / dim) * absentDays * 100) / 100);
+        const commission = await commissionFor(emp.id, month);
+        const net = Math.max(0, Math.round((basic - deductions + commission) * 100) / 100);
+        await db.payroll.put({ id: `pay_${emp.id}_${month}`, employee_id: emp.id, month, basic, deductions, commission, net, paid: false, created_at: new Date().toISOString() });
+        created++;
+      }
+      scheduleCloudSync();
+      return { ok: true, month, created };
+    }
+    if (m === 'PUT') {
+      const pid = cleanPath.replace('/api/payroll/', '');
+      const row = await db.payroll.get(pid);
+      if (!row) { const e = new Error('Payroll record not found'); e.status = 404; throw e; }
+      if (body?.deductions !== undefined && (!Number.isFinite(Number(body.deductions)) || Number(body.deductions) < 0)) {
+        const e = new Error('deductions must be a non-negative number'); e.status = 400; throw e;
+      }
+      const basic = Number(row.basic) || 0;
+      const deductions = Math.min(basic, body?.deductions === undefined ? Number(row.deductions) || 0 : Number(body.deductions) || 0);
+      const commission = await commissionFor(row.employee_id, row.month);
+      const net = Math.max(0, Math.round((basic - deductions + commission) * 100) / 100);
+      const paid = body?.paid === undefined ? !!row.paid : !!body.paid;
+      await db.payroll.update(pid, { deductions, commission, net, paid });
+      if (paid && !row.paid && net > 0) {
+        const emp = await db.employees.get(row.employee_id);
+        await db.expenses.put({
+          id: `exp_sal_${pid}`,
+          date: todayKey(),
+          category: 'Salary',
+          amount: net,
+          note: `Salary ${row.month}`,
+          voucher_no: `SAL-${row.month}-${row.employee_id}`,
+          payment_mode: 'cash',
+          paid_to: emp?.name || 'Staff',
+          created_at: new Date().toISOString(),
+        });
+      }
+      scheduleCloudSync();
+      return { ok: true, id: pid, deductions, commission, net, paid: paid ? 1 : 0 };
+    }
+  }
+  if (cleanPath === '/api/appointments' || cleanPath.startsWith('/api/appointments/')) {
+    const APPT_STATUSES = ['booked', 'confirmed', 'done', 'completed', 'cancelled', 'no_show'];
+    const shape = (a) => ({
+      ...a,
+      service_name: a.service,
+      employee_id: a.staff_id,
+      customer_phone: a.phone,
+      price: Number(a.price) || 0,
+      duration_min: Number(a.duration_min) || 30,
+      commission_pct: Number(a.commission_pct) || 0,
+      commission_amount: Math.round((Number(a.price) || 0) * (Number(a.commission_pct) || 0)) / 100,
+      walkin: !!a.walkin,
+    });
+    const toMin = (t) => { const mm = String(t || '').match(/^(\d{2}):(\d{2})/); return mm ? Number(mm[1]) * 60 + Number(mm[2]) : null; };
+    const conflict = async (staffId, date, time, dur, excludeId) => {
+      if (!staffId || !date || !time) return false;
+      const s = toMin(time); if (s === null) return false;
+      const e = s + (Number(dur) || 30);
+      const rows = await db.appointments.where('date').equals(date).toArray();
+      return rows.some((r) => {
+        if (String(r.staff_id) !== String(staffId)) return false;
+        if (excludeId && String(r.id) === String(excludeId)) return false;
+        if (['cancelled', 'no_show'].includes(r.status)) return false;
+        const rs = toMin(r.time); if (rs === null) return false;
+        return s < rs + (Number(r.duration_min) || 30) && rs < e;
+      });
+    };
+    const moneyOk = (b) => {
+      const price = b?.price === undefined ? 0 : Number(b.price);
+      const dur = b?.duration_min === undefined ? 30 : Number(b.duration_min);
+      const pct = b?.commission_pct === undefined ? 0 : Number(b.commission_pct);
+      if (!Number.isFinite(price) || price < 0) return 'price must be a non-negative number';
+      if (!Number.isFinite(dur) || dur <= 0 || dur > 1440) return 'duration_min must be 1-1440';
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) return 'commission_pct must be 0-100';
+      return null;
+    };
+    if (cleanPath === '/api/appointments' && m === 'GET') {
+      const date = params.get('date') || todayKey();
+      const [rows, emps] = await Promise.all([db.appointments.where('date').equals(date).toArray(), db.employees.toArray()]);
+      const byId = new Map(emps.map((e) => [String(e.id), e.name]));
+      const data = rows
+        .sort((a, b2) => String(a.time || '').localeCompare(String(b2.time || '')))
+        .map((r) => ({ ...shape(r), staff_name: byId.get(String(r.staff_id)) || null }));
+      return { date, data };
+    }
+    if (cleanPath === '/api/appointments' && m === 'POST') {
+      const date = body?.date;
+      if (!date) { const e = new Error('date is required'); e.status = 400; throw e; }
+      if (!body?.customer_name || !String(body.customer_name).trim()) { const e = new Error('customer_name is required'); e.status = 400; throw e; }
+      const bad = moneyOk(body);
+      if (bad) { const e = new Error(bad); e.status = 400; throw e; }
+      const staffId = body.staff_id ?? body.employee_id ?? null;
+      if (staffId) {
+        const emp = await db.employees.get(staffId);
+        if (!emp) { const e = new Error('Staff member not found'); e.status = 400; throw e; }
+        if (await conflict(staffId, date, body.time, body.duration_min)) {
+          const e = new Error('Staff member already has an appointment at this time'); e.status = 409; throw e;
+        }
+      }
+      const appt = {
+        id: `appt_${Date.now()}`,
+        date,
+        time: body.time || null,
+        service: body.service ?? body.service_name ?? null,
+        staff_id: staffId,
+        customer_name: String(body.customer_name).trim(),
+        phone: body.phone ?? body.customer_phone ?? null,
+        status: 'booked',
+        price: Number(body.price) || 0,
+        duration_min: Number(body.duration_min) || 30,
+        commission_pct: Number(body.commission_pct) || 0,
+        walkin: !!body.walkin,
+        created_at: new Date().toISOString(),
+      };
+      await db.appointments.put(appt);
+      scheduleCloudSync();
+      return { id: appt.id, appointment: shape(appt) };
+    }
+    if (m === 'PUT') {
+      const aid = cleanPath.replace('/api/appointments/', '');
+      const cur = await db.appointments.get(aid);
+      if (!cur) { const e = new Error('Appointment not found'); e.status = 404; throw e; }
+      if (body?.status && !APPT_STATUSES.includes(body.status)) { const e = new Error(`status must be one of: ${APPT_STATUSES.join(', ')}`); e.status = 400; throw e; }
+      const bad = moneyOk(body || {});
+      if ((body?.price !== undefined || body?.duration_min !== undefined || body?.commission_pct !== undefined) && bad) { const e = new Error(bad); e.status = 400; throw e; }
+      const next = { ...cur };
+      if (body?.date !== undefined) next.date = body.date;
+      if (body?.time !== undefined) next.time = body.time;
+      const svc = body?.service !== undefined ? body.service : body?.service_name;
+      if (svc !== undefined) next.service = svc;
+      const sid = body?.staff_id !== undefined ? body.staff_id : body?.employee_id;
+      if (sid !== undefined) next.staff_id = sid || null;
+      if (body?.customer_name !== undefined) next.customer_name = body.customer_name;
+      const ph = body?.phone !== undefined ? body.phone : body?.customer_phone;
+      if (ph !== undefined) next.phone = ph;
+      if (body?.price !== undefined) next.price = Number(body.price) || 0;
+      if (body?.duration_min !== undefined) next.duration_min = Number(body.duration_min) || 30;
+      if (body?.commission_pct !== undefined) next.commission_pct = Number(body.commission_pct) || 0;
+      if (body?.status !== undefined) {
+        next.status = body.status;
+        if (['done', 'completed'].includes(body.status)) next.completed_at = new Date().toISOString();
+      }
+      if (!['cancelled', 'no_show'].includes(next.status) && await conflict(next.staff_id, next.date, next.time, next.duration_min, aid)) {
+        const e = new Error('Staff member already has an appointment at this time'); e.status = 409; throw e;
+      }
+      await db.appointments.put(next);
+      scheduleCloudSync();
+      return { ok: true, appointment: shape(next) };
+    }
+  }
+
   // 22D. Role Permissions Matrix & Factory Reset
   if (cleanPath === '/api/roles/permissions') {
+    // Defaults mirror backend DEFAULT_PERMISSIONS exactly (manager gets
+    // settings too; cashier/order_booker/distributor start with none) —
+    // the two modes must not grant different powers.
     const defaultMatrix = {
-      manager: { discount: true, void: true, refund: true, reports: true, settings: false },
-      cashier: { discount: true, void: false, refund: false, reports: false, settings: false },
-      order_booker: { discount: true, void: false, refund: false, reports: false, settings: false },
-      distributor: { discount: false, void: false, refund: false, reports: true, settings: false },
+      manager: { discount: true, void: true, refund: true, reports: true, settings: true },
+      cashier: { discount: false, void: false, refund: false, reports: false, settings: false },
+      order_booker: { discount: false, void: false, refund: false, reports: false, settings: false },
+      distributor: { discount: false, void: false, refund: false, reports: false, settings: false },
     };
     if (m === 'PUT' && body?.matrix) {
-      await db.settings.put({ key: 'roles_permissions_matrix', value: JSON.stringify(body.matrix) });
+      const KNOWN = ['discount', 'void', 'refund', 'reports', 'settings', 'write-off'];
+      const clean = {};
+      for (const [role, perms] of Object.entries(body.matrix)) {
+        if (!Object.prototype.hasOwnProperty.call(defaultMatrix, role) && role !== 'admin') {
+          const err = new Error(`Invalid permissions matrix: unknown role: ${role}`);
+          err.status = 400;
+          throw err;
+        }
+        const list = Array.isArray(perms)
+          ? perms
+          : perms && typeof perms === 'object'
+            ? Object.keys(perms).filter((k) => !!perms[k])
+            : null;
+        if (!list) {
+          const err = new Error(`Invalid permissions matrix: permissions for role ${role} must be an array or object`);
+          err.status = 400;
+          throw err;
+        }
+        for (const p of list) {
+          if (!KNOWN.includes(String(p))) {
+            const err = new Error(`Invalid permissions matrix: unknown permission: ${p}`);
+            err.status = 400;
+            throw err;
+          }
+        }
+        clean[role] = Object.fromEntries(KNOWN.map((k) => [k, list.map(String).includes(k)]));
+      }
+      await db.settings.put({ key: 'roles_permissions_matrix', value: JSON.stringify(clean) });
       scheduleCloudSync();
-      return { ok: true, matrix: body.matrix };
+      return { ok: true, matrix: clean };
     }
     const savedRow = await db.settings.get('roles_permissions_matrix');
     let parsed = defaultMatrix;
@@ -3113,7 +4476,7 @@ export async function handleCloudFallback(path, method, body) {
   }
 
   if (cleanPath === '/api/factory-reset' && m === 'POST') {
-    for (const k of ['products', 'categories', 'customers', 'customer_ledger', 'suppliers', 'supplier_payments', 'purchase_orders', 'expenses', 'day_closes', 'distribution_orders', 'distribution_trips', 'sales_cache', 'sales_returns', 'chakki_runs', 'imei_serials']) {
+    for (const k of ['products', 'categories', 'customers', 'customer_ledger', 'suppliers', 'supplier_payments', 'purchase_orders', 'expenses', 'day_closes', 'distribution_orders', 'distribution_trips', 'sales_cache', 'sales_returns', 'chakki_runs', 'imei_serials', 'employees', 'attendance', 'payroll', 'appointments']) {
       if (db[k]) await db[k].clear();
     }
     await db.customers.put({ id: 'cust_walkin', name: 'Walk-in Customer', phone: '', address: '', balance: 0, current_balance: 0, credit_limit: 0, loyalty_points: 0, price_tier: 'retail', is_walkin: true });
@@ -3125,35 +4488,69 @@ export async function handleCloudFallback(path, method, body) {
   if (cleanPath === '/api/sync/pull') {
     await pullRemoteShopigoSnapshot();
     await normalizeAndBackfillCatalog();
-    const [prods, cats, custs, sales] = await Promise.all([
+    const [prods, cats, custs, sales, promos] = await Promise.all([
       db.products.toArray(),
       db.categories.toArray(),
       db.customers.toArray(),
       db.sales_cache.toArray(),
+      db.promo_codes ? db.promo_codes.toArray().catch(() => []) : Promise.resolve([]),
     ]);
+    // Real snapshots only: an empty shop pulls empty (demo data loads
+    // only via the explicit demo action, never through sync).
     return {
-      products: prods.length ? prods : SAMPLE_PRODUCTS,
-      categories: cats.length ? cats : SAMPLE_CATEGORIES,
-      customers: custs.length ? custs : SAMPLE_CUSTOMERS,
+      products: prods.filter((p) => p.is_active !== false),
+      categories: cats,
+      customers: custs.filter((c) => c.is_active !== false),
+      promo_codes: promos,
       settings: await getSettingsMap(),
       sales,
+      deleted: {
+        products: prods.filter((p) => p.is_active === false).map((p) => p.id),
+        customers: custs.filter((c) => c.is_active === false).map((c) => c.id),
+      },
       server_time: new Date().toISOString(),
     };
   }
 
   if (cleanPath === '/api/sync/push') {
-    const pushedSales = body?.sales || [];
+    const pushedSales = Array.isArray(body?.sales) ? body.sales : [];
+    if (pushedSales.length > 100) {
+      const err = new Error('Too many sales (max 100 per push)');
+      err.status = 400;
+      throw err;
+    }
+    // client_uuid is the idempotency key, exactly like the backend:
+    // a retried push returns the stored sale with duplicate:true.
+    const results = [];
     for (const s of pushedSales) {
-      await db.sales_cache.put({ ...s, id: s.id || s.client_uuid || `sl_${Date.now()}` });
+      const clientUuid = s?.client_uuid != null ? String(s.client_uuid).trim() : '';
+      if (!clientUuid) {
+        results.push({ client_uuid: null, error: 'client_uuid is required', status: 400 });
+        continue;
+      }
+      const existing = await db.sales_cache.get(clientUuid).catch(() => null);
+      if (existing) {
+        results.push({
+          client_uuid: clientUuid,
+          sale_id: existing.id,
+          invoice_no: existing.invoice_no || null,
+          total: existing.total,
+          duplicate: true,
+        });
+        continue;
+      }
+      const id = s.id || clientUuid;
+      await db.sales_cache.put({ ...s, id });
+      results.push({
+        client_uuid: clientUuid,
+        sale_id: id,
+        invoice_no: s.invoice_no || null,
+        total: s.total,
+        duplicate: false,
+      });
     }
     await pushSnapshotToCloud();
-    return {
-      results: pushedSales.map((s) => ({
-        client_uuid: s.client_uuid,
-        sale_id: s.id || `sl_${Date.now()}`,
-        duplicate: false,
-      })),
-    };
+    return { results };
   }
 
   return { ok: true };

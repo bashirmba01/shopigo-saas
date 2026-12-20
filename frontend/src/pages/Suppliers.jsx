@@ -257,7 +257,9 @@ export default function Suppliers() {
         name: form.name.trim(),
         phone: form.phone.trim(),
         address: form.address.trim(),
-        opening_balance: Number(form.opening_balance) || 0,
+        // Opening balance seeds the payable at creation only; sending
+        // it on edit would be meaningless (balance is ledger-driven).
+        ...(editing ? {} : { opening_balance: Number(form.opening_balance) || 0 }),
       };
       if (editing) await api(`/api/suppliers/${editing.id}`, { method: 'PUT', body: payload });
       else await api('/api/suppliers', { method: 'POST', body: payload });
@@ -542,8 +544,8 @@ export default function Suppliers() {
                         {s.address && <div className="text-xs text-muted truncate max-w-[220px]">{s.address}</div>}
                       </td>
                       <td className="td font-mono text-sm">{s.phone || '—'}</td>
-                      <td className={cx('td text-end font-mono font-bold', bal > 0 && 'text-danger')}>
-                        {fmtRs(bal)}
+                      <td className={cx('td text-end font-mono font-bold', bal > 0 && 'text-danger', bal < 0 && 'text-emerald-600 dark:text-emerald-400')}>
+                        {bal < 0 ? `${fmtRs(-bal)} ${lang === 'ur' ? 'ایڈوانس' : 'Adv'}` : fmtRs(bal)}
                       </td>
                       <td className="td text-sm text-muted">
                         {s.last_purchase_at
@@ -621,7 +623,7 @@ export default function Suppliers() {
         ) : (
           <div className="space-y-4">
             <div className="grid sm:grid-cols-3 gap-3">
-              <StatCard title={t('sup.balance')} value={payable} format={(v) => fmtRs(v)} tone="red"
+              <StatCard title={payable < 0 ? (lang === 'ur' ? 'ایڈوانس (سپلائر کے پاس)' : 'Advance with supplier') : t('sup.balance')} value={payable < 0 ? -payable : payable} format={(v) => fmtRs(v)} tone={payable < 0 ? 'green' : 'red'}
                 icon={<IconCash className="w-6 h-6" />} />
               <StatCard title={t('sup.totalPurchases')} value={purchases.reduce((a, p) => a + Number(p.total ?? p.grand_total ?? 0), 0)}
                 format={(v) => fmtRs(v)} icon={<IconBox className="w-6 h-6" />} />

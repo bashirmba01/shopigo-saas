@@ -7,7 +7,8 @@
 //
 // GET /api/sync/pull — full tenant snapshots (server-wins) that the PWA
 // caches in Dexie: products (+variants), categories, customers, promo codes,
-// settings, and the last 200 sales (with items) for offline history/reprint.
+// settings, the last 2000 sales (with items) for offline history/reprint,
+// and `deleted` tombstone id lists for soft-deleted products/customers.
 import { query, getClient, nowIso, flags01 } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
@@ -43,6 +44,24 @@ function isUniqueViolation(err) {
   return err && (err.code === '23505' || /unique|duplicate/i.test(err.message || ''));
 }
 
+// Mirrors POST /api/sales: a manual discount (sale-level or per-line)
+// needs the 'discount' permission. A promo code alone does not —
+// prepareSale re-validates the promo server-side, so an offline promo
+// sale must not fail push for a cashier who could sell it online.
+export function saleNeedsDiscountPermission(sale) {
+  const items = Array.isArray(sale?.items) ? sale.items : [];
+  return Number(sale?.discount) > 0 || items.some((it) => Number(it?.line_discount) > 0);
+}
+
+// Line amount for the pull snapshot: the stored sale_items.total is
+// authoritative (it already reflects unit_multiplier and line_discount).
+export function saleItemAmount(it) {
+  const total = Number(it?.total);
+  if (Number.isFinite(total) && it?.total !== null && it?.total !== undefined) return total;
+  const gross = Number(it?.qty || 0) * Number(it?.rate || 0) * (Number(it?.unit_multiplier) || 1);
+  return gross - (Number(it?.line_discount) || 0);
+}
+
 // Push one offline sale. Runs the sale through the SAME prepareSale /
 // insertSaleTx pipeline as POST /api/sales (stock decrement, FEFO batches,
 // promo re-validation, loyalty, audit) but inside a transaction owned here so
@@ -58,10 +77,14 @@ async function pushOneSale({ tenantId, branchId, cashierId, role, sale }) {
   }
   const items = Array.isArray(sale.items) ? sale.items : [];
   const discount = Number(sale.discount) || 0;
-  const lineDiscountGiven = items.some((it) => Number(it.line_discount) > 0);
+  if (discount < 0 || items.some((it) => Number(it.line_discount) < 0)) {
+    const e = new Error('discount must be >= 0');
+    e.status = 400;
+    throw e;
+  }
 
   // Discount permission guard mirrors POST /api/sales exactly.
-  if ((discount > 0 || lineDiscountGiven || sale.promo_code) && !(await hasPermission(role, 'discount', tenantId))) {
+  if (saleNeedsDiscountPermission(sale) && !(await hasPermission(role, 'discount', tenantId))) {
     const e = new Error('Insufficient permissions');
     e.status = 403;
     throw e;
@@ -73,7 +96,7 @@ async function pushOneSale({ tenantId, branchId, cashierId, role, sale }) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sync-push:${tenantId}:${clientUuid}`]);
 
     const dup = await client.query(
-      'SELECT id, invoice_no FROM sales WHERE tenant_id = $1 AND client_uuid = $2',
+      'SELECT id, invoice_no, total FROM sales WHERE tenant_id = $1 AND client_uuid = $2',
       [tenantId, clientUuid]
     );
     if (dup.rows[0]) {
@@ -82,6 +105,7 @@ async function pushOneSale({ tenantId, branchId, cashierId, role, sale }) {
         client_uuid: clientUuid,
         sale_id: dup.rows[0].id,
         invoice_no: dup.rows[0].invoice_no,
+        total: dup.rows[0].total,
         duplicate: true,
       };
     }
@@ -134,7 +158,7 @@ async function pushOneSale({ tenantId, branchId, cashierId, role, sale }) {
     }
     if (isUniqueViolation(err)) {
       // Lost a race to a concurrent push of the same client_uuid.
-      const dup = await query('SELECT id, invoice_no FROM sales WHERE tenant_id = $1 AND client_uuid = $2', [
+      const dup = await query('SELECT id, invoice_no, total FROM sales WHERE tenant_id = $1 AND client_uuid = $2', [
         tenantId,
         clientUuid,
       ]);
@@ -143,6 +167,7 @@ async function pushOneSale({ tenantId, branchId, cashierId, role, sale }) {
           client_uuid: clientUuid,
           sale_id: dup.rows[0].id,
           invoice_no: dup.rows[0].invoice_no,
+          total: dup.rows[0].total,
           duplicate: true,
         };
       }
@@ -244,7 +269,7 @@ router.get('/pull', async (req, res) => {
   // to every authenticated device.
   const settings = settingsRowsToMaskedObject(sr.rows);
 
-  // Last 200 sales with items — offline sales history + receipt reprint.
+  // Last 2000 sales with items — offline sales history + receipt reprint.
   const sar = await query(
     `SELECT s.id, s.invoice_no, s.cashier_id, s.customer_name, s.customer_id,
             s.subtotal, s.discount, s.promo_discount, s.tax, s.total,
@@ -283,7 +308,7 @@ router.get('/pull', async (req, res) => {
         unit_multiplier: Number(it.unit_multiplier) || 1,
         serial_no: it.serial_no || undefined,
         line_discount: Number(it.line_discount) || 0,
-        amount: Number(it.qty) * Number(it.rate),
+        amount: saleItemAmount(it),
       });
     }
   }
@@ -293,6 +318,18 @@ router.get('/pull', async (req, res) => {
     items_count: (itemsBySale.get(s.id) || []).length,
   }));
 
+  // Tombstones: soft-deleted rows are absent from the snapshots above;
+  // their ids are listed explicitly so clients can purge local copies
+  // instead of resurrecting deleted products/customers on the next push.
+  const tombProducts = await query(
+    'SELECT id FROM products WHERE tenant_id = $1 AND is_active = false',
+    [tid]
+  );
+  const tombCustomers = await query(
+    'SELECT id FROM customers WHERE tenant_id = $1 AND is_active = false',
+    [tid]
+  );
+
   res.json({
     server_time: nowIso(),
     products,
@@ -301,6 +338,10 @@ router.get('/pull', async (req, res) => {
     promo_codes: pcr.rows.map(flags01),
     settings,
     sales,
+    deleted: {
+      products: tombProducts.rows.map((r) => r.id),
+      customers: tombCustomers.rows.map((r) => r.id),
+    },
   });
 });
 

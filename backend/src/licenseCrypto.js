@@ -43,8 +43,23 @@ function b64urlDecode(s) {
 }
 
 export function licensePublicKey() {
-  const pem = process.env.LICENSE_PUBLIC_KEY || '';
+  // Env dashboards (Railway/Cloudflare) often store PEMs with literal
+  // "\n" escapes instead of real newlines — normalize before use, or
+  // crypto.createPublicKey rejects a perfectly valid key.
+  const pem = String(process.env.LICENSE_PUBLIC_KEY || '').replace(/\\n/g, '\n');
   return pem.includes('BEGIN PUBLIC KEY') ? pem : '';
+}
+
+// Canonical machine HWID: last 8 alphanumerics, uppercased.
+export function cleanHwid(deviceId) {
+  return String(deviceId || '').replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase();
+}
+
+// License `exp` is a unix-day number (signer: today + days). The key is
+// valid THROUGH that day, so the expiry instant is the end of the exp
+// day (UTC) — not its first millisecond.
+export function expiryEndOfDay(days) {
+  return new Date((Number(days) + 1) * 86400000 - 1000).toISOString();
 }
 
 // Verify an MBA2 key. Returns {ok, payload} or {ok:false, reason}.
@@ -77,9 +92,11 @@ export function verifyLicenseKeyV2(key, deviceId) {
   }
   if (!sigOk) return { ok: false, reason: 'invalid_signature' };
 
-  const cleanDeviceId = String(deviceId || '').replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase();
+  const cleanDeviceId = cleanHwid(deviceId);
   const hwid = String(payload.hwid || '').toUpperCase();
-  if (hwid && cleanDeviceId && hwid !== cleanDeviceId) {
+  // A HWID-locked key must fail closed: an empty/garbage device id is a
+  // mismatch, never a bypass.
+  if (hwid && hwid !== cleanDeviceId) {
     return { ok: false, reason: 'hwid_mismatch', expected_hwid: hwid, machine_hwid: cleanDeviceId };
   }
 
@@ -87,9 +104,18 @@ export function verifyLicenseKeyV2(key, deviceId) {
   if (payload.exp !== null && payload.exp !== undefined) {
     const days = Number(payload.exp);
     if (!Number.isFinite(days)) return { ok: false, reason: 'invalid_format' };
-    expiresAt = new Date(days * 86400 * 1000).toISOString();
+    expiresAt = expiryEndOfDay(days);
     if (Date.now() > new Date(expiresAt).getTime()) {
-      return { ok: false, reason: 'expired', expires_at: expiresAt };
+      // Carry the signed payload facts so the activation route can still
+      // honor the post-expiry grace window for this exact key.
+      return {
+        ok: false,
+        reason: 'expired',
+        expires_at: expiresAt,
+        pack: CODE_TO_PACK[String(payload.code).toUpperCase()],
+        product_code: String(payload.code).toUpperCase(),
+        counters: Math.max(1, Math.min(255, Number(payload.counters) || 3)),
+      };
     }
   }
 
@@ -142,21 +168,29 @@ export function verifyLegacyKey(key, deviceId) {
   if (sigRaw.toUpperCase() !== legacySignature(prodCode, expHex, limitsHex, hwid)) {
     return { ok: false, reason: 'invalid_signature' };
   }
-  const cleanDeviceId = String(deviceId || '').replace(/[^A-Za-z0-9]/g, '').slice(-8).toUpperCase();
-  if (cleanDeviceId && hwid !== cleanDeviceId) {
+  const cleanDeviceId = cleanHwid(deviceId);
+  if (hwid !== cleanDeviceId) {
     return { ok: false, reason: 'hwid_mismatch', expected_hwid: hwid, machine_hwid: cleanDeviceId };
   }
+  const limitsVal = parseInt(limitsHex, 16) || 0;
   let expiresAt = null;
   if (expHex !== 'FFFF') {
     const days = parseInt(expHex, 16);
     if (!Number.isNaN(days)) {
-      expiresAt = new Date(days * 86400 * 1000).toISOString();
+      expiresAt = expiryEndOfDay(days);
       if (Date.now() > new Date(expiresAt).getTime()) {
-        return { ok: false, reason: 'expired', expires_at: expiresAt };
+        return {
+          ok: false,
+          reason: 'expired',
+          expires_at: expiresAt,
+          pack: CODE_TO_PACK[prodCode] || 'retail',
+          product_code: prodCode,
+          counters: (limitsVal & 0xff) || 3,
+          legacy: true,
+        };
       }
     }
   }
-  const limitsVal = parseInt(limitsHex, 16) || 0;
   return {
     ok: true,
     pack: CODE_TO_PACK[prodCode] || 'retail',

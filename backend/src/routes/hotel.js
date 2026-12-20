@@ -6,6 +6,7 @@ import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
 import { prepareSale, insertSaleTx, fail } from '../saleService.js';
 import { logAudit } from '../audit.js';
+import { businessTodayFor } from '../businessDate.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant);
@@ -166,31 +167,84 @@ router.post('/rooms/:id/checkout', async (req, res) => {
     if (!folio) { fail(400, 'No open folio for this room'); }
 
     const cr = await client.query('SELECT * FROM room_folio_charges WHERE tenant_id = $1 AND folio_id = $2', [tid, folio.id]);
-    const total = cr.rows.reduce((s, c) => s + (Number(c.amount) || 0), 0);
+    const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+    const total = round2(cr.rows.reduce((s, c) => s + (Number(c.amount) || 0), 0));
     if (!(total > 0)) fail(400, 'Folio has no charges to bill');
 
-    const chargeProductId = await roomChargesProductId(client, tid);
-    if (!chargeProductId) fail(500, 'Room Charges product (HOT-001) is not seeded');
+    // Revenue must be counted ONCE. Charges with kind='sale' are POS
+    // room sales that ALREADY exist as sales (revenue counted, due
+    // outstanding). Billing the full folio total as a new sale counted
+    // them twice. Settlement instead:
+    //  1. non-sale charges (room rent, misc) -> ONE new settlement sale;
+    //  2. each kind='sale' charge -> settle its existing sale's due
+    //     with a payment leg dated now (cash/card reaches day-close;
+    //     credit moves the due onto the customer's khata).
+    const saleCharges = cr.rows.filter((c) => c.kind === 'sale' && c.ref_id);
+    const otherCharges = cr.rows.filter((c) => !(c.kind === 'sale' && c.ref_id));
+    const otherTotal = round2(otherCharges.reduce((s, c) => s + (Number(c.amount) || 0), 0));
+    const payMethod = String((req.body || {}).payment_method || 'cash').toLowerCase();
+    if (!['cash', 'card', 'credit'].includes(payMethod)) fail(400, 'payment_method must be cash, card or credit');
 
-    // Validate (reads only), then write everything in this transaction.
-    const prep = await prepareSale(client, tid, {
-      items: [{ product_id: chargeProductId, qty: 1, rate: total }],
-      payment_method: (req.body || {}).payment_method || 'cash',
-      customer_name: folio.customer_name || 'Walk-in',
-      room_id: id,
-      branch_id: req.user.branchId,
-      cashier_id: req.user.id,
-    });
+    // Load the POS room sales to settle (must exist, not voided).
+    const settleSales = [];
+    for (const c of saleCharges) {
+      const sr = await client.query('SELECT * FROM sales WHERE tenant_id = $1 AND id = $2', [tid, c.ref_id]);
+      const s = sr.rows[0];
+      if (!s || s.voided) continue; // voided sales already removed their charge; stale rows settle nothing
+      settleSales.push(s);
+    }
+    if (payMethod === 'credit' && settleSales.some((s) => !s.customer_id && Number(s.due_amount) > 0)) {
+      fail(400, 'Credit checkout needs a customer on the room sales (khata) — collect cash/card or attach a customer first');
+    }
+
+    let sale = null;
+    if (otherTotal > 0) {
+      const chargeProductId = await roomChargesProductId(client, tid);
+      if (!chargeProductId) fail(500, 'Room Charges product (HOT-001) is not seeded');
+      const prep = await prepareSale(client, tid, {
+        items: [{ product_id: chargeProductId, qty: 1, rate: otherTotal }],
+        payment_method: payMethod,
+        customer_name: folio.customer_name || 'Walk-in',
+        room_id: id,
+        branch_id: req.user.branchId,
+        cashier_id: req.user.id,
+      });
+      // skipRoomCharge: the folio is being closed; no new folio charge.
+      sale = await insertSaleTx(client, prep, { skipRoomCharge: true });
+    }
+
+    // Settle each POS room sale: payment leg for its outstanding due.
+    const settledSaleIds = [];
+    for (const s of settleSales) {
+      const due = round2(s.due_amount);
+      if (due > 0) {
+        await client.query(
+          'INSERT INTO sale_payments (tenant_id, sale_id, method, amount, created_at) VALUES ($1, $2, $3, $4, $5)',
+          [tid, s.id, payMethod, due, nowIso()]
+        );
+        await client.query(
+          'UPDATE sales SET paid_amount = $1, due_amount = 0 WHERE tenant_id = $2 AND id = $3',
+          [round2(Number(s.paid_amount || 0) + due), tid, s.id]
+        );
+        if (payMethod === 'credit' && s.customer_id) {
+          await client.query('UPDATE customers SET balance = balance + $1 WHERE tenant_id = $2 AND id = $3', [due, tid, s.customer_id]);
+          const today = await businessTodayFor(client, tid);
+          await client.query(
+            'INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, created_at) VALUES ($1, $2, $3, $4, $5, 0, $6, $7)',
+            [tid, s.customer_id, today, s.invoice_no || `SALE-${s.id}`, due, 'Hotel checkout (room folio settled to khata)', nowIso()]
+          );
+        }
+      }
+      settledSaleIds.push(s.id);
+    }
 
     await client.query("UPDATE room_folios SET status = 'closed', closed_at = $1 WHERE tenant_id = $2 AND id = $3",
       [nowIso(), tid, folio.id]);
-    // skipRoomCharge: the folio is being closed; the sale itself IS the folio total.
-    const sale = await insertSaleTx(client, prep, { skipRoomCharge: true });
     await client.query("UPDATE rooms SET status = 'dirty' WHERE tenant_id = $1 AND id = $2", [tid, id]);
 
     await client.query('COMMIT');
-    try { await logAudit(req.user.id, 'room.checkout', 'rooms', id, { folio_id: folio.id, sale_id: sale.id, total }, tid); } catch {}
-    res.status(201).json({ sale, total, folio_id: folio.id });
+    try { await logAudit(req.user.id, 'room.checkout', 'rooms', id, { folio_id: folio.id, sale_id: sale ? sale.id : null, settled_sale_ids: settledSaleIds, total }, tid); } catch {}
+    res.status(201).json({ sale, settled_sale_ids: settledSaleIds, total, folio_id: folio.id });
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch { /* ignore */ }
     if (err.status === 400) return res.status(400).json({ error: err.message });

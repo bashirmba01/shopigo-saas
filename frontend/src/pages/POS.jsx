@@ -31,6 +31,7 @@ import {
 import { cartSerialIssues } from '../utils/serialSale.js';
 import { cartVariantQty, effectiveStock } from '../utils/variantStock';
 import { productBatches, isExpired } from '../utils/fefo';
+import { round2, computeCartTotals, computeTender } from '../utils/saleMath.mjs';
 export { getProductPack };
 
 /** Sellable (non-expired) stock; falls back to plain stock when the
@@ -558,6 +559,17 @@ export default function POS() {
   const customerRef = useRef(null);
   const gridScrollRef = useRef(null);
   const [highlightIdx, setHighlightIdx] = useState(0);
+  // Idempotency key for the current sale attempt: generated on first
+  // submit, reused if the submit is retried (lost response / double
+  // tap), cleared when the bill changes or the sale succeeds. The
+  // backend and the fallback both dedupe on it.
+  const saleUuidRef = useRef(null);
+  const getSaleUuid = () => {
+    if (!saleUuidRef.current) {
+      saleUuidRef.current = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sale_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    }
+    return saleUuidRef.current;
+  };
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
   // Real-time Counter Slip Queue listener via BroadcastChannel + storage
@@ -1126,11 +1138,15 @@ export default function POS() {
     }
   }, [addToCart]);
 
-  // ---- Totals (line discounts -> bill discount -> promo -> tax) ----
-  const subtotal = cart.reduce((s, l) => s + l.qty * l.rate, 0);
-  const lineDiscTotal = cart.reduce((s, l) => s + Math.min(Math.max(Number(l.lineDisc) || 0, 0), l.qty * l.rate), 0);
-  const afterLine = subtotal - lineDiscTotal;
-  const billDisc = Math.min(Math.max(Number(discount) || 0, 0), afterLine);
+  // ---- Totals (line discounts -> bill discount -> promo -> loyalty -> tax)
+  // All money math lives in utils/saleMath.mjs (paisa-rounded, capped),
+  // mirrored by the backend saleService so screen, receipt and stored
+  // sale always agree.
+  const cartTotals = computeCartTotals(cart, { discount });
+  const subtotal = cartTotals.subtotal;
+  const lineDiscTotal = cartTotals.lineDiscTotal;
+  const afterLine = cartTotals.afterLine;
+  const billDisc = cartTotals.billDisc;
 
   // ---- Cashier Manager PIN Override Handlers ----
   const handleRequestClearCart = useCallback(() => {
@@ -1171,7 +1187,7 @@ export default function POS() {
   const [promo, setPromo] = useState(null); // {id, code, amount}
   const [promoError, setPromoError] = useState('');
   const [promoApplying, setPromoApplying] = useState(false);
-  const promoBase = afterLine - billDisc;
+  const promoBase = round2(afterLine - billDisc);
 
   const applyPromo = useCallback(async (code) => {
     const c = String(code || '').trim();
@@ -1228,7 +1244,6 @@ export default function POS() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [promoBase]);
 
-  const promoAmt = promo ? Math.min(promo.amount, promoBase) : 0;
   // Loyalty redemption state (settings-driven: point value, min redeem, on/off)
   const [redeemLoyalty, setRedeemLoyalty] = useState(false);
   const loyaltyEnabled = store?.loyalty_enabled !== 'false';
@@ -1236,17 +1251,25 @@ export default function POS() {
   const loyaltyMinRedeem = Number(store?.loyalty_min_redeem || 0) || 0;
   const loyaltyRate = Number(store?.loyalty_rate || 100) || 100;
   const custLoyaltyPoints = Math.max(0, Math.floor(Number(selectedCustomer?.loyalty_points) || 0));
-  const redeemablePoints = loyaltyEnabled && custLoyaltyPoints >= loyaltyMinRedeem
-    ? Math.min(custLoyaltyPoints, Math.floor(Math.max(0, promoBase - promoAmt) / loyaltyPointValue))
-    : 0;
-  const maxLoyaltyDisc = redeemablePoints * loyaltyPointValue;
-  const loyaltyDisc = redeemLoyalty ? maxLoyaltyDisc : 0;
-  const loyaltyPointsToRedeem = redeemLoyalty ? redeemablePoints : 0;
-
-  const taxBase = Math.max(0, promoBase - promoAmt - loyaltyDisc);
-  const tax = (taxBase * (Number(taxRate) || 0)) / 100;
-  const total = Math.max(0, taxBase + tax);
-  const saved = lineDiscTotal + billDisc + promoAmt + loyaltyDisc;
+  const totals = computeCartTotals(cart, {
+    discount,
+    promoAmount: promo ? promo.amount : 0,
+    redeemPoints: redeemLoyalty,
+    customerPoints: custLoyaltyPoints,
+    pointValue: loyaltyPointValue,
+    loyaltyEnabled,
+    minRedeem: loyaltyMinRedeem,
+    taxRate,
+  });
+  const promoAmt = totals.promoAmt;
+  const loyaltyDisc = totals.loyaltyDisc;
+  const loyaltyPointsUsed = totals.loyaltyPointsUsed;
+  const redeemablePoints = totals.redeemablePoints;
+  const maxLoyaltyDisc = totals.maxLoyaltyDisc;
+  const taxBase = totals.taxBase;
+  const tax = totals.tax;
+  const total = totals.total;
+  const saved = totals.saved;
 
   const setLineDisc = (key, v) => {
     setCart((prev) =>
@@ -1516,40 +1539,40 @@ export default function POS() {
     }
   };
 
-  const splitNonCreditTotal = splitRows
-    .filter((r) => r.method !== 'credit')
-    .reduce((s, r) => s + (Number(r.amount) || 0), 0);
-  const splitCreditTotal = splitRows
-    .filter((r) => r.method === 'credit')
-    .reduce((s, r) => s + (Number(r.amount) || 0), 0);
-  const splitSumAll = Math.round((splitNonCreditTotal + splitCreditTotal) * 100) / 100;
-
   // Tendered drives everything: Amount Received is the part of the tendered
   // money applied to the bill (never above the total), change is the
-  // overpay returned, and any shortfall becomes khata only when the
-  // cashier explicitly chooses it.
-  const tenderedTotal =
-    payMethod === 'split'
-      ? splitNonCreditTotal
-      : (Number(tendered) || 0);
+  // cash overpay returned (cash only — card/split/credit never yield
+  // change), and any shortfall becomes khata only when the cashier
+  // explicitly chooses it. Split rows must sum to the total (±0.01,
+  // the same tolerance the backend enforces).
+  // Khata dues need a real customer account (selected), not just a typed
+  // name — the backend rejects dues without customer_id.
+  const hasCustomer = Boolean(selectedCustomer);
+  // A changed bill is a new sale attempt — drop the old idempotency key.
+  useEffect(() => {
+    saleUuidRef.current = null;
+  }, [cart, discount, promo, selectedCustomer, payMethod]);
 
-  const resolvedPaidAmount = Math.max(0, Math.min(total, tenderedTotal));
-  const dueAmount = Math.max(0, Math.round((total - resolvedPaidAmount) * 100) / 100);
-  const change = Math.max(0, Math.round((tenderedTotal - resolvedPaidAmount) * 100) / 100);
-  const paidInFull = total > 0 && dueAmount <= 0.005 && tenderedTotal >= total - 0.005
-    && (payMethod !== 'split' || splitCreditTotal <= 0.005);
-
-  const hasCustomer = Boolean(selectedCustomer) || customer.trim().length > 0;
+  const tenderCalc = computeTender({
+    total,
+    payMethod,
+    tendered,
+    splitRows,
+    hasCustomer,
+    khataRemainder,
+    cartCount: cart.length,
+    placing,
+  });
+  const splitNonCreditTotal = tenderCalc.splitNonCredit;
+  const splitCreditTotal = tenderCalc.splitCredit;
+  const splitSumAll = tenderCalc.splitSum;
+  const tenderedTotal = tenderCalc.tenderedTotal;
+  const resolvedPaidAmount = tenderCalc.paidAmount;
+  const dueAmount = tenderCalc.dueAmount;
+  const change = tenderCalc.change;
+  const paidInFull = total > 0 && tenderCalc.paidInFull;
   const serialIssues = cartSerialIssues(cart);
-  const canComplete =
-    cart.length > 0 &&
-    serialIssues.ok &&
-    !placing &&
-    (payMethod === 'split'
-      ? splitSumAll > 0 && Math.abs(splitSumAll - total) <= 0.05 && (splitCreditTotal > 0 ? hasCustomer : true)
-      : payMethod === 'credit'
-        ? hasCustomer
-        : (tenderedTotal >= total - 0.005 || (khataRemainder && hasCustomer)));
+  const canComplete = tenderCalc.canComplete && serialIssues.ok;
 
   // ---- Charge to table / room ----
   const openCharge = async (kind) => {
@@ -1574,6 +1597,7 @@ export default function POS() {
     setPlacing(true);
     try {
       const payload = {
+        client_uuid: getSaleUuid(),
         warehouse_id: warehouseId,
         price_tier: priceTier,
         items: cart.map((l) => ({
@@ -1585,14 +1609,19 @@ export default function POS() {
           unit_multiplier: Number(l.unit_multiplier || 1),
           serial_no: l.serial_no || undefined,
           rate: l.rate,
-          line_discount: Math.round((Number(l.lineDisc) || 0) * 100) / 100,
+          line_discount: round2(l.lineDisc),
         })),
-        discount: Math.round(billDisc),
+        discount: billDisc,
         promo_code_id: promo ? promo.id : undefined,
-        tax: Math.round(tax * 100) / 100,
+        loyalty_points_redeemed: loyaltyPointsUsed,
+        tax,
         payment_method: kind,
         tendered: total,
         change: 0,
+        // customer_id is safe on folio charges: the backend treats
+        // table/room sales as folio receivables (no khata debit), and
+        // the customer link lets loyalty redemption apply.
+        customer_id: selectedCustomer?.id || undefined,
         customer_name: customer.trim() || t('pos.walkin'),
       };
       if (kind === 'table') payload.table_id = target.id;
@@ -1645,23 +1674,29 @@ export default function POS() {
         variant_name: l.variant_name,
         qty: l.qty,
         rate: l.rate,
-        line_discount: Math.round((Number(l.lineDisc) || 0) * 100) / 100,
+        unit_multiplier: Number(l.unit_multiplier || 1),
+        serial_no: l.serial_no || undefined,
+        line_discount: round2(l.lineDisc),
       }));
       await db.outbox.add({
         client_uuid,
         invoice_no, // local display only — server mints the real INV- number on sync
         items,
-        subtotal: Math.round(subtotal * 100) / 100,
-        discount: Math.round(billDisc),
-        tax: Math.round(tax * 100) / 100,
-        total: Math.round(total * 100) / 100,
+        subtotal,
+        discount: billDisc,
+        promo_code: promo ? promo.code : undefined,
+        promo_code_id: promo ? promo.id : undefined,
+        loyalty_points_redeemed: loyaltyPointsUsed,
+        tax,
+        total,
         payment_method: payMethod,
         tendered: tenderedTotal,
         paid_amount: resolvedPaidAmount,
         due_amount: dueAmount,
         due_date: dueDate,
+        ...(payMethod === 'split' ? { split: splitRows.filter((r) => Number(r.amount) > 0) } : {}),
         customer_id: selectedCustomer?.id || null,
-        change: Math.round(change * 100) / 100,
+        change,
         customer_name: activeCust?.name || t('pos.walkin'),
         created_local: new Date().toISOString(),
       });
@@ -1707,13 +1742,16 @@ export default function POS() {
           box_qty: l.qty,
           free_units: l.free_units || '-',
           rate: l.rate,
-          amount: l.qty * l.rate,
-          gross: l.qty * l.rate,
-          line_discount: Number(l.lineDisc) || 0,
-          net: l.qty * l.rate - (Number(l.lineDisc) || 0),
+          amount: round2(l.qty * l.rate),
+          gross: round2(l.qty * l.rate),
+          line_discount: round2(l.lineDisc),
+          net: round2(l.qty * l.rate - round2(l.lineDisc)),
         })),
         subtotal,
         discount: billDisc,
+        promo_code: promo?.code,
+        promo_discount: promoAmt,
+        loyalty_discount: loyaltyDisc,
         tax,
         total,
         tendered: tenderedTotal,
@@ -1768,6 +1806,7 @@ export default function POS() {
     try {
       const activeCust = selectedCustomer || (customer.trim() ? { name: customer.trim() } : null);
       const payload = {
+        client_uuid: getSaleUuid(),
         warehouse_id: warehouseId,
         price_tier: priceTier,
         items: cart.map((l) => ({
@@ -1779,13 +1818,13 @@ export default function POS() {
           unit_multiplier: Number(l.unit_multiplier || 1),
           serial_no: l.serial_no || undefined,
           rate: l.rate,
-          line_discount: Math.round((Number(l.lineDisc) || 0) * 100) / 100,
+          line_discount: round2(l.lineDisc),
         })),
-        discount: Math.round(billDisc),
+        discount: billDisc,
         promo_code_id: promo ? promo.id : undefined,
-        loyalty_points_redeemed: loyaltyPointsToRedeem,
+        loyalty_points_redeemed: loyaltyPointsUsed,
         loyalty_discount: loyaltyDisc,
-        tax: Math.round(tax * 100) / 100,
+        tax,
         payment_method: payMethod,
         tendered: tenderedTotal,
         paid_amount: resolvedPaidAmount,
@@ -1810,7 +1849,12 @@ export default function POS() {
         }
       } catch {}
       const now = new Date().toLocaleString('en-PK');
-      const custNewBal = selectedCustomer ? (Number(selectedCustomer.balance) || 0) + dueAmount : (dueAmount > 0 ? dueAmount : undefined);
+      // Receipt prints the STORED amounts returned by the server (or
+      // fallback), never the screen's pre-submit estimate — the two
+      // must never disagree on paper.
+      const storedPaid = res.paid_amount !== undefined && res.paid_amount !== null ? round2(res.paid_amount) : resolvedPaidAmount;
+      const storedDue = res.due_amount !== undefined && res.due_amount !== null ? round2(res.due_amount) : dueAmount;
+      const custNewBal = selectedCustomer ? round2((Number(selectedCustomer.balance) || 0) + storedDue) : (storedDue > 0 ? storedDue : undefined);
       setReceipt({
         sale_id: res.id,
         invoice_no: res.invoice_no,
@@ -1820,8 +1864,8 @@ export default function POS() {
         cashier: user?.username || '',
         customer_name: activeCust?.name || t('pos.walkin'),
         customer_balance: custNewBal,
-        paid_amount: resolvedPaidAmount,
-        due_amount: dueAmount,
+        paid_amount: storedPaid,
+        due_amount: storedDue,
         due_date: dueDate,
         payment_method: payMethod,
         card_network: payMethod === 'card' ? cardNetwork : undefined,
@@ -1837,19 +1881,20 @@ export default function POS() {
           box_qty: l.qty,
           free_units: l.free_units || '-',
           rate: l.rate,
-          amount: l.qty * l.rate,
-          gross: l.qty * l.rate,
-          line_discount: Number(l.lineDisc) || 0,
-          net: l.qty * l.rate - (Number(l.lineDisc) || 0),
+          amount: round2(l.qty * l.rate),
+          gross: round2(l.qty * l.rate),
+          line_discount: round2(l.lineDisc),
+          net: round2(l.qty * l.rate - round2(l.lineDisc)),
         })),
-        subtotal,
-        discount: billDisc,
+        subtotal: res.subtotal !== undefined && res.subtotal !== null ? round2(res.subtotal) : subtotal,
+        discount: res.discount !== undefined && res.discount !== null ? round2(res.discount) : billDisc,
         promo_code: promo?.code,
-        promo_discount: promoAmt,
-        tax,
-        total: res.total ?? total,
+        promo_discount: res.promo_discount !== undefined && res.promo_discount !== null ? round2(res.promo_discount) : promoAmt,
+        loyalty_discount: res.loyalty_discount !== undefined && res.loyalty_discount !== null ? round2(res.loyalty_discount) : loyaltyDisc,
+        tax: res.tax !== undefined && res.tax !== null ? round2(res.tax) : tax,
+        total: res.total !== undefined && res.total !== null ? round2(res.total) : total,
         tendered: tenderedTotal,
-        change: res.change ?? change,
+        change: res.change !== undefined && res.change !== null ? round2(res.change) : change,
       });
       if (activeToken) {
         const nextSlips = loadCounterSlips().filter((s) => s.tokenNo !== activeToken);
@@ -1864,8 +1909,8 @@ export default function POS() {
         } catch {}
         setActiveToken(null);
       }
-      if (selectedCustomer && dueAmount > 0) {
-        const nextBal = (Number(selectedCustomer.balance) || 0) + dueAmount;
+      if (selectedCustomer && storedDue > 0) {
+        const nextBal = round2((Number(selectedCustomer.balance) || 0) + storedDue);
         setCustomerList((prev) =>
           prev.map((c) => (c.id === selectedCustomer.id ? { ...c, balance: nextBal } : c))
         );

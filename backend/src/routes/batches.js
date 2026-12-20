@@ -57,12 +57,21 @@ router.get('/', async (req, res) => {
   res.json(r.rows);
 });
 
+function validBatchInput(qty, expiry_date) {
+  const q = Number(qty);
+  if (!Number.isFinite(q) || q < 0) return 'qty must be a non-negative number';
+  if (expiry_date && !/^\d{4}-\d{2}(-\d{2})?$/.test(String(expiry_date))) return 'expiry_date must be YYYY-MM or YYYY-MM-DD';
+  return null;
+}
+
 // POST /api/batches {product_id, batch_no, expiry_date, qty}
 router.post('/', async (req, res) => {
   const tid = req.user.tenantId;
   const { product_id, batch_no, expiry_date, qty } = req.body || {};
   const pid = Number(product_id);
   if (!pid) return res.status(400).json({ error: 'product_id is required' });
+  const bad = validBatchInput(qty ?? 0, expiry_date);
+  if (bad) return res.status(400).json({ error: bad });
   const pr = await query('SELECT id FROM products WHERE tenant_id = $1 AND id = $2', [tid, pid]);
   if (!pr.rows[0]) return res.status(400).json({ error: 'Product not found' });
   const ir = await query(
@@ -81,6 +90,8 @@ router.put('/:id', async (req, res) => {
   const br = await query('SELECT id FROM product_batches WHERE tenant_id = $1 AND id = $2', [tid, id]);
   if (!br.rows[0]) return res.status(404).json({ error: 'Batch not found' });
   const { qty, batch_no, expiry_date } = req.body || {};
+  const bad = validBatchInput(qty ?? 0, expiry_date);
+  if (bad) return res.status(400).json({ error: bad });
   const sets = [];
   const vals = [];
   if (qty !== undefined) { sets.push(`qty = $${vals.length + 1}`); vals.push(Number(qty) || 0); }

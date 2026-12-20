@@ -10,6 +10,7 @@ import {
 } from '../components/ui';
 import { IconReceipt, IconPrint, IconChevronLeft, IconSearch, IconCheck } from '../components/icons';
 import { returnLineFromSaleItem, variantDisplayName } from '../utils/variants';
+import { computeRefund } from '../utils/saleMath.mjs';
 
 const PAGE_SIZE = 15;
 
@@ -47,6 +48,7 @@ export default function Sales() {
   const [refundMethod, setRefundMethod] = useState('cash');
   const [returnReason, setReturnReason] = useState('Customer Return / Exchange');
   const [returningBusy, setReturningBusy] = useState(false);
+  const [returnUuid, setReturnUuid] = useState('');
   const [returnSlip, setReturnSlip] = useState(null);
   const [returnVariantOptions, setReturnVariantOptions] = useState({});
 
@@ -173,6 +175,12 @@ export default function Sales() {
       discount: sale.discount,
       promo_code: sale.promo_code || '',
       promo_discount: Number(sale.promo_discount) || 0,
+      loyalty_discount: Number(sale.loyalty_discount) || 0,
+      returned_total: Number(sale.returned_total) || 0,
+      returned_khata_total: Number(sale.returned_khata_total) || 0,
+      returned_cash_total: Number(sale.returned_cash_total) || 0,
+      due_amount: Number(sale.due_amount) || 0,
+      paid_amount: Number(sale.paid_amount) || 0,
       tax: sale.tax,
       total: sale.total,
       tendered: sale.tendered,
@@ -219,6 +227,12 @@ export default function Sales() {
         discount: src.discount,
         promo_code: src.promo_code || '',
         promo_discount: Number(src.promo_discount) || 0,
+        loyalty_discount: Number(src.loyalty_discount) || 0,
+        returned_total: Number(src.returned_total) || 0,
+        returned_khata_total: Number(src.returned_khata_total) || 0,
+        returned_cash_total: Number(src.returned_cash_total) || 0,
+        due_amount: Number(src.due_amount) || 0,
+        paid_amount: Number(src.paid_amount) || 0,
         tax: src.tax,
         total: src.total,
         tendered: src.tendered,
@@ -240,8 +254,13 @@ export default function Sales() {
         full = await salesApi.get(saleRow.id);
       } catch {}
     }
-    const items = (full?.items || full?.sale_items || []).map((it, idx) => returnLineFromSaleItem(it, idx));
+    const items = (full?.items || full?.sale_items || []).map((it, idx) => ({
+      ...returnLineFromSaleItem(it, idx),
+      line_discount: Number(it.line_discount) || 0,
+      unit_multiplier: Number(it.unit_multiplier || 1),
+    }));
     setReturnLines(items);
+    setReturnUuid(typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `rtn_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
     // Variant choices per product: lets the user confirm which variant is
     // being returned (legacy lines without variant_id) and pick an
     // exchange replacement variant.
@@ -259,10 +278,46 @@ export default function Sales() {
     setReturnModal(full);
   };
 
-  const refundTotal = useMemo(
-    () => returnLines.reduce((s, l) => s + Number(l.qty || 0) * Number(l.refund_rate ?? l.rate ?? 0), 0),
-    [returnLines]
-  );
+  // Refund preview uses the same math the server/fallback will apply:
+  // NET paid value of the returned units (discounts/promo/loyalty/tax
+  // reverse proportionally), khata settled before cash.
+  const refundCalc = useMemo(() => {
+    if (!returnModal) return { lines: [], refundTotal: 0, khataPart: 0, cashPart: 0 };
+    const saleForMath = {
+      total: Number(returnModal.total) || 0,
+      due_amount: Number(returnModal.due_amount) || 0,
+      returned_total: Number(returnModal.returned_total) || 0,
+      items: returnLines.map((l) => ({
+        product_id: l.product_id,
+        variant_id: l.picked_variant_id || l.variant_id,
+        name: l.name,
+        qty: l.sold_qty,
+        rate: l.rate,
+        line_discount: l.line_discount,
+        returned_qty: l.returned_qty,
+        unit_multiplier: l.unit_multiplier,
+        serial_no: l.serial_no,
+      })),
+    };
+    return computeRefund({
+      sale: saleForMath,
+      requests: returnLines.filter((l) => Number(l.qty) > 0).map((l) => ({
+        line_index: l.line_index,
+        qty: Number(l.qty) || 0,
+        condition: l.condition,
+        serial_no: l.serial_no,
+      })),
+      priorKhataPart: Number(returnModal.returned_khata_total) || 0,
+      hasCustomer: !!returnModal.customer_id,
+      refundMethod,
+    });
+  }, [returnModal, returnLines, refundMethod]);
+  const refundTotal = refundCalc.refundTotal;
+  const refundByLine = useMemo(() => {
+    const map = new Map();
+    for (const l of refundCalc.lines || []) map.set(l.index, l.amount);
+    return map;
+  }, [refundCalc]);
 
   const updateReturnLine = (idx, patch) =>
     setReturnLines((prev) => prev.map((x, j) => (j === idx ? { ...x, ...patch } : x)));
@@ -294,6 +349,7 @@ export default function Sales() {
           }),
         refund_method: refundMethod,
         reason: returnReason.trim() || 'Customer Return',
+        return_uuid: returnUuid || undefined,
       };
       const res = await api(`/api/sales/${returnModal.id}/return`, { method: 'POST', body: payload });
       toast.success(lang === 'ur' ? `واپسی درج ہو گئی (${res.return_no || 'Saved'})` : `Return processed (${res.return_no || 'Saved'})`);
@@ -727,13 +783,21 @@ export default function Sales() {
                       </Select>
                     </td>
                     <td className="td text-end font-mono font-bold text-rose-600 dark:text-rose-400">
-                      {fmtRs(Number(l.qty || 0) * Number(l.refund_rate ?? l.rate ?? 0))}
+                      {fmtRs(refundByLine.get(idx) || 0)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+
+          {refundTotal > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono bg-rose-500/10 border border-rose-500/25 rounded-xl px-3 py-2">
+              <span className="font-bold">{lang === 'ur' ? 'کل واپسی' : 'Total Refund'}: {fmtRs(refundTotal)}</span>
+              {refundCalc.khataPart > 0 && <span>📒 {lang === 'ur' ? 'کھاتہ میں جمع' : 'Khata credit'}: {fmtRs(refundCalc.khataPart)}</span>}
+              {refundCalc.cashPart > 0 && <span>💵 {lang === 'ur' ? 'نقد واپسی' : 'Cash back'}: {fmtRs(refundCalc.cashPart)}</span>}
+            </div>
+          )}
 
           <div className="grid sm:grid-cols-2 gap-3">
             <Field label={lang === 'ur' ? 'واپسی / ریفنڈ طریقہ' : 'Refund Settlement Method'}>
@@ -789,9 +853,15 @@ export default function Sales() {
               </tbody>
             </table>
             <div className="flex justify-between font-extrabold text-base border-t border-black/25 pt-2">
-              <span>Total Refund ({returnSlip.refund_method === 'khata_credit' ? 'Khata Credit' : 'Cash'})</span>
+              <span>Total Refund ({returnSlip.refund_method === 'khata_credit' ? 'Khata Credit' : returnSlip.refund_method === 'folio' ? 'Folio Adjustment' : 'Cash'})</span>
               <span>{fmtRs(returnSlip.refund_total)}</span>
             </div>
+            {(Number(returnSlip.khata_part) > 0 || Number(returnSlip.cash_part) > 0) && (
+              <div className="text-xs space-y-0.5">
+                {Number(returnSlip.khata_part) > 0 && <div className="flex justify-between"><span>Khata Credit</span><span>{fmtRs(returnSlip.khata_part)}</span></div>}
+                {Number(returnSlip.cash_part) > 0 && <div className="flex justify-between"><span>Cash Refund</span><span>{fmtRs(returnSlip.cash_part)}</span></div>}
+              </div>
+            )}
             {returnSlip.reason && <div className="text-xs opacity-75">Reason: {returnSlip.reason}</div>}
           </div>
         )}

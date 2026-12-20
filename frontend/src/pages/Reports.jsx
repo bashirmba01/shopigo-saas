@@ -128,6 +128,7 @@ function rowsOf(data) {
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.rows)) return data.rows;
   if (Array.isArray(data?.data)) return data.data;
+  if (Array.isArray(data?.days)) return data.days;
   return [];
 }
 
@@ -400,6 +401,7 @@ export default function Reports() {
         ],
         [
           { k: t('rep.revenue'), v: summary?.revenue ?? 0 },
+          { k: lang === 'ur' ? 'پسائی آمدنی' : 'Peesai income', v: summary?.peesai_income ?? 0 },
           { k: t('rep.cogs'), v: summary?.cogs ?? 0 },
           { k: t('rep.expenses'), v: summary?.expenses ?? 0 },
           { k: t('rep.net'), v: summary?.net ?? 0 },
@@ -508,6 +510,9 @@ export default function Reports() {
                 <div>
                   <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-5">
                     <StatCard title={t('rep.revenue')} value={summary.revenue} format={(v) => fmtRs(v)} tone="accent" />
+                    {Number(summary.peesai_income) > 0 && (
+                      <StatCard title={lang === 'ur' ? 'پسائی آمدنی' : 'Peesai income'} value={summary.peesai_income} format={(v) => fmtRs(v)} tone="accent" />
+                    )}
                     <StatCard title={t('rep.cogs')} value={summary.cogs} format={(v) => fmtRs(v)} tone="blue" />
                     <StatCard title={t('rep.expenses')} value={summary.expenses} format={(v) => fmtRs(v)} tone="amber" />
                     <StatCard title={t('rep.net')} value={summary.net} format={(v) => fmtRs(v)} tone={Number(summary.net) >= 0 ? 'accent' : 'red'} />

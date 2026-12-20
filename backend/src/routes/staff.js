@@ -14,7 +14,14 @@ attendanceRouter.use(requireAuth, requireTenant);
 payrollRouter.use(requireAuth, requireTenant);
 
 function currentMonth() {
-  return new Date().toISOString().slice(0, 7); // YYYY-MM
+  return todayKey().slice(0, 7); // business month (Asia/Karachi), YYYY-MM
+}
+
+const ATTENDANCE_STATUSES = ['present', 'absent', 'late', 'half_day', 'leave'];
+
+function daysInMonth(month) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
 async function resolveBranchId(tid, branchId, fallback) {
@@ -52,6 +59,9 @@ attendanceRouter.post('/', async (req, res) => {
       if (!empId) throw Object.assign(new Error('Each record needs employee_id'), { status: 400 });
       const er = await client.query('SELECT id FROM employees WHERE tenant_id = $1 AND id = $2 AND is_active = true', [tid, empId]);
       if (!er.rows[0]) throw Object.assign(new Error(`Employee #${empId} not found or inactive`), { status: 400 });
+      if (rec.status !== undefined && rec.status !== null && rec.status !== '' && !ATTENDANCE_STATUSES.includes(rec.status)) {
+        throw Object.assign(new Error(`status must be one of: ${ATTENDANCE_STATUSES.join(', ')}`), { status: 400 });
+      }
       await client.query(
         `INSERT INTO attendance (tenant_id, employee_id, date, status) VALUES ($1, $2, $3, $4)
          ON CONFLICT (tenant_id, employee_id, date) DO UPDATE SET status = excluded.status`,
@@ -94,12 +104,39 @@ payrollRouter.post('/', async (req, res) => {
   let created = 0;
   try {
     await client.query('BEGIN');
+    const dim = daysInMonth(month);
     for (const e of er.rows) {
       if (exists.has(e.id)) continue;
       const basic = Number(e.salary) || 0;
+      // Absent days (and half days at half rate) deduct per-day salary.
+      let absentDays = 0;
+      try {
+        const ar = await client.query(
+          `SELECT status, COUNT(*) AS c FROM attendance
+           WHERE tenant_id = $1 AND employee_id = $2 AND date LIKE $3 GROUP BY status`,
+          [tid, e.id, `${month}-%`]
+        );
+        for (const r of ar.rows) {
+          if (r.status === 'absent') absentDays += Number(r.c) || 0;
+          if (r.status === 'half_day') absentDays += (Number(r.c) || 0) * 0.5;
+        }
+      } catch { /* attendance optional */ }
+      const absentDeduction = Math.round((basic / dim) * absentDays * 100) / 100;
+      // Service commission from completed appointments in the month.
+      let commission = 0;
+      try {
+        const cr = await client.query(
+          `SELECT COALESCE(SUM(price * commission_pct / 100), 0) AS c FROM appointments
+           WHERE tenant_id = $1 AND staff_id = $2 AND date LIKE $3 AND status IN ('done', 'completed')`,
+          [tid, e.id, `${month}-%`]
+        );
+        commission = Math.round((Number(cr.rows[0]?.c) || 0) * 100) / 100;
+      } catch { /* appointments optional */ }
+      const deductions = Math.min(basic, absentDeduction);
+      const net = Math.round((basic - deductions + commission) * 100) / 100;
       await client.query(
-        'INSERT INTO payroll (tenant_id, employee_id, month, basic, deductions, net, paid, created_at) VALUES ($1, $2, $3, $4, 0, $5, false, $6)',
-        [tid, e.id, month, basic, basic, nowIso()]
+        'INSERT INTO payroll (tenant_id, employee_id, month, basic, deductions, net, paid, created_at) VALUES ($1, $2, $3, $4, $5, $6, false, $7)',
+        [tid, e.id, month, basic, deductions, net, nowIso()]
       );
       created++;
     }
@@ -121,13 +158,36 @@ payrollRouter.put('/:id', async (req, res) => {
   const p = pr.rows[0];
   if (!p) return res.status(404).json({ error: 'Payroll record not found' });
   const { deductions, paid } = req.body || {};
-  const newDeductions = deductions === undefined ? Number(p.deductions) || 0 : Number(deductions) || 0;
+  if (deductions !== undefined && (!Number.isFinite(Number(deductions)) || Number(deductions) < 0)) {
+    return res.status(400).json({ error: 'deductions must be a non-negative number' });
+  }
+  const basic = Number(p.basic) || 0;
+  const newDeductions = Math.min(basic, deductions === undefined ? Number(p.deductions) || 0 : Number(deductions) || 0);
   const newPaid = paid === undefined ? p.paid : !!paid;
-  const net = (Number(p.basic) || 0) - newDeductions;
+  let commission = 0;
+  try {
+    const cr = await query(
+      `SELECT COALESCE(SUM(price * commission_pct / 100), 0) AS c FROM appointments
+       WHERE tenant_id = $1 AND staff_id = $2 AND date LIKE $3 AND status IN ('done', 'completed')`,
+      [tid, p.employee_id, `${p.month}-%`]
+    );
+    commission = Math.round((Number(cr.rows[0]?.c) || 0) * 100) / 100;
+  } catch { /* appointments optional */ }
+  const net = Math.max(0, Math.round((basic - newDeductions + commission) * 100) / 100);
   await query('UPDATE payroll SET deductions = $1, net = $2, paid = $3 WHERE tenant_id = $4 AND id = $5',
     [newDeductions, net, newPaid, tid, id]);
+  // Salary actually paid must hit the cash book (day-close counts cash expenses).
+  if (newPaid && !p.paid && net > 0) {
+    try {
+      const er2 = await query('SELECT name FROM employees WHERE tenant_id = $1 AND id = $2', [tid, p.employee_id]);
+      await query(
+        'INSERT INTO expenses (tenant_id, date, category, amount, note, by_user, voucher_no, payment_mode, paid_to, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+        [tid, todayKey(), 'Salary', net, `Salary ${p.month}`, req.user.id, `SAL-${p.month}-${p.employee_id}`, 'cash', er2.rows[0]?.name || 'Staff', nowIso()]
+      );
+    } catch { /* expense mirror best-effort */ }
+  }
   try { await logAudit(req.user.id, 'payroll.update', 'payroll', id, { deductions: newDeductions, paid: newPaid }, tid); } catch {}
-  res.json({ ok: true, id, deductions: newDeductions, net, paid: newPaid ? 1 : 0 });
+  res.json({ ok: true, id, deductions: newDeductions, commission, net, paid: newPaid ? 1 : 0 });
 });
 
 // ---------- Employees CRUD ----------

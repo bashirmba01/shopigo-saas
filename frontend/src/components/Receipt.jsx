@@ -34,7 +34,7 @@ export default function Receipt({ sale, store, format, configOverride }) {
 
   // Total customer savings: line discounts + bill discount + promo discount.
   const lineSaved = (s.items || []).reduce((a, it) => a + (Number(it.line_discount) || 0), 0);
-  const saved = lineSaved + (Number(s.discount) || 0) + (Number(s.promo_discount) || 0);
+  const saved = lineSaved + (Number(s.discount) || 0) + (Number(s.promo_discount) || 0) + (Number(s.loyalty_discount) || 0);
 
   const slipHeader = resolveSlipHeader(store);
   const logoDims = scaledLogoDims(150, 48, slipHeader.logoScale);
@@ -150,6 +150,12 @@ export default function Receipt({ sale, store, format, configOverride }) {
           <div className="flex justify-between">
             <span>Promo{s.promo_code ? ` (${s.promo_code})` : ''}</span>
             <span className="font-mono">− {fmtRs(s.promo_discount)}</span>
+          </div>
+        )}
+        {Number(s.loyalty_discount) > 0 && (
+          <div className="flex justify-between">
+            <span>Loyalty{s.loyalty_points_redeemed ? ` (${s.loyalty_points_redeemed} pts)` : ''}</span>
+            <span className="font-mono">− {fmtRs(s.loyalty_discount)}</span>
           </div>
         )}
         {Number(s.tax) > 0 && (

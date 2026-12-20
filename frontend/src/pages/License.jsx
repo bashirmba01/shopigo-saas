@@ -24,12 +24,30 @@ export function getDeviceId() {
   }
 }
 
-const STATUS_TONE = { active: 'green', suspended: 'red', no_license: 'red' };
+const STATUS_TONE = { active: 'green', grace: 'amber', expired: 'red', suspended: 'red', no_license: 'red', inactive: 'red' };
 const STATUS_LABEL = {
   active: 'Active',
+  grace: 'Grace period',
+  expired: 'Expired',
   suspended: 'Suspended',
   no_license: 'No license',
+  inactive: 'Inactive',
 };
+
+// Effective license state: prefer the backend-computed `state`; fall
+// back to deriving it from expires_at/grace_until so a past-grace
+// license never renders as "Active".
+export function licenseUiState(info, nowMs = Date.now()) {
+  if (!info) return 'no_license';
+  if (info.state) return info.state;
+  if (info.status === 'suspended') return 'suspended';
+  if (info.status === 'no_license' || !info.status) return 'no_license';
+  const exp = info.expires_at ? new Date(info.expires_at).getTime() : NaN;
+  const grace = info.grace_until ? new Date(info.grace_until).getTime() : NaN;
+  if (!Number.isNaN(grace) && nowMs > grace) return 'expired';
+  if (!Number.isNaN(exp) && nowMs > exp) return 'grace';
+  return info.status;
+}
 
 function Row({ label, children, fontCls }) {
   return (
@@ -75,7 +93,7 @@ export function ActivateLicenseForm({ onActivated }) {
         <Input
           value={key}
           onChange={(e) => setKey(e.target.value)}
-          placeholder="MBA-CHK-FFFF-0103-38A2F1C0-1F89BB"
+          placeholder="MBA2.… (paste your license key)"
           className="font-mono uppercase font-bold"
           dir="ltr"
         />
@@ -142,11 +160,10 @@ export function LicenseCard() {
     );
   }
 
-  const tone = STATUS_TONE[info?.status] || 'gray';
-  const inGrace =
-    info?.status === 'active' &&
-    info?.expires_at &&
-    new Date(info.expires_at).getTime() < Date.now();
+  const uiState = licenseUiState(info);
+  const tone = STATUS_TONE[uiState] || 'gray';
+  const inGrace = uiState === 'grace';
+  const pastGrace = uiState === 'expired';
 
   return (
     <div className="space-y-5">
@@ -158,7 +175,7 @@ export function LicenseCard() {
           <span dir="ltr">{info?.key_masked || '—'}</span>
         </Row>
         <Row label="Status" fontCls={fontCls}>
-          <Badge tone={tone}>{STATUS_LABEL[info?.status] || info?.status || '—'}</Badge>
+          <Badge tone={tone}>{STATUS_LABEL[uiState] || uiState || '—'}</Badge>
         </Row>
         <Row label="Expires" fontCls={fontCls}>
           {info?.expires_at ? fmtDate(info.expires_at) : '—'}
@@ -178,6 +195,20 @@ export function LicenseCard() {
         <p className={cx('text-sm text-amber-700 dark:text-amber-300', fontCls)}>
           Your license has expired but you are inside the 7-day grace period. Renew or activate a
           new key before it ends.
+        </p>
+      )}
+
+      {pastGrace && (
+        <p className={cx('text-sm text-rose-600 dark:text-rose-400', fontCls)}>
+          Your license and its 7-day grace period have ended — logins are blocked. Your data is
+          safe and untouched; activate a renewed key to continue.
+        </p>
+      )}
+
+      {uiState === 'suspended' && (
+        <p className={cx('text-sm text-rose-600 dark:text-rose-400', fontCls)}>
+          This license is suspended — logins are blocked, but all data is kept. Contact support
+          to reactivate.
         </p>
       )}
 

@@ -661,6 +661,7 @@ export default function Settings() {
   const [formPassword, setFormPassword] = useState('');
   const [formRole, setFormRole] = useState('cashier');
   const [formPin, setFormPin] = useState('');
+  const [formPinClear, setFormPinClear] = useState(false);
   const [formPhone, setFormPhone] = useState('');
   const [formRoute, setFormRoute] = useState('');
   const [formVehicleType, setFormVehicleType] = useState('Suzuki Ravi');
@@ -714,8 +715,11 @@ export default function Settings() {
           localStorage.setItem('shopigo_card_surcharge', String(s.card_surcharge));
         }
 
-        setGeminiApiKey(s?.gemini_api_key || '');
-        setGroqApiKey(s?.groq_api_key || '');
+        // The backend masks saved API keys ('••••••'): treat the mask as
+        // "saved, unchanged" — blank field keeps the stored key.
+        const unmask = (v) => (v && v !== '••••••' ? v : '');
+        setGeminiApiKey(unmask(s?.gemini_api_key));
+        setGroqApiKey(unmask(s?.groq_api_key));
         setAiPersona(s?.ai_persona || 'business_copilot');
 
         setReceiptHeader(s?.receipt_header || '');
@@ -742,8 +746,16 @@ export default function Settings() {
         setPaperSize(s?.paper_size || '80mm');
         setFbrQr(s?.fbr_qr !== false);
         if (s?.cashmemo_title) setCashmemoTitle(s.cashmemo_title);
-        if (s?.cashmemo_columns) setCashmemoCols(s.cashmemo_columns);
-        if (s?.cashmemo_sections) setCashmemoSections(s.cashmemo_sections);
+        // Object settings persist as JSON text server-side: parse back.
+        const parseObjSetting = (v) => {
+          if (!v) return null;
+          if (typeof v === 'object') return v;
+          try { return JSON.parse(v); } catch { return null; }
+        };
+        const cols = parseObjSetting(s?.cashmemo_columns);
+        if (cols) setCashmemoCols(cols);
+        const secs = parseObjSetting(s?.cashmemo_sections);
+        if (secs) setCashmemoSections(secs);
         if (s?.cashmemo_order_booker) setCashmemoOrderBooker(s.cashmemo_order_booker);
         if (s?.cashmemo_delivered_by) setCashmemoDeliveredBy(s.cashmemo_delivered_by);
         if (s?.cashmemo_channel) setCashmemoChannel(s.cashmemo_channel);
@@ -835,11 +847,12 @@ export default function Settings() {
 
   const saveAISettings = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    await saveSettings({
-      gemini_api_key: geminiApiKey.trim(),
-      groq_api_key: groqApiKey.trim(),
-      ai_persona: aiPersona,
-    });
+    // Blank key field = keep the saved key (the backend masks it on
+    // read, so the real value is never round-tripped through the form).
+    const payload = { ai_persona: aiPersona };
+    if (geminiApiKey.trim()) payload.gemini_api_key = geminiApiKey.trim();
+    if (groqApiKey.trim()) payload.groq_api_key = groqApiKey.trim();
+    await saveSettings(payload);
   };
 
   const switchBusinessSuite = async (bm) => {
@@ -964,9 +977,14 @@ export default function Settings() {
 
   const saveTaxFbr = (e) => {
     e.preventDefault();
+    const rate = Number(taxRate);
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+      toast.error(lang === 'ur' ? 'ٹیکس ریٹ 0 سے 100 کے درمیان ہو' : 'Tax rate must be between 0 and 100');
+      return;
+    }
     localStorage.setItem('shopigo_tax_name', taxName.trim() || 'GST');
     saveSettings({
-      tax_rate: Number(taxRate) || 0,
+      tax_rate: rate,
       tax_name: taxName.trim() || 'GST',
       fbr_pos_id: fbrPosId.trim(),
       fbr_payload_type: fbrPayload,
@@ -979,20 +997,19 @@ export default function Settings() {
       toast.error(t('set.mismatch'));
       return;
     }
-    if ((newPw || '').trim().length < 4) {
-      toast.error(isUr ? 'نیا پاس ورڈ کم از کم 4 حروف کا ہو' : 'New password must be at least 4 characters');
+    if ((newPw || '').trim().length < 8) {
+      toast.error(isUr ? 'نیا پاس ورڈ کم از کم 8 حروف کا ہو' : 'New password must be at least 8 characters');
       return;
     }
     setPwBusy(true);
     try {
+      // A rejected change (wrong current password, weak new password)
+      // must surface as an error — never claim success on failure.
+      await authApi.changePassword(oldPw, newPw);
       try {
-        await authApi.changePassword(oldPw, newPw);
-      } catch (err) {
-        if (err?.message === 'UNAUTHORIZED') throw err;
-        // Cloud serverless / offline fallback when no Express backend is present
-      }
-      try {
-        localStorage.setItem('shopigo_admin_custom_pwd', newPw.trim());
+        // Never persist the plaintext password locally; the SaaS record
+        // update below is the server-side copy.
+        localStorage.removeItem('shopigo_admin_custom_pwd');
         const tenantDom = sessionStorage.getItem('mba_shopigo_tenant');
         if (tenantDom) {
           fetch('https://api.mbasofthub.com/api/saas/update-tenant-password', {
@@ -1019,6 +1036,7 @@ export default function Settings() {
     setFormPassword('');
     setFormRole('cashier');
     setFormPin('');
+    setFormPinClear(false);
     setFormPhone('');
     setFormRoute('');
     setFormVehicleType('Suzuki Ravi');
@@ -1032,8 +1050,10 @@ export default function Settings() {
     setFormPassword('');
     setFormRole(u.role || 'cashier');
     // The API never returns the PIN itself, only has_pin. Start blank:
-    // leaving it blank keeps the current PIN, typing sets a new one.
+    // leaving it blank keeps the current PIN, typing sets a new one,
+    // and the clear toggle removes it.
     setFormPin('');
+    setFormPinClear(false);
     setFormPhone(u.phone || '');
     setFormRoute(u.assigned_route || '');
     setFormVehicleType(u.vehicle_type || 'Suzuki Ravi');
@@ -1044,6 +1064,31 @@ export default function Settings() {
 
   const saveUser = async (e) => {
     e.preventDefault();
+    if (!formUsername.trim()) {
+      toast.error(t('cfg.username'));
+      return;
+    }
+    if (userModal === 'add' && formPassword.length < 8) {
+      toast.error(lang === 'ur' ? 'پاس ورڈ کم از کم 8 حروف کا ہو' : 'Password must be at least 8 characters');
+      return;
+    }
+    if (formPassword && formPassword.length < 8) {
+      toast.error(lang === 'ur' ? 'پاس ورڈ کم از کم 8 حروف کا ہو' : 'Password must be at least 8 characters');
+      return;
+    }
+    if (formPin && !/^\d{4,6}$/.test(formPin)) {
+      toast.error('PIN must be 4 to 6 digits');
+      return;
+    }
+    // Last-admin guard (backend enforces too): demoting/deactivating
+    // the only active admin would strand the shop.
+    if (userModal !== 'add' && userModal?.role === 'admin' && userModal?.is_active !== false) {
+      const activeAdmins = users.filter((u) => u.role === 'admin' && u.is_active !== false);
+      if (activeAdmins.length <= 1 && (formRole !== 'admin' || !formActive)) {
+        toast.error(lang === 'ur' ? 'آخری فعال ایڈمن کو ہٹایا نہیں جا سکتا' : 'Cannot demote or deactivate the last active admin');
+        return;
+      }
+    }
     setUserBusy(true);
     try {
       if (userModal === 'add') {
@@ -1071,6 +1116,7 @@ export default function Settings() {
         };
         if (formPassword) body.password = formPassword;
         if (formPin) body.pin = formPin;
+        else if (formPinClear) body.pin = '';
         const res = await api(`/api/users/${userModal.id}`, { method: 'PUT', body });
         // Reflect the server's saved shape immediately (has_pin dots),
         // then reload the list as the source of truth.
@@ -1191,16 +1237,36 @@ export default function Settings() {
     }
   };
 
-  const pickRestoreFile = (e) => {
+  const [restorePreview, setRestorePreview] = useState(null);
+
+  const pickRestoreFile = async (e) => {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
     setRestoreFile(f);
+    setRestorePreview(null);
     setRestoreOpen(true);
+    // Dry-run first: validate the file and show exactly what would be
+    // restored before anything is overwritten.
+    try {
+      const parsed = JSON.parse(await f.text());
+      const tables = parsed?.tables || parsed;
+      const dry = await api('/api/backup/restore', {
+        method: 'POST',
+        body: { tables, dry_run: true },
+      });
+      setRestorePreview(dry);
+    } catch (err) {
+      setRestorePreview({ error: err.message || 'Invalid backup file' });
+    }
   };
 
   const confirmRestore = async () => {
     if (!restoreFile) return;
+    if (restorePreview?.error) {
+      toast.error(restorePreview.error);
+      return;
+    }
     setRestoring(true);
     try {
       const text = await restoreFile.text();
@@ -3117,9 +3183,17 @@ export default function Settings() {
                               if (!window.confirm(lang === 'ur' ? 'کیا آپ واقعی اس بیک اپ کو بحال کرنا چاہتے ہیں؟ موجودہ ڈیٹا اس بیک اپ فائل سے بدل جائے گا۔' : 'Are you sure you want to restore this snapshot? Current data will be replaced.')) return;
                               try {
                                 const parsed = JSON.parse(s.jsonData);
+                                const tables = parsed?.tables || parsed;
+                                if (!tables || typeof tables !== 'object' || Array.isArray(tables)) {
+                                  throw new Error('Invalid snapshot format');
+                                }
+                                await api('/api/backup/restore', {
+                                  method: 'POST',
+                                  body: { tables, dry_run: true },
+                                });
                                 const res = await api('/api/backup/restore', {
                                   method: 'POST',
-                                  body: { tables: parsed.tables || parsed },
+                                  body: { tables },
                                 });
                                 toast.success(lang === 'ur' ? `اسنیپ شاٹ بحال ہو گیا (${res.restored_rows || 0} ریکارڈز)` : `Snapshot restored successfully (${res.restored_rows || 0} records)`);
                                 setTimeout(() => window.location.reload(), 1500);
@@ -3227,11 +3301,22 @@ export default function Settings() {
             >
               <Input
                 value={formPin}
-                onChange={(e) => setFormPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                onChange={(e) => { setFormPin(e.target.value.replace(/\D/g, '').slice(0, 6)); setFormPinClear(false); }}
                 inputMode="numeric"
                 type="password"
                 className="font-mono" dir="ltr" placeholder="••••"
               />
+              {userModal !== 'add' && userModal?.has_pin && (
+                <button
+                  type="button"
+                  onClick={() => { setFormPinClear(!formPinClear); setFormPin(''); }}
+                  className="mt-1.5 text-xs font-bold text-rose-500 hover:underline"
+                >
+                  {formPinClear
+                    ? (lang === 'ur' ? 'PIN برقرار رکھیں' : 'Keep current PIN')
+                    : (lang === 'ur' ? 'PIN ختم کریں' : 'Remove PIN')}
+                </button>
+              )}
             </Field>
           </div>
 
@@ -3355,11 +3440,19 @@ export default function Settings() {
       <ConfirmModal
         open={restoreOpen}
         title={t('cfg.restoreTitle')}
-        message={restoreFile ? `${t('cfg.restoreMsg')} (${restoreFile.name})` : t('cfg.restoreMsg')}
+        message={restoreFile
+          ? `${t('cfg.restoreMsg')} (${restoreFile.name})${
+              restorePreview?.error
+                ? `\n⚠ ${restorePreview.error}`
+                : restorePreview
+                  ? `\n${lang === 'ur' ? 'بحال ہوں گے' : 'Would restore'}: ${restorePreview.would_restore_rows ?? restorePreview.restored_rows ?? 0} ${lang === 'ur' ? 'ریکارڈز' : 'records'}`
+                  : `\n${lang === 'ur' ? 'فائل چیک ہو رہی ہے…' : 'Checking file…'}`
+            }`
+          : t('cfg.restoreMsg')}
         confirmLabel={t('common.confirm')}
         danger
         onConfirm={confirmRestore}
-        onClose={() => { setRestoreOpen(false); setRestoreFile(null); }}
+        onClose={() => { setRestoreOpen(false); setRestoreFile(null); setRestorePreview(null); }}
       />
 
       {/* Pack change warning */}

@@ -74,7 +74,8 @@ export default function InvoicePrint() {
   const promoCode = sale?.promo_code || null;
   const tax = Number(sale?.tax) || 0;
   const grandTotal = Number(sale?.total) || 0;
-  const saved = lineSaved + discount + promoDiscount;
+  const loyaltyDiscount = Number(sale?.loyalty_discount) || 0;
+  const saved = lineSaved + discount + promoDiscount + loyaltyDiscount;
 
   return (
     <div id="print-root">
@@ -234,6 +235,9 @@ export default function InvoicePrint() {
                   )}
                   {promoDiscount > 0 && (
                     <tr><td style={{ padding: '4px 12px 4px 0' }}>{t('inv.promoDiscount')}{promoCode ? ` (${promoCode})` : ''}</td><td style={{ textAlign: 'right', fontFamily: 'monospace', color: '#059669' }}>− {fmtRs(promoDiscount)}</td></tr>
+                  )}
+                  {loyaltyDiscount > 0 && (
+                    <tr><td style={{ padding: '4px 12px 4px 0' }}>Loyalty{sale?.loyalty_points_redeemed ? ` (${sale.loyalty_points_redeemed} pts)` : ''}</td><td style={{ textAlign: 'right', fontFamily: 'monospace', color: '#059669' }}>− {fmtRs(loyaltyDiscount)}</td></tr>
                   )}
                   {tax > 0 && (
                     <tr><td style={{ padding: '4px 12px 4px 0' }}>{t('inv.tax')}</td><td style={{ textAlign: 'right', fontFamily: 'monospace' }}>{fmtRs(tax)}</td></tr>

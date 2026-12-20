@@ -4,7 +4,8 @@ import { query, getClient, nowIso, flags01 } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
 import { requirePermission } from '../permissions.js';
-import { todayKey } from '../saleService.js';
+import { businessTodayFor } from '../businessDate.js';
+import { round2, ledgerPaymentResult, writeOffResult } from '../money.js';
 import { logAudit } from '../audit.js';
 import { validateProofUrl, validateProofType } from '../proof.js';
 
@@ -31,10 +32,12 @@ router.post('/', async (req, res) => {
   if (price_tier !== undefined && price_tier !== null && price_tier !== '' && !validTier(price_tier)) {
     return res.status(400).json({ error: `price_tier must be one of: ${PRICE_TIERS.join(', ')}` });
   }
+  const limit = credit_limit === undefined || credit_limit === null || credit_limit === '' ? 0 : Number(credit_limit);
+  if (!Number.isFinite(limit) || limit < 0) return res.status(400).json({ error: 'credit_limit must be a number >= 0' });
   const ir = await query(
     `INSERT INTO customers (tenant_id, name, phone, address, credit_limit, price_tier, balance, loyalty_points, is_active, created_at)
      VALUES ($1, $2, $3, $4, $5, $6, 0, 0, true, $7) RETURNING id`,
-    [tid, String(name).trim(), phone || null, address || null, Number(credit_limit) || 0, validTier(price_tier) || 'retail', nowIso()]
+    [tid, String(name).trim(), phone || null, address || null, round2(limit), validTier(price_tier) || 'retail', nowIso()]
   );
   const newId = ir.rows[0].id;
   try { await logAudit(req.user.id, 'customer.create', 'customers', newId, { name: String(name).trim() }, tid); } catch {}
@@ -49,11 +52,26 @@ router.get('/:id', async (req, res) => {
   const customer = cr.rows[0];
   if (!customer) return res.status(404).json({ error: 'Customer not found' });
   const lr = await query('SELECT * FROM customer_ledger WHERE tenant_id = $1 AND customer_id = $2 ORDER BY id ASC', [tid, id]);
-  let running = 0;
+  // Reconcile the running balance against customers.balance: seeded /
+  // opening balances can exist with no (or partial) ledger rows, and a
+  // running total seeded at 0 would end at a figure that contradicts
+  // the balance the list and KPI show. The gap is an explicit opening
+  // entry, so the last running_balance always equals the balance.
+  const ledgerNet = round2(lr.rows.reduce((s, r) => s + (Number(r.debit) || 0) - (Number(r.credit) || 0), 0));
+  const opening = round2((Number(customer.balance) || 0) - ledgerNet);
+  let running = opening;
   const ledger = lr.rows.map((r) => {
-    running += (Number(r.debit) || 0) - (Number(r.credit) || 0);
+    running = round2(running + (Number(r.debit) || 0) - (Number(r.credit) || 0));
     return { ...r, running_balance: running };
   });
+  if (opening !== 0) {
+    ledger.unshift({
+      id: null, tenant_id: tid, customer_id: id,
+      date: customer.created_at ? String(customer.created_at).slice(0, 10) : null,
+      ref: 'OPENING', debit: opening > 0 ? opening : 0, credit: opening < 0 ? -opening : 0,
+      note: 'Opening balance', method: null, running_balance: opening, opening: true,
+    });
+  }
   res.json({ customer: flags01(customer), ledger });
 });
 
@@ -72,7 +90,11 @@ router.put('/:id', async (req, res) => {
   if (name !== undefined) { sets.push(`name = $${vals.length + 1}`); vals.push(String(name).trim()); }
   if (phone !== undefined) { sets.push(`phone = $${vals.length + 1}`); vals.push(phone || null); }
   if (address !== undefined) { sets.push(`address = $${vals.length + 1}`); vals.push(address || null); }
-  if (credit_limit !== undefined) { sets.push(`credit_limit = $${vals.length + 1}`); vals.push(Number(credit_limit) || 0); }
+  if (credit_limit !== undefined) {
+    const limit = Number(credit_limit);
+    if (!Number.isFinite(limit) || limit < 0) return res.status(400).json({ error: 'credit_limit must be a number >= 0' });
+    sets.push(`credit_limit = $${vals.length + 1}`); vals.push(round2(limit));
+  }
   if (price_tier !== undefined) { sets.push(`price_tier = $${vals.length + 1}`); vals.push(validTier(price_tier) || 'retail'); }
   if (is_active !== undefined) { sets.push(`is_active = $${vals.length + 1}`); vals.push(!!is_active); }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
@@ -93,16 +115,32 @@ router.delete('/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-async function runLedgerTx(tid, id, amount, ref, note, method = 'cash', proof = null) {
+// One credit against the khata. The balance moves by exactly the ledger
+// amount (balance_after = balance_before − amount): an overpayment
+// becomes a customer advance (negative balance), never a silent
+// truncation. Write-offs are capped at the outstanding balance inside
+// the same transaction (row locked) so two concurrent write-offs
+// cannot forgive more than is owed. Ledger date is the tenant's
+// business date so day-close (which matches on that date) sees it.
+async function runLedgerTx(tid, id, amount, ref, note, method = 'cash', proof = null, { capAtBalance = false } = {}) {
+  const amt = round2(amount);
   const client = await getClient();
   try {
     await client.query('BEGIN');
+    const cr = await client.query('SELECT balance FROM customers WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tid, id]);
+    if (!cr.rows[0]) {
+      throw Object.assign(new Error('Customer not found'), { status: 404 });
+    }
+    const before = Number(cr.rows[0].balance) || 0;
+    const result = capAtBalance ? writeOffResult(before, amt) : ledgerPaymentResult(before, amt);
+    const date = await businessTodayFor(client, tid);
     await client.query(
       'INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, method, proof_url, proof_type, created_at) VALUES ($1, $2, $3, $4, 0, $5, $6, $7, $8, $9, $10)',
-      [tid, id, todayKey(), ref, amount, note, method, proof?.url || null, proof?.type || null, nowIso()]
+      [tid, id, date, ref, amt, note, method, proof?.url || null, proof?.type || null, nowIso()]
     );
-    await client.query('UPDATE customers SET balance = balance - $1 WHERE tenant_id = $2 AND id = $3', [amount, tid, id]);
+    await client.query('UPDATE customers SET balance = $1 WHERE tenant_id = $2 AND id = $3', [result.balance, tid, id]);
     await client.query('COMMIT');
+    return result;
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch { /* ignore */ }
     throw err;
@@ -118,7 +156,7 @@ router.post('/:id/pay', async (req, res) => {
   const tid = req.user.tenantId;
   const cr = await query('SELECT id, name FROM customers WHERE tenant_id = $1 AND id = $2', [tid, id]);
   if (!cr.rows[0]) return res.status(404).json({ error: 'Customer not found' });
-  const amount = Number((req.body || {}).amount);
+  const amount = round2((req.body || {}).amount);
   const ref = (req.body || {}).ref || null;
   const note = (req.body || {}).note || null;
   const method = ['cash', 'card', 'transfer'].includes(String((req.body || {}).method || '').toLowerCase())
@@ -133,10 +171,12 @@ router.post('/:id/pay', async (req, res) => {
   if (!pt.ok) return res.status(400).json({ error: pt.error });
   const proof = pv.url ? { url: pv.url, type: pt.type || 'other' } : null;
 
-  await runLedgerTx(tid, id, amount, ref, note, method, proof);
+  const result = await runLedgerTx(tid, id, amount, ref, note, method, proof);
 
   try { await logAudit(req.user.id, 'customer.pay', 'customers', id, { amount, ref, proof_type: proof?.type || null }, tid); } catch {}
-  res.status(201).json({ ok: true, customer_id: id, amount, proof_url: proof?.url || null });
+  // balance < 0 means the customer overpaid: the excess is an advance
+  // held against future sales, reported explicitly.
+  res.status(201).json({ ok: true, customer_id: id, amount, balance: result.balance, advance: result.advance, proof_url: proof?.url || null });
 });
 
 // POST /api/customers/:id/ledger/:entryId/proof {proof_url, proof_type} —
@@ -166,14 +206,20 @@ router.post('/:id/write-off', requirePermission('write-off'), async (req, res) =
   const tid = req.user.tenantId;
   const cr = await query('SELECT id, name FROM customers WHERE tenant_id = $1 AND id = $2', [tid, id]);
   if (!cr.rows[0]) return res.status(404).json({ error: 'Customer not found' });
-  const amount = Number((req.body || {}).amount);
+  const amount = round2((req.body || {}).amount);
   const note = (req.body || {}).note || null;
   if (!(amount > 0)) return res.status(400).json({ error: 'amount must be > 0' });
 
-  await runLedgerTx(tid, id, amount, 'WRITE-OFF', note ? `Write-off: ${note}` : 'Write-off', 'writeoff');
+  let result;
+  try {
+    result = await runLedgerTx(tid, id, amount, 'WRITE-OFF', note ? `Write-off: ${note}` : 'Write-off', 'writeoff', null, { capAtBalance: true });
+  } catch (err) {
+    if (err.status === 400) return res.status(400).json({ error: err.message });
+    throw err;
+  }
 
   try { await logAudit(req.user.id, 'customer.writeoff', 'customers', id, { amount, note }, tid); } catch {}
-  res.json({ ok: true, customer_id: id, amount });
+  res.json({ ok: true, customer_id: id, amount, balance: result.balance });
 });
 
 export default router;

@@ -70,6 +70,15 @@ db.version(3).stores({
   meta: 'key',
 });
 
+// v5: sweep staff tables (appointments/payroll/attendance fallback parity).
+// A new version (not a v4 edit) so devices already on v4 upgrade cleanly.
+db.version(5).stores({
+  employees: 'id, is_active',
+  attendance: 'id, employee_id, date',
+  payroll: 'id, employee_id, month',
+  appointments: 'id, date, staff_id, status',
+});
+
 db.version(4).stores({
   products: 'id',
   categories: 'name',
@@ -81,22 +90,6 @@ db.version(4).stores({
   loyalty_transactions: 'id, customer_id, type, created_at',
   shifts: 'id, counter_name, status, started_at',
   price_history: 'id, product_id, created_at',
-  purchase_orders: 'id, supplier_id, status, created_at',
-  expenses: 'id, category, created_at',
-  day_closes: 'date',
-  distribution_bookers: 'id',
-  distribution_routes: 'id',
-  distribution_orders: 'id, status, route_area, booker_id, created_at',
-  distribution_trips: 'id, status, started_at',
-  chakki_runs: 'id, type, created_at',
-  warehouses: 'id',
-  stock_transfers: 'id, from_warehouse, to_warehouse, created_at',
-  imei_serials: 'id, product_id, serial_no, status',
-  promo_codes: 'id, code',
-  settings: 'key',
-  users: 'id',
-  sales_cache: 'id, invoice_no, customer_id, created_at',
-  sales_returns: 'id, sale_id, invoice_no, return_no, created_at',
   outbox: '++id, &client_uuid',
   meta: 'key',
 });

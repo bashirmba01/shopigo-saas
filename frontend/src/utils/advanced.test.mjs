@@ -89,6 +89,9 @@ test('UI wiring: reports, customers loyalty, suppliers schedules, shifts, price 
   const products = read('../pages/Products.jsx');
   assert.ok(products.includes('/price-history'));
   const pos = read('../pages/POS.jsx');
-  assert.ok(pos.includes('loyaltyPointsToRedeem'));
+  // Merged wiring: sweep cart engine computes the redemption
+  // (loyaltyPointsUsed) with the advanced enabled/min-redeem gates.
+  assert.ok(pos.includes('loyaltyPointsUsed'));
   assert.ok(pos.includes('loyaltyMinRedeem'));
+  assert.ok(pos.includes('loyaltyEnabled'));
 });

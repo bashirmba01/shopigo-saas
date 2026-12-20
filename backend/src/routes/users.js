@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { query, nowIso } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireRole, requireTenant } from '../auth.js';
-import { getPermissions } from '../permissions.js';
+import { getPermissions, sanitizePermissionMatrix } from '../permissions.js';
 import { logAudit } from '../audit.js';
 import { validPinFormat } from '../pinUtil.js';
 
@@ -14,6 +14,23 @@ const rolesRouter = newRouter();
 rolesRouter.use(requireAuth, requireTenant);
 
 const VALID_ROLES = ['admin', 'manager', 'cashier', 'chef', 'teacher', 'order_booker', 'distributor'];
+
+// Matches POST /api/auth/change-password: admin-set passwords follow the
+// same minimum as self-service ones.
+export const MIN_PASSWORD_LENGTH = 8;
+
+// True when applying {role, is_active} to targetId would leave the
+// tenant with zero active admins (the tenant could never administer
+// users/settings again). Pure: `users` is [{id, role, is_active}].
+export function wouldRemoveLastAdmin(users, targetId, change = {}) {
+  const target = (users || []).find((u) => String(u.id) === String(targetId));
+  if (!target || target.role !== 'admin' || !target.is_active) return false;
+  const demotes = change.role !== undefined && change.role !== 'admin';
+  const deactivates = change.is_active !== undefined && !change.is_active;
+  if (!demotes && !deactivates) return false;
+  const activeAdmins = (users || []).filter((u) => u.role === 'admin' && u.is_active);
+  return activeAdmins.length <= 1;
+}
 
 function publicUser(row) {
   return {
@@ -56,8 +73,8 @@ router.post('/', async (req, res) => {
   const tid = req.user.tenantId;
   const { username, password, role, pin, branch_id, phone, assigned_route, vehicle_no, vehicle_type } = req.body || {};
   if (!username || !String(username).trim()) return res.status(400).json({ error: 'username is required' });
-  if (!password || String(password).length < 4) {
-    return res.status(400).json({ error: 'password must be at least 4 characters' });
+  if (!password || String(password).length < MIN_PASSWORD_LENGTH) {
+    return res.status(400).json({ error: `password must be at least ${MIN_PASSWORD_LENGTH} characters` });
   }
   if (!VALID_ROLES.includes(role)) {
     return res.status(400).json({ error: `role must be one of: ${VALID_ROLES.join(', ')}` });
@@ -65,6 +82,10 @@ router.post('/', async (req, res) => {
   if (pin && !validPinFormat(pin)) {
     return res.status(400).json({ error: 'PIN must be 4 to 6 digits' });
   }
+  // Usernames are globally unique and login matches case-insensitively,
+  // so 'Admin' must not shadow an existing 'admin'.
+  const dup = await query('SELECT id FROM users WHERE LOWER(username) = LOWER($1)', [String(username).trim()]);
+  if (dup.rows[0]) return res.status(400).json({ error: 'username already exists' });
   let resolvedBranchId;
   try {
     resolvedBranchId = await resolveBranchId(tid, branch_id, req.user.branchId);
@@ -114,10 +135,17 @@ router.put('/:id', async (req, res) => {
   const ur = await query('SELECT id FROM users WHERE tenant_id = $1 AND id = $2', [tid, id]);
   if (!ur.rows[0]) return res.status(404).json({ error: 'User not found' });
   const { password, role, is_active, pin, branch_id, phone, assigned_route, vehicle_no, vehicle_type } = req.body || {};
+  // Never strand the tenant without an active admin.
+  if (role !== undefined || is_active !== undefined) {
+    const all = await query('SELECT id, role, is_active FROM users WHERE tenant_id = $1', [tid]);
+    if (wouldRemoveLastAdmin(all.rows, id, { role, is_active })) {
+      return res.status(400).json({ error: 'Cannot demote or deactivate the last active admin' });
+    }
+  }
   const sets = [];
   const vals = [];
   if (password !== undefined) {
-    if (String(password).length < 4) return res.status(400).json({ error: 'password must be at least 4 characters' });
+    if (String(password).length < MIN_PASSWORD_LENGTH) return res.status(400).json({ error: `password must be at least ${MIN_PASSWORD_LENGTH} characters` });
     sets.push(`password_hash = $${vals.length + 1}`); vals.push(bcrypt.hashSync(String(password), 10));
   }
   if (role !== undefined) {
@@ -165,12 +193,9 @@ rolesRouter.get('/permissions', async (req, res) => {
 rolesRouter.put('/permissions', requireRole('admin'), async (req, res) => {
   const tid = req.user.tenantId;
   const raw = (req.body && (req.body.matrix || req.body)) || {};
-  const normalized = {};
-  for (const [role, perms] of Object.entries(raw)) {
-    if (Array.isArray(perms)) normalized[role] = perms;
-    else if (perms && typeof perms === 'object') {
-      normalized[role] = Object.keys(perms).filter((k) => !!perms[k]);
-    }
+  const { matrix: normalized, errors } = sanitizePermissionMatrix(raw);
+  if (errors.length) {
+    return res.status(400).json({ error: `Invalid permissions matrix: ${errors.join('; ')}` });
   }
   await query(
     `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'permissions', $2)

@@ -230,21 +230,22 @@ const ALIASES = {
   discount_category: 'discount_category',
 };
 
-function canonHeader(h) {
+export function canonHeader(h) {
   const t = String(h || '').trim().toLowerCase().replace(/[\s_-]+/g, '_').replace(/_+/g, '_');
   const compact = t.replace(/_/g, '');
   return ALIASES[t] || ALIASES[compact] || t;
 }
 
-function parseNumber(v) {
+export function parseNumber(v) {
   if (v === null || v === undefined || v === '') return null;
   const n = typeof v === 'number' ? v : Number(String(v).trim().replace(/,/g, ''));
   return Number.isFinite(n) ? n : NaN;
 }
 
 // Excel serial (days since 1899-12-30) or a date string -> 'YYYY-MM-DD'.
-// Returns null when unparseable.
-function parseDate(v) {
+// Returns null when unparseable. Component rollover (31/02, month 13)
+// is an error, never a silent shift to a different real date.
+export function parseDate(v) {
   if (v === null || v === undefined || v === '') return null;
   if (typeof v === 'number' && Number.isFinite(v)) {
     if (v < 20000 || v > 80000) return null; // sanity: ~1954..2119
@@ -253,16 +254,19 @@ function parseDate(v) {
     return d.toISOString().slice(0, 10);
   }
   const s = String(v).trim();
+  const exact = (y, mo, da) => {
+    const d = new Date(Date.UTC(y, mo - 1, da));
+    const ok =
+      !Number.isNaN(d.getTime()) &&
+      d.getUTCFullYear() === y &&
+      d.getUTCMonth() === mo - 1 &&
+      d.getUTCDate() === da;
+    return ok ? d.toISOString().slice(0, 10) : null;
+  };
   let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (m) {
-    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-    return Number.isNaN(d.getTime()) || d.getUTCFullYear() !== +m[1] ? null : d.toISOString().slice(0, 10);
-  }
+  if (m) return exact(+m[1], +m[2], +m[3]);
   m = s.match(/^(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})$/);
-  if (m) {
-    const d = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])); // DD/MM/YYYY
-    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
-  }
+  if (m) return exact(+m[3], +m[2], +m[1]); // DD/MM/YYYY
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 }
@@ -310,7 +314,7 @@ function rowsFromSheet(ws) {
 
 // Validate all rows. Returns {valid: [...], errors: [...]}.
 // valid entries: {rowNum, data} with canonical keys; errors: {row, field, message}.
-function validateRows(type, headers, rows) {
+export function validateRows(type, headers, rows) {
   const spec = SPECS[type];
   const valid = [];
   const errors = [];
@@ -351,23 +355,26 @@ function validateRows(type, headers, rows) {
   }
   // In-file duplicate detection: a second row reusing the same match key is
   // an error (DB-side duplicates are handled by the mode at confirm time).
-  const dupFields = type === 'products' ? ['sku', 'barcode'] : ['phone'];
+  // Students match on admission_no (their spec has no `phone` column).
+  const dupFields =
+    type === 'products' ? ['sku', 'barcode'] : type === 'students' ? ['admission_no'] : ['phone'];
   const seen = new Map();
   const stillValid = [];
   for (const v of valid) {
     let dupOf = null;
+    let dupField = null;
     for (const f of dupFields) {
       const k = str(v.data[f]);
       if (!k) continue;
       const key = `${f}:${k.toLowerCase()}`;
-      if (seen.has(key)) { dupOf = seen.get(key); break; }
+      if (seen.has(key)) { dupOf = seen.get(key); dupField = f; break; }
       seen.set(key, v.rowNum);
     }
     if (dupOf) {
       errors.push({
         row: v.rowNum,
-        field: dupFields[0],
-        message: `Duplicate ${dupFields[0]} in file (first seen at row ${dupOf})`,
+        field: dupField,
+        message: `Duplicate ${dupField} in file (first seen at row ${dupOf})`,
       });
     } else {
       stillValid.push(v);
@@ -383,6 +390,20 @@ async function runImport(tid, type, validRows, mode, client) {
   let imported = 0;
   let skipped = 0;
   let updated = 0;
+  // Per-row isolation: each row runs under a savepoint so one bad row
+  // (constraint clash, bad FK) becomes a row error instead of rolling
+  // back the whole import.
+  const rowErrors = [];
+  const beginRow = async () => { await client.query('SAVEPOINT import_row'); };
+  const endRow = async (rowNum, err) => {
+    if (err) {
+      await client.query('ROLLBACK TO SAVEPOINT import_row').catch(() => {});
+      await client.query('RELEASE SAVEPOINT import_row').catch(() => {});
+      rowErrors.push({ row: rowNum, field: '', message: err.message || 'Row failed to import' });
+    } else {
+      await client.query('RELEASE SAVEPOINT import_row').catch(() => {});
+    }
+  };
 
   if (type === 'products') {
     const ex = await client.query('SELECT id, sku, barcode FROM products WHERE tenant_id = $1', [tid]);
@@ -423,7 +444,10 @@ async function runImport(tid, type, validRows, mode, client) {
       variantTouched.add(pid);
     };
     const byName = new Map();
-    for (const { data } of validRows) {
+    for (const { rowNum, data } of validRows) {
+      await beginRow();
+      let rowErr = null;
+      try {
       const hasVariant = !!(str(data.variant_name) || str(data.size) || str(data.color) || str(data.shade));
       let existing = matchId(data);
       if (!existing && hasVariant) {
@@ -493,6 +517,7 @@ async function runImport(tid, type, validRows, mode, client) {
       if (str(data.barcode)) byBarcode.set(str(data.barcode), pid);
       if (data.expiry_date || data.batch_no) await upsertImportBatch(client, tid, pid, data);
       imported++;
+      } catch (err) { rowErr = err; } finally { await endRow(rowNum, rowErr); }
     }
     for (const pid of variantTouched) {
       await client.query(
@@ -522,7 +547,10 @@ async function runImport(tid, type, validRows, mode, client) {
       }
     }
 
-    for (const { data } of validRows) {
+    for (const { rowNum, data } of validRows) {
+      await beginRow();
+      let rowErr = null;
+      try {
       const adm = str(data.admission_no);
       const name = str(data.full_name);
       const phone = str(data.guardian_phone);
@@ -549,10 +577,16 @@ async function runImport(tid, type, validRows, mode, client) {
                monthly_tuition_override = COALESCE($10, monthly_tuition_override)
            WHERE tenant_id = $11 AND id = $12`,
           [
+            // Blank cells stay NULL so COALESCE keeps the stored value —
+            // a blank gender/category/fee must never reset it to a default.
             str(data.father_name), phone, str(data.roll_no), data.dob || null,
-            str(data.gender) || 'Male', str(data.b_form), str(data.address),
-            str(data.discount_category) || 'None', num(data.discount_pct, 0),
-            num(data.monthly_tuition_override), tid, existing
+            str(data.gender), str(data.b_form), str(data.address),
+            str(data.discount_category),
+            data.discount_pct === null || data.discount_pct === undefined ? null : Number(data.discount_pct),
+            data.monthly_tuition_override === null || data.monthly_tuition_override === undefined
+              ? null
+              : Number(data.monthly_tuition_override),
+            tid, existing
           ]
         );
         updated++;
@@ -576,7 +610,14 @@ async function runImport(tid, type, validRows, mode, client) {
         classMap.set((str(data.class_name) || 'Class 1').toLowerCase(), targetClassId);
       }
 
-      const finalAdm = adm || `ADM-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+      // Generated admission numbers must not collide with existing ones
+      // (a clash would fail the row on the unique constraint).
+      let finalAdm = adm;
+      if (!finalAdm) {
+        do {
+          finalAdm = `ADM-${new Date().getFullYear()}-${String(Math.floor(100000 + Math.random() * 900000))}`;
+        } while (byAdm.has(finalAdm.toLowerCase()));
+      }
 
       const insRes = await client.query(
         `INSERT INTO students (
@@ -598,13 +639,17 @@ async function runImport(tid, type, validRows, mode, client) {
       byAdm.set(finalAdm.toLowerCase(), newStdId);
       if (keyNP) byNamePhone.set(keyNP, newStdId);
       imported++;
+      } catch (err) { rowErr = err; } finally { await endRow(rowNum, rowErr); }
     }
   } else {
     const table = type === 'customers' ? 'customers' : 'suppliers';
     const ex = await client.query(`SELECT id, phone FROM ${table} WHERE tenant_id = $1 AND phone IS NOT NULL`, [tid]);
     const byPhone = new Map();
     for (const r of ex.rows) if (r.phone) byPhone.set(String(r.phone), r.id);
-    for (const { data } of validRows) {
+    for (const { rowNum, data } of validRows) {
+      await beginRow();
+      let rowErr = null;
+      try {
       const phone = str(data.phone);
       const existing = phone ? byPhone.get(phone) || null : null;
       if (existing) {
@@ -653,19 +698,17 @@ async function runImport(tid, type, validRows, mode, client) {
           [tid, str(data.name), phone, str(data.address), bal, nowIso()]
         );
         newId = ir.rows[0].id;
-        if (bal > 0) {
-          await client.query(
-            `INSERT INTO supplier_payments (tenant_id, supplier_id, amount, date, note, created_at)
-             VALUES ($1,$2,$3,$4,'Opening balance (import)',$5)`,
-            [tid, newId, bal, todayKey(), nowIso()]
-          );
-        }
+        // No supplier_payments row for the opening balance: payments
+        // record money PAID (they reduce balance), so an opening row
+        // would read as paid while the balance is still owed. The
+        // balance column carries the opening amount (import is audited).
       }
       if (phone) byPhone.set(phone, newId);
       imported++;
+      } catch (err) { rowErr = err; } finally { await endRow(rowNum, rowErr); }
     }
   }
-  return { imported, skipped, updated };
+  return { imported, skipped, updated, rowErrors };
 }
 
 // Import batch row for perishable stock with a given expiry date and batch number.
@@ -677,8 +720,11 @@ async function upsertImportBatch(client, tid, productId, data) {
   );
   const qty = num(data.stock_qty);
   if (br.rows[0]) {
+    // The file's stock_qty is absolute (the product update sets it, not
+    // adds), so the batch qty is set to match — accumulating would
+    // double-count batch stock on every re-import.
     await client.query(
-      'UPDATE product_batches SET expiry_date = COALESCE($1, expiry_date), qty = qty + $2 WHERE id = $3',
+      'UPDATE product_batches SET expiry_date = COALESCE($1, expiry_date), qty = $2 WHERE id = $3',
       [data.expiry_date, qty, br.rows[0].id]
     );
   } else {
@@ -734,7 +780,8 @@ router.get('/:type/template', async (req, res) => {
 });
 
 // GET /api/import/:type/export — Export products/medicines, customers, suppliers, or students to .xlsx or .csv
-router.get('/:type/export', async (req, res) => {
+// Bulk PII (customer/student phones, B-forms) leaves only for admin/manager.
+router.get('/:type/export', requireRole('admin', 'manager'), async (req, res) => {
   const type = req.params.type;
   const tid = req.user.tenantId;
   const format = String(req.query.format || 'xlsx').toLowerCase();
@@ -978,12 +1025,13 @@ router.post('/:type', async (req, res) => {
   const client = await getClient();
   try {
     await client.query('BEGIN');
-    const { imported, skipped, updated } = await runImport(tid, type, valid, mode, client);
+    const { imported, skipped, updated, rowErrors } = await runImport(tid, type, valid, mode, client);
     await client.query('COMMIT');
+    const allErrors = [...errors, ...(rowErrors || [])];
     try {
-      await logAudit(req.user.id, 'import.confirm', type, null, { mode, imported, skipped, updated, errors: errors.length }, tid);
+      await logAudit(req.user.id, 'import.confirm', type, null, { mode, imported, skipped, updated, errors: allErrors.length }, tid);
     } catch {}
-    res.json({ imported, skipped, updated, errors, total });
+    res.json({ imported, skipped, updated, errors: allErrors, total });
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch {}
     throw err;

@@ -15,20 +15,20 @@ const router = newRouter();
 // IP rate limits (express-rate-limit) plus per-account lockouts. Lockout
 // state is in-memory: correct for the single-instance Railway deployment;
 // move to Redis/DB if the API ever scales horizontally.
-const MAX_FAILURES = 5;
-const LOCKOUT_MS = 15 * 60 * 1000;
+export const MAX_FAILURES = 5;
+export const LOCKOUT_MS = 15 * 60 * 1000;
 const failureState = new Map(); // key -> {count, lockedUntil}
 
-function lockoutKey(scope, id) {
+export function lockoutKey(scope, id) {
   return `${scope}:${String(id || '').toLowerCase()}`;
 }
 
-function isLockedOut(key) {
+export function isLockedOut(key) {
   const s = failureState.get(key);
   return !!(s && s.lockedUntil && s.lockedUntil > Date.now());
 }
 
-function recordFailure(key) {
+export function recordFailure(key) {
   const s = failureState.get(key) || { count: 0, lockedUntil: 0 };
   s.count += 1;
   if (s.count >= MAX_FAILURES) {
@@ -38,7 +38,7 @@ function recordFailure(key) {
   failureState.set(key, s);
 }
 
-function clearFailures(key) {
+export function clearFailures(key) {
   failureState.delete(key);
 }
 
@@ -92,11 +92,14 @@ router.post('/login', loginLimiter, async (req, res) => {
     `SELECT u.id, u.username, u.password_hash, u.role, u.phone, u.assigned_route, u.vehicle_no, u.vehicle_type, u.is_active, u.tenant_id, u.branch_id,
             t.status AS tenant_status
      FROM users u JOIN tenants t ON t.id = u.tenant_id
-     WHERE u.username = $1`,
+     WHERE LOWER(u.username) = LOWER($1)`,
     [String(username).trim()]
   );
   const user = r.rows[0];
   if (!user || !user.is_active) {
+    // Spend the same bcrypt time as a real comparison so response
+    // timing does not reveal whether the username exists.
+    await bcrypt.compare(String(password), '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinv');
     recordFailure(lockKey);
     return res.status(401).json({ error: 'Invalid username or password' });
   }
@@ -131,10 +134,13 @@ router.post('/login', loginLimiter, async (req, res) => {
   });
 });
 
-router.post('/change-password', requireAuth, requireTenant, async (req, res) => {
+router.post('/change-password', loginLimiter, requireAuth, requireTenant, async (req, res) => {
   const { oldPassword, newPassword } = req.body || {};
   if (!oldPassword || !newPassword || String(newPassword).length < 8) {
     return res.status(400).json({ error: 'New password must be at least 8 characters' });
+  }
+  if (String(newPassword) === String(oldPassword)) {
+    return res.status(400).json({ error: 'New password must be different from the current password' });
   }
   const r = await query('SELECT password_hash FROM users WHERE tenant_id = $1 AND id = $2', [req.user.tenantId, req.user.id]);
   const user = r.rows[0];
@@ -179,9 +185,12 @@ router.post('/pin-login', pinLimiter, async (req, res) => {
   }
   const p = String(pin);
 
+  // Deterministic identity resolution: lowest id wins when two people
+  // share a PIN (admins should keep PINs unique per person).
   const usersR = await query(
     `SELECT id, username, role, pin_hash, tenant_id, branch_id FROM users
-     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1`,
+     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1
+     ORDER BY id ASC`,
     [tenantId]
   );
   for (const u of usersR.rows) {
@@ -199,7 +208,8 @@ router.post('/pin-login', pinLimiter, async (req, res) => {
 
   const empR = await query(
     `SELECT id, name, role, pin_hash, tenant_id, branch_id FROM employees
-     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1`,
+     WHERE pin_hash IS NOT NULL AND is_active = true AND tenant_id = $1
+     ORDER BY id ASC`,
     [tenantId]
   );
   for (const e of empR.rows) {

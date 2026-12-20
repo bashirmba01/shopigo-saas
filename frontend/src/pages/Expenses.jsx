@@ -26,8 +26,21 @@ const EXPENSE_CATEGORIES = [
   { id: 'Other', labelEn: 'Miscellaneous / Other', labelUr: 'متفرق و دیگر اخراجات', icon: '📝' },
 ];
 
+function dateKey(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+  // Local business date — the UTC slice would date a 01:00 PKT
+  // expense "yesterday" and day-close would never count it.
+  return dateKey(new Date());
+}
+
+function daysAgoStr(n) {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return dateKey(d);
 }
 
 export default function Expenses() {
@@ -73,10 +86,9 @@ export default function Expenses() {
       if (dateFilter === 'today') {
         queryParams = `?date=${today}`;
       } else if (dateFilter === 'yesterday') {
-        const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-        queryParams = `?date=${y}`;
+        queryParams = `?date=${daysAgoStr(1)}`;
       } else if (dateFilter === 'week') {
-        const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+        const weekAgo = daysAgoStr(7);
         queryParams = `?from=${weekAgo}&to=${today}`;
       } else if (dateFilter === 'month') {
         const monthStart = today.slice(0, 7) + '-01';
