@@ -48,6 +48,13 @@ const SPECS = {
     { key: 'tax_rate', type: 'number' },
     { key: 'stock_qty', type: 'number' },
     { key: 'low_stock_alert', type: 'number' },
+    { key: 'pack' },
+    { key: 'variant_name' },
+    { key: 'size' },
+    { key: 'color' },
+    { key: 'shade' },
+    { key: 'track_serial' },
+    { key: 'warranty_months', type: 'number' },
   ],
   customers: [
     { key: 'name', required: true },
@@ -106,6 +113,15 @@ const ALIASES = {
   'low stock alert': 'low_stock_alert',
   tax: 'tax_rate',
   'tax rate': 'tax_rate',
+  variant: 'variant_name',
+  'variant name': 'variant_name',
+  colour: 'color',
+  business_type: 'pack',
+  'business type': 'pack',
+  imei: 'track_serial',
+  serial: 'track_serial',
+  warranty: 'warranty_months',
+  'warranty months': 'warranty_months',
 
   // Medicine & Pharmacy aliases
   medicine: 'name',
@@ -383,9 +399,47 @@ async function runImport(tid, type, validRows, mode, client) {
       if (b && byBarcode.has(b)) return byBarcode.get(b);
       return null;
     };
+    const variantTouched = new Set();
+    const upsertVariant = async (pid, data) => {
+      const vName = str(data.variant_name)
+        || [str(data.size), str(data.color) || str(data.shade)].filter(Boolean).join(' / ');
+      if (!vName) return;
+      const vStock = num(data.stock_qty, 0);
+      const ex = await client.query(
+        'SELECT id FROM product_variants WHERE tenant_id = $1 AND product_id = $2 AND variant_name = $3',
+        [tid, pid, vName]
+      );
+      if (ex.rows[0]) {
+        await client.query(
+          'UPDATE product_variants SET stock_qty = $1, price = $2, barcode = COALESCE($3, barcode) WHERE tenant_id = $4 AND id = $5',
+          [vStock, num(data.sale_price) || null, str(data.barcode), tid, ex.rows[0].id]
+        );
+      } else {
+        await client.query(
+          'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, stock_qty, barcode) VALUES ($1, $2, $3, $4, $5, $6)',
+          [tid, pid, vName, num(data.sale_price) || null, vStock, str(data.barcode)]
+        );
+      }
+      variantTouched.add(pid);
+    };
+    const byName = new Map();
     for (const { data } of validRows) {
-      const existing = matchId(data);
+      const hasVariant = !!(str(data.variant_name) || str(data.size) || str(data.color) || str(data.shade));
+      let existing = matchId(data);
+      if (!existing && hasVariant) {
+        const nk = str(data.name).toLowerCase();
+        if (byName.has(nk)) existing = byName.get(nk);
+        else {
+          const nr = await client.query('SELECT id FROM products WHERE tenant_id = $1 AND lower(name) = $2 LIMIT 1', [tid, nk]);
+          if (nr.rows[0]) { existing = nr.rows[0].id; byName.set(nk, existing); }
+        }
+      }
       if (existing) {
+        if (hasVariant) {
+          await upsertVariant(existing, data);
+          updated++;
+          continue;
+        }
         if (mode === 'skip') { skipped++; continue; }
         // mode=update: prices/stock/category only; never blank the name.
         const sets = [];
@@ -419,8 +473,8 @@ async function runImport(tid, type, validRows, mode, client) {
       }
       const ir = await client.query(
         `INSERT INTO products (tenant_id, name, sku, barcode, category, purchase_rate, sale_rate, tax_rate,
-                              stock_qty, min_stock, generic_name, company, brand, rack_location, carton_qty, trade_price, mrp, batch_no, expiry_date, is_active, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,true,$20) RETURNING id`,
+                              stock_qty, min_stock, generic_name, company, brand, rack_location, carton_qty, trade_price, mrp, batch_no, expiry_date, pack, track_serial, warranty_months, is_active, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,true,$23) RETURNING id`,
         [
           tid, str(data.name), str(data.sku), str(data.barcode), str(data.category),
           num(data.cost_price), num(data.sale_price), num(data.tax_rate),
@@ -428,14 +482,24 @@ async function runImport(tid, type, validRows, mode, client) {
           str(data.generic_name), str(data.company), str(data.brand), str(data.rack_location),
           num(data.carton_qty, 1), num(data.trade_price) || num(data.cost_price),
           num(data.mrp) || num(data.sale_price), str(data.batch_no), data.expiry_date || null,
+          str(data.pack) || 'all', ['yes', 'true', '1'].includes(String(data.track_serial || '').trim().toLowerCase()), num(data.warranty_months, 0),
           nowIso(),
         ]
       );
       const pid = ir.rows[0].id;
+      byName.set(str(data.name).toLowerCase(), pid);
+      if (hasVariant) await upsertVariant(pid, data);
       if (str(data.sku)) bySku.set(str(data.sku), pid);
       if (str(data.barcode)) byBarcode.set(str(data.barcode), pid);
       if (data.expiry_date || data.batch_no) await upsertImportBatch(client, tid, pid, data);
       imported++;
+    }
+    for (const pid of variantTouched) {
+      await client.query(
+        `UPDATE products SET stock_qty = COALESCE((SELECT SUM(stock_qty) FROM product_variants WHERE tenant_id = $1 AND product_id = $2), 0)
+         WHERE tenant_id = $1 AND id = $2`,
+        [tid, pid]
+      );
     }
   } else if (type === 'students') {
     const clsRes = await client.query('SELECT id, name, section FROM classrooms WHERE tenant_id = $1', [tid]);
