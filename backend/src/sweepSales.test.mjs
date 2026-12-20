@@ -263,6 +263,47 @@ test('prepareSale: loyalty redemption consumes whole points matching the discoun
   assert.equal(prep.total, 5);
 });
 
+test('prepareSale: loyalty OFF -> redemption ignored, full total charged', async () => {
+  // Same vector as above but the programme is off: the requested
+  // redemption must not discount the bill or consume points.
+  const client = mockClient({
+    settings: { loyalty_enabled: 'false', loyalty_point_value: '10' },
+    product: { ...PRODUCT, sale_rate: 95 },
+    customer: CUSTOMER,
+  });
+  const prep = await prepareSale(client, 1, {
+    items: [{ product_id: 1, qty: 1, rate: 95 }],
+    loyalty_points_redeemed: 20,
+    payment_method: 'cash',
+    tendered: 95,
+    customer_id: 7,
+    actor_role: 'admin',
+  });
+  assert.equal(prep.loyaltyDiscount, 0);
+  assert.equal(prep.loyaltyPointsRedeemed, 0);
+  assert.equal(prep.total, 95);
+});
+
+test('prepareSale: loyalty OFF via raw off-values also ignored', async () => {
+  for (const off of ['0', 'off', 'no']) {
+    const client = mockClient({
+      settings: { loyalty_enabled: off, loyalty_point_value: '10' },
+      product: { ...PRODUCT, sale_rate: 95 },
+      customer: CUSTOMER,
+    });
+    const prep = await prepareSale(client, 1, {
+      items: [{ product_id: 1, qty: 1, rate: 95 }],
+      loyalty_points_redeemed: 20,
+      payment_method: 'cash',
+      tendered: 95,
+      customer_id: 7,
+      actor_role: 'admin',
+    });
+    assert.equal(prep.loyaltyPointsRedeemed, 0, `off value: ${off}`);
+    assert.equal(prep.total, 95, `off value: ${off}`);
+  }
+});
+
 // ---------- Returns (shared vectors) ----------
 const SALE = {
   total: 207,
