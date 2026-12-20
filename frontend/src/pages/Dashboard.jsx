@@ -69,6 +69,9 @@ export default function Dashboard() {
   const [demoLoaded, setDemoLoaded] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
   useEffect(() => { isDemoLoaded().then(setDemoLoaded).catch(() => {}); }, [productsList.length]);
+  // Warm the lazy chart chunk at mount so charts paint with the data
+  // instead of leaving a blank area while the chunk downloads.
+  useEffect(() => { import('../components/DashboardCharts').catch(() => {}); }, []);
   const handleDemo = async (loadIt) => {
     setDemoBusy(true);
     try {
@@ -394,23 +397,28 @@ export default function Dashboard() {
   const chartTopProducts = filteredLiveTop;
 
   return (
-    <div className={cx('space-y-6 transition-opacity duration-300', refreshing && 'opacity-80')}>
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
           <h1 className={cx('text-xl sm:text-2xl font-extrabold text-[#111418] dark:text-gray-100 min-w-0', fontCls)}>
-            {pack === 'grocery' ? (lang === 'ur' ? 'گروسری و سپر اسٹور ڈیش بورڈ' : 'Grocery & Supermarket Dashboard') :
+            {pack === 'grocery' ? (lang === 'ur' ? 'گروسری و سپر اسٹور ڈیش بورڈ' : lang === 'ur-roman' ? 'Grocery & Supermarket Dashboard' : 'Grocery & Supermarket Dashboard') :
              pack === 'garments' ? (lang === 'ur' ? 'گارمنٹس و کلاتھ کینڈیلا ڈیش بورڈ' : 'Garments & Footwear RMS Dashboard') :
-             pack === 'chakki' ? (lang === 'ur' ? 'آٹا چکی و غلہ منڈی ڈیش بورڈ' : 'Atta Chakki & Flour Mill Dashboard') :
+             pack === 'chakki' ? (lang === 'ur' ? 'آٹا چکی و غلہ منڈی ڈیش بورڈ' : lang === 'ur-roman' ? 'Atta Chakki & Ghalla Mandi Dashboard' : 'Atta Chakki & Flour Mill Dashboard') :
              pack === 'cosmetics' ? (lang === 'ur' ? 'کاسمیٹکس و بیوٹی اسٹور ڈیش بورڈ' : 'Cosmetics & Beauty Store Dashboard') :
              pack === 'hardware' ? (lang === 'ur' ? 'ہارڈویئر و سینیٹری اسٹور ڈیش بورڈ' : 'Hardware & Sanitary Store Dashboard') :
-             pack === 'distribution' ? (lang === 'ur' ? 'ڈسٹری بیوشن و ہول سیل ڈیش بورڈ' : 'Distribution & Wholesale Dashboard') :
+             pack === 'distribution' ? (lang === 'ur' ? 'ڈسٹری بیوشن و ہول سیل ڈیش بورڈ' : lang === 'ur-roman' ? 'Distribution & Wholesale Dashboard' : 'Distribution & Wholesale Dashboard') :
              t('dash.title')}
           </h1>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-accent-dark dark:text-accent-strong bg-accent-light dark:bg-accent/15 border border-accent/25 rounded-full px-2.5 py-1">
             <span className="live-dot" aria-hidden />
             {t('dash.live')}
           </span>
+          {refreshing && (
+            <span className="text-[11px] font-semibold text-muted" aria-live="polite">
+              {lang === 'ur-roman' ? 'Update ho raha hai…' : 'Updating…'}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-3">
           <span className="text-sm font-semibold text-muted bg-surface dark:bg-[#12181f] border border-line dark:border-white/10 rounded-full px-4 py-2">
@@ -1122,7 +1130,7 @@ export default function Dashboard() {
                       )}
                     </div>
                     <div className="text-white mt-1.5 flex items-center justify-between gap-4">
-                      <span className="text-gray-400">{lang === 'ur' ? 'سیلز ریونیو:' : 'Gross Sales:'}</span>
+                      <span className="text-gray-400">{lang === 'ur' ? 'سیلز ریونیو:' : lang === 'ur-roman' ? 'Kul Sale:' : 'Gross Sales:'}</span>
                       <span className="font-black text-emerald-300 text-sm">
                         {fmtRs(points[hoveredPointIndex].revenue)}
                       </span>
@@ -1283,7 +1291,7 @@ export default function Dashboard() {
                   <span>{t('dash.payments')}</span>
                 </h3>
                 <p className="text-[11px] text-muted mt-0.5">
-                  {lang === 'ur' ? 'نقد، بینک، کارڈ اور ادھار ادائیگیوں کا تناسب' : 'Cash, Bank/Card, Wallet & Credit Tender Distribution'}
+                  {lang === 'ur' ? 'نقد، بینک، کارڈ اور ادھار ادائیگیوں کا تناسب' : lang === 'ur-roman' ? 'Cash, bank, card aur khata adaiygi ka hisaab' : 'Cash, Bank/Card, Wallet & Credit Tender Distribution'}
                 </p>
               </div>
 
@@ -1402,7 +1410,7 @@ export default function Dashboard() {
                   <span>{t('dash.top')}</span>
                 </h2>
                 <p className="text-xs text-muted mt-0.5">
-                  {lang === 'ur' ? 'سب سے زیادہ فروخت ہونے والے آئٹمز اور مقدار' : 'Highest volume products and sold units'}
+                  {lang === 'ur' ? 'سب سے زیادہ فروخت ہونے والے آئٹمز اور مقدار' : lang === 'ur-roman' ? 'Sab se zyada bikne wale items aur miqdar' : 'Highest volume products and sold units'}
                 </p>
               </div>
               {chartTopProducts.length === 0 ? (
