@@ -42,7 +42,7 @@ Edit `.env.production` and set **all** of these:
 |---|---|
 | `DOMAIN` | your domain, e.g. `app.yourshop.pk` |
 | `POSTGRES_PASSWORD` | `openssl rand -hex 24` |
-| `JWT_SECRET` | `openssl rand -hex 32` |
+| `JWT_SECRET` | `openssl rand -hex 32` (required for cloud deploys; the on-premise installer auto-generates one per box on first start) |
 | `VITE_API_URL` | `https://app.yourshop.pk` (same as DOMAIN, with https) — see note below |
 | `ADMIN_PASSWORD` | a strong password for the Demo Tenant admin |
 | `OWNER_PASSWORD` | leave **empty** — seed prints a random one once (see step g) |
