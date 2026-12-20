@@ -707,7 +707,7 @@ export default function Products() {
             type="button"
             onClick={() => setStoreScope('current')}
             className={cx(
-              'px-3 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer',
+              'px-3 py-2.5 min-h-[40px] rounded-lg transition whitespace-nowrap cursor-pointer',
               storeScope === 'current'
                 ? 'bg-amber-600 text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -719,7 +719,7 @@ export default function Products() {
             type="button"
             onClick={() => setStoreScope('all')}
             className={cx(
-              'px-3 py-1.5 rounded-lg transition whitespace-nowrap cursor-pointer',
+              'px-3 py-2.5 min-h-[40px] rounded-lg transition whitespace-nowrap cursor-pointer',
               storeScope === 'all'
                 ? 'bg-amber-600 text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'

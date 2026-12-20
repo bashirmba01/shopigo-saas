@@ -217,7 +217,7 @@ export default function Expiry() {
               type="button"
               onClick={() => { setDaysWindow(d); load(d); }}
               className={cx(
-                'px-3 py-1 rounded-lg transition cursor-pointer',
+                'px-3 py-2.5 min-h-[40px] rounded-lg transition cursor-pointer',
                 daysWindow === d ? 'bg-accent text-white shadow-sm' : 'text-muted hover:text-gray-900 dark:hover:text-white'
               )}
             >

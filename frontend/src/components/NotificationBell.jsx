@@ -120,7 +120,7 @@ export default function NotificationBell() {
     <div ref={wrapRef} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="w-10 h-10 grid place-items-center rounded-[8px] text-muted hover:bg-gray-100 dark:hover:bg-white/10 transition active:scale-[0.97] relative"
+        className="w-11 h-11 grid place-items-center rounded-[8px] text-muted hover:bg-gray-100 dark:hover:bg-white/10 transition active:scale-[0.97] relative"
         aria-label={t('notif.title')}
         aria-expanded={open}
       >

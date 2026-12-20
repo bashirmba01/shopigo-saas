@@ -679,7 +679,9 @@
     border-collapse: collapse;
   }
   @page {
-    margin: 5mm;
+    /* Thermal slip: no page margin — the slip's own padding provides the
+       inset. A 5mm page margin fed blank space above/below every slip. */
+    margin: 0;
   }
 }
 

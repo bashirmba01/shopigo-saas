@@ -242,7 +242,7 @@ export default function Login() {
       {editionData?.trial_active && (
         <div className="fixed top-0 left-0 right-0 z-50 bg-gradient-to-r from-emerald-700 to-emerald-600 text-white text-xs font-bold py-2 px-4 text-center flex flex-wrap items-center justify-center gap-2 shadow-md">
           <span className={fontCls}>{t('login.trialActive')} ({editionData.trial_days_left} {t('login.daysLeft')})</span>
-          <Link to="/editions" className="px-3 py-0.5 bg-white text-emerald-800 rounded-full font-black text-[11px] hover:bg-white/90 transition whitespace-nowrap">
+          <Link to="/editions" className="px-3 py-1.5 min-h-[32px] inline-flex items-center bg-white text-emerald-800 rounded-full font-black text-[11px] hover:bg-white/90 transition whitespace-nowrap">
             {t('login.trialBuy')}
           </Link>
         </div>
@@ -315,7 +315,7 @@ export default function Login() {
               role="tab"
               aria-selected={mode === tab.id}
               onClick={() => { setMode(tab.id); setError(''); setPinError(''); setPin(''); }}
-              className={`py-2.5 rounded-xl text-xs font-black tracking-wide transition-all cursor-pointer ${fontCls} ${
+              className={`py-3 min-h-[44px] rounded-xl text-xs font-black tracking-wide transition-all cursor-pointer ${fontCls} ${
                 mode === tab.id
                   ? 'bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-lg shadow-emerald-600/25'
                   : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/5'
@@ -360,7 +360,7 @@ export default function Login() {
                       setRecoveryNewPwd('');
                       setRecoveryMsg(null);
                     }}
-                    className={`text-[11px] font-bold text-amber-700 dark:text-[#e3c565] hover:underline cursor-pointer ${fontCls}`}>
+                    className={`text-[11px] font-bold text-amber-700 dark:text-[#e3c565] hover:underline cursor-pointer py-4 px-2 -my-3.5 ${fontCls}`}>
                   >
                     {t('login.forgot')}
                   </button>
@@ -518,14 +518,14 @@ export default function Login() {
           <div className="flex items-center justify-center gap-2 text-xs">
             <span className="font-extrabold text-ink">MBA SoftHub</span>
             <span className="text-slate-600">•</span>
-            <a href="https://mbasofthub.com" target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:text-emerald-300 font-black font-mono underline underline-offset-4 decoration-emerald-500/50 cursor-pointer">mbasofthub.com</a>
+            <a href="https://mbasofthub.com" target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:text-emerald-300 font-black font-mono underline underline-offset-4 decoration-emerald-500/50 cursor-pointer inline-block py-4 px-1 -my-3.5">mbasofthub.com</a>
           </div>
           <div className="flex items-center justify-center flex-wrap gap-2 text-[10px] text-muted font-medium" dir="ltr">
-            <span>WhatsApp: <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-400 font-mono font-bold hover:underline" dir="ltr">+92 303 7700067</a></span>
+            <span>WhatsApp: <a href="https://wa.me/923037700067" target="_blank" rel="noopener noreferrer" className="text-emerald-400 font-mono font-bold hover:underline inline-block py-4 px-1 -my-3.5" dir="ltr">+92 303 7700067</a></span>
             <span>•</span>
-            <span><a href="mailto:support@mbasofthub.com" className="text-emerald-700 dark:text-emerald-400 hover:underline" dir="ltr">support@mbasofthub.com</a></span>
+            <span><a href="mailto:support@mbasofthub.com" className="text-emerald-700 dark:text-emerald-400 hover:underline inline-block py-4 px-1 -my-3.5" dir="ltr">support@mbasofthub.com</a></span>
           </div>
-          <Link to="/editions" className={`inline-block text-[11px] font-bold text-slate-400 hover:text-amber-700 dark:hover:text-[#e3c565] transition-colors cursor-pointer ${fontCls}`}>
+          <Link to="/editions" className={`inline-block text-[11px] font-bold text-slate-400 hover:text-amber-700 dark:hover:text-[#e3c565] transition-colors cursor-pointer py-4 px-2 -my-3.5 ${fontCls}`}>
             {t('login.editions')}
           </Link>
         </div>
