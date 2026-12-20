@@ -325,3 +325,37 @@ test('loyalty return adjustment: cumulative rounding stays exact', () => {
   const b = loyaltyReturnAdjustment({ total: 1000, refundTotal: 750, cumRefundBefore: 250, accruedPoints: 10, redeemedPoints: 5 });
   assert.deepEqual(b, { deduct: 7, restore: 4 });
 });
+
+test('refund: payload without line_index/name matches by product+variant (retest regression)', () => {
+  // Exact pre-fix Sales.jsx submit shape: no line_index, no name.
+  // Daal 0.5kg variant Rs 130 and Sugar Rs 145 must refund in full.
+  const daal = computeReturnRefund({
+    sale: { total: 130, due_amount: 0, returned_total: 0, items: [
+      { product_id: 'p_daal', variant_id: 'v_daal_500g', name: 'Pulses & Daal Collection', qty: 0.5, rate: 260, line_discount: 0, returned_qty: 0 },
+    ] },
+    requests: [{ product_id: 'p_daal', variant_id: 'v_daal_500g', variant_name: '500g', qty: 0.5, rate: 260, condition: 'good', serial_no: '' }],
+  });
+  assert.equal(daal.lines.length, 1);
+  assert.equal(daal.refundTotal, 130);
+  const sugar = computeReturnRefund({
+    sale: { total: 145, due_amount: 0, returned_total: 0, items: [
+      { product_id: 'p_sugar', variant_id: null, name: 'Sugar', qty: 1, rate: 145, line_discount: 0, returned_qty: 0 },
+    ] },
+    requests: [{ product_id: 'p_sugar', variant_id: null, variant_name: '', qty: 1, rate: 145, condition: 'good', serial_no: '' }],
+  });
+  assert.equal(sugar.lines.length, 1);
+  assert.equal(sugar.refundTotal, 145);
+});
+
+test('refund: duplicate product lines consume distinct requests', () => {
+  const sale = { total: 300, due_amount: 0, returned_total: 0, items: [
+    { product_id: 'p_tea', variant_id: null, name: 'Tea', qty: 1, rate: 100, line_discount: 0, returned_qty: 0 },
+    { product_id: 'p_tea', variant_id: null, name: 'Tea', qty: 1, rate: 200, line_discount: 0, returned_qty: 0 },
+  ] };
+  const one = computeReturnRefund({ sale, requests: [{ product_id: 'p_tea', qty: 1 }] });
+  assert.equal(one.lines.length, 1);
+  assert.equal(one.lines[0].index, 0);
+  const both = computeReturnRefund({ sale, requests: [{ product_id: 'p_tea', qty: 1 }, { product_id: 'p_tea', qty: 1 }] });
+  assert.equal(both.lines.length, 2);
+  assert.equal(both.refundTotal, 300);
+});
