@@ -210,7 +210,7 @@ import { IconPlus, IconGear, IconUser } from '../components/icons';
 import { autoBackupService } from '../services/autoBackupService';
 import CashMemoInvoice, { CASHMEMO_PRESETS } from '../components/CashMemoInvoice';
 import Receipt from '../components/Receipt';
-import { submitRenewRequest, subscriptionCardState, RENEW_MONTH_OPTIONS } from '../utils/subscriptionRenew.js';
+import { submitRenewRequest, subscriptionCardState, hasBillingFields, RENEW_MONTH_OPTIONS } from '../utils/subscriptionRenew.js';
 import { normalizeShopigoPack } from '../utils/packFilter';
 import { clampLogoScale, scaledLogoDims, LOGO_SCALE_STORAGE_KEY } from '../utils/logo.js';
 
@@ -1087,7 +1087,12 @@ export default function Settings() {
         };
         if (formPassword) body.password = formPassword;
         if (formPin) body.pin = formPin;
-        await api(`/api/users/${userModal.id}`, { method: 'PUT', body });
+        const res = await api(`/api/users/${userModal.id}`, { method: 'PUT', body });
+        // Reflect the server's saved shape immediately (has_pin dots),
+        // then reload the list as the source of truth.
+        if (res?.user) {
+          setUsers((us) => us.map((u) => (u.id === res.user.id ? { ...u, ...res.user, has_pin: res.user.has_pin ?? !!res.user.pin } : u)));
+        }
       }
       setUserModal(null);
       await loadUsers();
@@ -1134,7 +1139,9 @@ export default function Settings() {
         /* fall through to settings fallback */
       }
       let fallback = null;
-      if (!billing) {
+      // A bare `{ ok: true }` stub is not a billing answer — fetch the
+      // settings fallback whenever billing carries no subscription fields.
+      if (!hasBillingFields(billing)) {
         try {
           fallback = await settingsApi.get();
         } catch {
