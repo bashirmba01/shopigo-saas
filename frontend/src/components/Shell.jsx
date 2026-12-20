@@ -451,7 +451,7 @@ export default function Shell() {
                 onClick={doLogout}
                 title={t('common.logout')}
                 aria-label={t('common.logout')}
-                className="p-2 rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                className="w-11 h-11 grid place-items-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
               >
                 <IconLogout className="w-4 h-4" />
               </button>
@@ -492,7 +492,7 @@ export default function Shell() {
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   aria-label="Close Menu"
-                  className="w-10 h-10 grid place-items-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  className="w-11 h-11 grid place-items-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
                   ✕
                 </button>
@@ -552,7 +552,7 @@ export default function Shell() {
                 <NavLink
                   to="/editions"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30"
+                  className="flex items-center justify-between px-3 py-2 min-h-[44px] rounded-2xl text-xs font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30"
                 >
                   <span>🛒 {lang === 'ur' ? 'ایڈیشنز و پرائسنگ' : lang === 'ur-roman' ? 'Editions aur Pricing' : 'Editions & Pricing'}</span>
                   <span className="text-[10px] font-mono">4 Editions</span>
@@ -561,7 +561,7 @@ export default function Shell() {
                   <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{user?.username || '—'}</div>
                   <button
                     onClick={doLogout}
-                    className="px-2.5 py-1.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"
+                    className="px-3 py-2 min-h-[40px] rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"
                   >
                     {t('common.logout')}
                   </button>
@@ -580,7 +580,7 @@ export default function Shell() {
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open Navigation Menu"
               aria-expanded={mobileMenuOpen}
-              className="md:hidden w-10 h-10 grid place-items-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
+              className="md:hidden w-11 h-11 grid place-items-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
             >
               <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                 <line x1="3" y1="6" x2="21" y2="6" />
