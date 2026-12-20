@@ -281,7 +281,7 @@ export default function Expenses() {
                 type="button"
                 onClick={() => setDateFilter(f.id)}
                 className={cx(
-                  'px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer',
+                  'px-3 py-2.5 min-h-[40px] rounded-lg text-xs font-bold transition cursor-pointer',
                   dateFilter === f.id
                     ? 'bg-accent text-white shadow-sm'
                     : 'bg-gray-100 dark:bg-white/5 text-gray-700 dark:text-gray-300 hover:bg-gray-200'
@@ -299,7 +299,7 @@ export default function Expenses() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={lang === 'ur' ? 'واؤچر، نام یا نوٹ تلاش کریں...' : 'Search voucher, note, payee...'}
-              className="input ps-9 pe-3 !min-h-[38px] text-xs w-full"
+              className="input ps-9 pe-3 !min-h-[42px] text-xs w-full"
             />
           </div>
         </div>
@@ -312,14 +312,14 @@ export default function Expenses() {
               type="date"
               value={customFrom}
               onChange={(e) => setCustomFrom(e.target.value)}
-              className="input !py-1 !px-2 !min-h-[34px] font-mono text-xs"
+              className="input !py-1 !px-2 !min-h-[42px] font-mono text-xs"
             />
             <span className="font-bold text-muted">{lang === 'ur' ? 'تا:' : 'To:'}</span>
             <input
               type="date"
               value={customTo}
               onChange={(e) => setCustomTo(e.target.value)}
-              className="input !py-1 !px-2 !min-h-[34px] font-mono text-xs"
+              className="input !py-1 !px-2 !min-h-[42px] font-mono text-xs"
             />
             <Button size="sm" onClick={loadExpenses}>
               {lang === 'ur' ? 'فلٹر کریں' : 'Apply'}
