@@ -362,11 +362,11 @@
     margin: 8px 0;
   }
 
-  /* Skeleton shimmer */
+  /* Skeleton shimmer (token-driven so every theme matches its surfaces) */
   .skeleton {
     position: relative;
     overflow: hidden;
-    background: #e9ebef;
+    background: rgb(var(--c-line) / 0.55);
   }
   .dark .skeleton {
     background: rgba(255, 255, 255, 0.07);
@@ -381,6 +381,17 @@
   }
   .dark .skeleton::after {
     background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton::after {
+      animation: none;
+    }
+  }
+
+  /* Minimum 44px touch target for icon-only controls (POS counters) */
+  .touch-target {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   /* Subtle card hover lift (opt-in via .lift) */
@@ -520,6 +531,20 @@
     margin: 0;
     box-shadow: none !important;
     border-radius: 0;
+    /* Thermal printers render pure black best; keep amounts tabular so
+       columns align and totals never split across pages. */
+    color: #000 !important;
+    font-variant-numeric: tabular-nums;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #receipt-print-area .receipt-total,
+  #receipt-print-area .receipt-footer {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  #receipt-print-area table {
+    border-collapse: collapse;
   }
   @page {
     margin: 5mm;
