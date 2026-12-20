@@ -2,7 +2,8 @@
 import { query, getClient, nowIso, flags01 } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
-import { todayKey } from '../saleService.js';
+import { businessTodayFor } from '../businessDate.js';
+import { round2, ledgerPaymentResult } from '../money.js';
 import { nextVoucherNo } from '../vouchers.js';
 import { logAudit } from '../audit.js';
 import { scheduleDueState, scheduleSummary, round2 } from '../advancedAnalytics.js';
@@ -17,14 +18,20 @@ router.get('/', async (req, res) => {
   res.json(r.rows.map(flags01));
 });
 
-// POST /api/suppliers {name, phone, address}
+// POST /api/suppliers {name, phone, address, opening_balance}
+// opening_balance is the payable carried into the system (negative =
+// advance already paid to the supplier); it seeds balance exactly, the
+// same way the SaaS fallback does — dropping it here silently zeroed
+// opening payables created from the Suppliers screen.
 router.post('/', async (req, res) => {
   const tid = req.user.tenantId;
-  const { name, phone, address } = req.body || {};
+  const { name, phone, address, opening_balance } = req.body || {};
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
+  const opening = opening_balance === undefined || opening_balance === null || opening_balance === '' ? 0 : Number(opening_balance);
+  if (!Number.isFinite(opening)) return res.status(400).json({ error: 'opening_balance must be a number' });
   const ir = await query(
-    'INSERT INTO suppliers (tenant_id, name, phone, address, balance, is_active, created_at) VALUES ($1, $2, $3, $4, 0, true, $5) RETURNING id',
-    [tid, String(name).trim(), phone || null, address || null, nowIso()]
+    'INSERT INTO suppliers (tenant_id, name, phone, address, balance, is_active, created_at) VALUES ($1, $2, $3, $4, $5, true, $6) RETURNING id',
+    [tid, String(name).trim(), phone || null, address || null, round2(opening), nowIso()]
   );
   const newId = ir.rows[0].id;
   try { await logAudit(req.user.id, 'supplier.create', 'suppliers', newId, { name: String(name).trim() }, tid); } catch {}
@@ -84,22 +91,29 @@ router.post('/:id/pay', async (req, res) => {
   const tid = req.user.tenantId;
   const sr = await query('SELECT id, name FROM suppliers WHERE tenant_id = $1 AND id = $2', [tid, id]);
   if (!sr.rows[0]) return res.status(404).json({ error: 'Supplier not found' });
-  const amount = Number((req.body || {}).amount);
+  const amount = round2((req.body || {}).amount);
   const note = (req.body || {}).note || null;
   const payment_mode = (req.body || {}).payment_mode;
   if (!(amount > 0)) return res.status(400).json({ error: 'amount must be > 0' });
   const mode = ['cash', 'bank', 'transfer'].includes(payment_mode) ? payment_mode : 'cash';
 
   const client = await getClient();
-  let paymentId, voucherNo;
+  let paymentId, voucherNo, result;
   try {
     await client.query('BEGIN');
+    // Lock the supplier row: balance moves by exactly the payment
+    // amount; paying more than the payable leaves an advance with the
+    // supplier (negative balance), never a silent truncation. The
+    // payment date is the tenant business date so day-close counts
+    // cash supplier payments on the right day.
+    const sr2 = await client.query('SELECT balance FROM suppliers WHERE tenant_id = $1 AND id = $2 FOR UPDATE', [tid, id]);
+    result = ledgerPaymentResult(Number(sr2.rows[0].balance) || 0, amount);
     voucherNo = await nextVoucherNo(client, tid);
     const ir = await client.query(
       'INSERT INTO supplier_payments (tenant_id, supplier_id, amount, date, note, voucher_no, payment_mode, by_user, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id',
-      [tid, id, amount, todayKey(), note, voucherNo, mode, req.user.id, nowIso()]
+      [tid, id, amount, await businessTodayFor(client, tid), note, voucherNo, mode, req.user.id, nowIso()]
     );
-    await client.query('UPDATE suppliers SET balance = balance - $1 WHERE tenant_id = $2 AND id = $3', [amount, tid, id]);
+    await client.query('UPDATE suppliers SET balance = $1 WHERE tenant_id = $2 AND id = $3', [result.balance, tid, id]);
     paymentId = ir.rows[0].id;
     await client.query('COMMIT');
   } catch (err) {
@@ -110,7 +124,7 @@ router.post('/:id/pay', async (req, res) => {
   }
 
   try { await logAudit(req.user.id, 'supplier.pay', 'suppliers', id, { payment_id: paymentId, amount, voucher_no: voucherNo }, tid); } catch {}
-  res.status(201).json({ id: paymentId, supplier_id: id, amount, voucher_no: voucherNo });
+  res.status(201).json({ id: paymentId, supplier_id: id, amount, voucher_no: voucherNo, balance: result.balance, advance: result.advance });
 });
 
 // ---- Payment schedules + due alerts ---------------------------------------
