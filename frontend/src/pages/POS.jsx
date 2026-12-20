@@ -1197,11 +1197,19 @@ export default function POS() {
   }, [promoBase]);
 
   const promoAmt = promo ? Math.min(promo.amount, promoBase) : 0;
-  // Loyalty redemption state
+  // Loyalty redemption state (settings-driven: point value, min redeem, on/off)
   const [redeemLoyalty, setRedeemLoyalty] = useState(false);
+  const loyaltyEnabled = store?.loyalty_enabled !== 'false';
+  const loyaltyPointValue = Number(store?.loyalty_point_value || 1) || 1;
+  const loyaltyMinRedeem = Number(store?.loyalty_min_redeem || 0) || 0;
+  const loyaltyRate = Number(store?.loyalty_rate || 100) || 100;
   const custLoyaltyPoints = Math.max(0, Math.floor(Number(selectedCustomer?.loyalty_points) || 0));
-  const maxLoyaltyDisc = Math.min(custLoyaltyPoints, Math.max(0, promoBase - promoAmt));
+  const redeemablePoints = loyaltyEnabled && custLoyaltyPoints >= loyaltyMinRedeem
+    ? Math.min(custLoyaltyPoints, Math.floor(Math.max(0, promoBase - promoAmt) / loyaltyPointValue))
+    : 0;
+  const maxLoyaltyDisc = redeemablePoints * loyaltyPointValue;
   const loyaltyDisc = redeemLoyalty ? maxLoyaltyDisc : 0;
+  const loyaltyPointsToRedeem = redeemLoyalty ? redeemablePoints : 0;
 
   const taxBase = Math.max(0, promoBase - promoAmt - loyaltyDisc);
   const tax = (taxBase * (Number(taxRate) || 0)) / 100;
@@ -1718,7 +1726,8 @@ export default function POS() {
         })),
         discount: Math.round(billDisc),
         promo_code_id: promo ? promo.id : undefined,
-        loyalty_points_redeemed: redeemLoyalty ? Math.round(loyaltyDisc) : 0,
+        loyalty_points_redeemed: loyaltyPointsToRedeem,
+        loyalty_discount: loyaltyDisc,
         tax: Math.round(tax * 100) / 100,
         payment_method: payMethod,
         tendered: tenderedTotal,
@@ -2647,7 +2656,7 @@ export default function POS() {
               </div>
             ) : null}
 
-            {selectedCustomer && custLoyaltyPoints > 0 && (
+            {selectedCustomer && loyaltyEnabled && (
               <div className="p-2.5 mb-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2">
                   <span className="text-lg">🪙</span>
@@ -2656,15 +2665,22 @@ export default function POS() {
                       {`${custLoyaltyPoints} ${lang === 'ur' ? 'لائلٹی پوائنٹس دستیاب ہیں' : 'Loyalty Points Available'}`}
                     </span>
                     <span className="text-[10px] text-slate-400 block">
-                      {lang === 'ur' ? 'رعایت مالیت' : 'Discount value'}: {fmtRs(maxLoyaltyDisc)}
+                      {custLoyaltyPoints > 0 && redeemablePoints === 0
+                        ? (lang === 'ur' ? `کم از کم ${loyaltyMinRedeem} پوائنٹس درکار ہیں` : `Minimum ${loyaltyMinRedeem} points needed to redeem`)
+                        : `${lang === 'ur' ? 'رعایت مالیت' : 'Discount value'}: ${fmtRs(maxLoyaltyDisc)}`}
+                      {' · '}
+                      {lang === 'ur'
+                        ? `اس بل پر ${Math.floor(total / loyaltyRate)} پوائنٹس ملیں گے`
+                        : `This bill earns ${Math.floor(total / loyaltyRate)} pts`}
                     </span>
                   </div>
                 </div>
                 <button
                   type="button"
+                  disabled={redeemablePoints === 0 && !redeemLoyalty}
                   onClick={() => setRedeemLoyalty(!redeemLoyalty)}
                   className={cx(
-                    'px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm cursor-pointer',
+                    'px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
                     redeemLoyalty
                       ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                       : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
