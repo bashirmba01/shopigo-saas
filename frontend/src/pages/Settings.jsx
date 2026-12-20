@@ -213,6 +213,14 @@ import Receipt from '../components/Receipt';
 import { submitRenewRequest, subscriptionCardState, hasBillingFields, RENEW_MONTH_OPTIONS } from '../utils/subscriptionRenew.js';
 import { normalizeShopigoPack } from '../utils/packFilter';
 import { clampLogoScale, scaledLogoDims, LOGO_SCALE_STORAGE_KEY } from '../utils/logo.js';
+import {
+  normalizeHeaderMode,
+  clampBrandNameScale,
+  clampHeaderImageScale,
+  normalizeHeaderAlign,
+  normalizeBrandBold,
+  SLIP_HEADER_STORAGE_KEYS,
+} from '../utils/slipHeader.js';
 
 const TABS = [
   { id: 'business', labelKey: 'cfg.tab.business', icon: '🏢', desc: 'Business Model, Store Name & Address' },
@@ -653,6 +661,13 @@ export default function Settings() {
   const [receiptHeader, setReceiptHeader] = useState('');
   const [receiptFooter, setReceiptFooter] = useState('');
   const [logoEnabled, setLogoEnabled] = useState(true);
+  // Slip header (top of billing slip): Logo | Brand Name | Logo + Name | Custom Image
+  const [slipHeaderMode, setSlipHeaderMode] = useState(() => normalizeHeaderMode(localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.mode)));
+  const [slipBrandScale, setSlipBrandScale] = useState(() => clampBrandNameScale(localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.brandNameScale)));
+  const [slipBrandBold, setSlipBrandBold] = useState(() => normalizeBrandBold(localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.brandBold)));
+  const [slipHeaderAlign, setSlipHeaderAlign] = useState(() => normalizeHeaderAlign(localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.align)));
+  const [slipHeaderImage, setSlipHeaderImage] = useState(() => localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.customImage) || '');
+  const [slipHeaderImageScale, setSlipHeaderImageScale] = useState(() => clampHeaderImageScale(localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.customImageScale)));
   const [paperSize, setPaperSize] = useState('80mm');
   const [fbrQr, setFbrQr] = useState(true);
   // Cash Memo & Commercial Wholesale Invoice State
@@ -768,6 +783,24 @@ export default function Settings() {
         setReceiptHeader(s?.receipt_header || '');
         setReceiptFooter(s?.receipt_footer || '');
         setLogoEnabled(s?.logo_enabled !== false);
+        const slipMode = normalizeHeaderMode(s?.slip_header_mode ?? localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.mode));
+        setSlipHeaderMode(slipMode);
+        localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.mode, slipMode);
+        const brandScale = clampBrandNameScale(s?.slip_brand_name_scale ?? localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.brandNameScale));
+        setSlipBrandScale(brandScale);
+        localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.brandNameScale, String(brandScale));
+        const brandBold = normalizeBrandBold(s?.slip_brand_bold ?? localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.brandBold));
+        setSlipBrandBold(brandBold);
+        localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.brandBold, String(brandBold));
+        const headerAlign = normalizeHeaderAlign(s?.slip_header_align ?? localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.align));
+        setSlipHeaderAlign(headerAlign);
+        localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.align, headerAlign);
+        const headerImage = s?.slip_header_image || localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.customImage) || '';
+        setSlipHeaderImage(headerImage);
+        if (headerImage) localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.customImage, headerImage);
+        const headerImageScale = clampHeaderImageScale(s?.slip_header_image_scale ?? localStorage.getItem(SLIP_HEADER_STORAGE_KEYS.customImageScale));
+        setSlipHeaderImageScale(headerImageScale);
+        localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.customImageScale, String(headerImageScale));
         setPaperSize(s?.paper_size || '80mm');
         setFbrQr(s?.fbr_qr !== false);
         if (s?.cashmemo_title) setCashmemoTitle(s.cashmemo_title);
@@ -959,11 +992,23 @@ export default function Settings() {
     localStorage.setItem('shopigo_cashmemo_order_booker', cashmemoOrderBooker);
     localStorage.setItem('shopigo_cashmemo_delivered_by', cashmemoDeliveredBy);
     localStorage.setItem('shopigo_cashmemo_channel', cashmemoChannel);
+    localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.mode, normalizeHeaderMode(slipHeaderMode));
+    localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.brandNameScale, String(clampBrandNameScale(slipBrandScale)));
+    localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.brandBold, String(slipBrandBold));
+    localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.align, normalizeHeaderAlign(slipHeaderAlign));
+    localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.customImage, slipHeaderImage || '');
+    localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.customImageScale, String(clampHeaderImageScale(slipHeaderImageScale)));
 
     saveSettings({
       receipt_header: receiptHeader.trim(),
       receipt_footer: receiptFooter.trim(),
       logo_enabled: logoEnabled,
+      slip_header_mode: normalizeHeaderMode(slipHeaderMode),
+      slip_brand_name_scale: clampBrandNameScale(slipBrandScale),
+      slip_brand_bold: slipBrandBold,
+      slip_header_align: normalizeHeaderAlign(slipHeaderAlign),
+      slip_header_image: slipHeaderImage || '',
+      slip_header_image_scale: clampHeaderImageScale(slipHeaderImageScale),
       paper_size: paperSize,
       fbr_qr: fbrQr,
       logo_url: storeLogo || '',
@@ -2274,6 +2319,165 @@ export default function Settings() {
             </div>
           </div>
 
+          {/* SLIP HEADER: Logo / Brand Name / Custom Image at the top of the slip */}
+          <div className="space-y-3 pb-5 border-b border-line dark:border-white/10">
+            <div>
+              <label className={cx('text-xs font-bold uppercase tracking-wider text-muted font-mono block', fontCls)}>
+                {lang === 'ur' ? 'پرچی کا اوپری حصہ (Slip Header)' : 'Slip Header — Top of Billing Slip'}
+              </label>
+              <p className="text-[11px] text-muted mt-0.5">
+                {lang === 'ur'
+                  ? 'تھرمل پرچی اور کیش میمو کے اوپر لوگو، برانڈ نام یا کسٹم تصویر منتخب کریں۔ نام اور لوگو کا سائز بڑا بھی کر سکتے ہیں۔'
+                  : 'Choose what prints at the top of the thermal slip and cash memo: logo, brand name, both, or a custom image. Name and logo can be enlarged.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                { id: 'logo', en: 'Logo Only', ur: 'صرف لوگو', icon: '🖼️' },
+                { id: 'brand', en: 'Brand Name', ur: 'برانڈ نام', icon: '🔤' },
+                { id: 'logo_brand', en: 'Logo + Name', ur: 'لوگو + نام', icon: '🏷️' },
+                { id: 'custom_image', en: 'Custom Image', ur: 'کسٹم تصویر', icon: '🎨' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setSlipHeaderMode(m.id)}
+                  className={cx(
+                    'p-2.5 rounded-xl border text-center transition cursor-pointer flex flex-col items-center gap-1',
+                    slipHeaderMode === m.id
+                      ? 'border-accent bg-accent/15 ring-2 ring-accent/30 font-black'
+                      : 'border-line dark:border-white/10 hover:border-accent font-semibold text-xs'
+                  )}
+                >
+                  <span className="text-xl">{m.icon}</span>
+                  <span className="text-[11px] leading-tight">{lang === 'ur' ? m.ur : m.en}</span>
+                </button>
+              ))}
+            </div>
+
+            {slipHeaderMode === 'custom_image' && (
+              <Field label={lang === 'ur' ? 'کسٹم ہیڈر تصویر' : 'Custom Header Image'}>
+                <ImageUpload
+                  downscale
+                  value={slipHeaderImage}
+                  onChange={async (val) => {
+                    const cleanVal = val || '';
+                    setSlipHeaderImage(cleanVal);
+                    localStorage.setItem(SLIP_HEADER_STORAGE_KEYS.customImage, cleanVal);
+                    try {
+                      await api('/api/settings', { method: 'PUT', body: { slip_header_image: cleanVal } });
+                      window.dispatchEvent(new CustomEvent('shopigo_settings_updated'));
+                    } catch {}
+                  }}
+                  label={lang === 'ur' ? 'ہیڈر تصویر اپلوڈ کریں' : 'Upload Header Image'}
+                  hint={lang === 'ur' ? 'PNG, JPG یا WEBP — بڑی تصویر خود بخود 1024px تک چھوٹی ہو جائے گی' : 'PNG, JPG or WEBP — large images auto-downscale to 1024px'}
+                />
+                {slipHeaderImage && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setSlipHeaderImage('');
+                      localStorage.removeItem(SLIP_HEADER_STORAGE_KEYS.customImage);
+                      try {
+                        await api('/api/settings', { method: 'PUT', body: { slip_header_image: '' } });
+                        window.dispatchEvent(new CustomEvent('shopigo_settings_updated'));
+                      } catch {}
+                    }}
+                    className="text-xs text-danger hover:underline font-bold cursor-pointer mt-2"
+                  >
+                    {lang === 'ur' ? 'تصویر ہٹائیں' : 'Remove Image'}
+                  </button>
+                )}
+              </Field>
+            )}
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              {(slipHeaderMode === 'logo' || slipHeaderMode === 'logo_brand') && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs font-bold text-foreground">{lang === 'ur' ? 'لوگو کا سائز' : 'Logo Size'}</span>
+                    <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">{logoScale}%</span>
+                  </div>
+                  <input
+                    type="range" min="50" max="200" step="5" value={logoScale}
+                    onChange={(e) => persistLogoScale(e.target.value)}
+                    className="w-full accent-emerald-500 cursor-pointer"
+                    aria-label={lang === 'ur' ? 'لوگو کا سائز' : 'Logo scale'}
+                  />
+                  <div className="flex justify-between text-[10px] text-muted font-mono"><span>50%</span><span>100%</span><span>200%</span></div>
+                </div>
+              )}
+
+              {(slipHeaderMode === 'brand' || slipHeaderMode === 'logo_brand') && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs font-bold text-foreground">{lang === 'ur' ? 'برانڈ نام کا سائز' : 'Brand Name Size'}</span>
+                    <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">{slipBrandScale}%</span>
+                  </div>
+                  <input
+                    type="range" min="100" max="300" step="10" value={slipBrandScale}
+                    onChange={(e) => setSlipBrandScale(clampBrandNameScale(e.target.value))}
+                    className="w-full accent-emerald-500 cursor-pointer"
+                    aria-label={lang === 'ur' ? 'برانڈ نام کا سائز' : 'Brand name scale'}
+                  />
+                  <div className="flex justify-between text-[10px] text-muted font-mono"><span>100%</span><span>200%</span><span>300%</span></div>
+                </div>
+              )}
+
+              {slipHeaderMode === 'custom_image' && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs font-bold text-foreground">{lang === 'ur' ? 'تصویر کا سائز' : 'Image Size'}</span>
+                    <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">{slipHeaderImageScale}%</span>
+                  </div>
+                  <input
+                    type="range" min="50" max="300" step="10" value={slipHeaderImageScale}
+                    onChange={(e) => setSlipHeaderImageScale(clampHeaderImageScale(e.target.value))}
+                    className="w-full accent-emerald-500 cursor-pointer"
+                    aria-label={lang === 'ur' ? 'تصویر کا سائز' : 'Header image scale'}
+                  />
+                  <div className="flex justify-between text-[10px] text-muted font-mono"><span>50%</span><span>100%</span><span>300%</span></div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-6 pt-1">
+              {(slipHeaderMode === 'brand' || slipHeaderMode === 'logo_brand') && (
+                <div className="flex items-center gap-3">
+                  <span className={cx('text-sm font-semibold text-gray-700 dark:text-gray-300', fontCls)}>
+                    {lang === 'ur' ? 'نام موٹا (Bold)' : 'Bold Brand Name'}
+                  </span>
+                  <Toggle checked={slipBrandBold} onChange={setSlipBrandBold} label={lang === 'ur' ? 'نام موٹا' : 'Bold brand name'} />
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <span className={cx('text-sm font-semibold text-gray-700 dark:text-gray-300', fontCls)}>
+                  {lang === 'ur' ? 'ترتیب (Alignment)' : 'Alignment'}
+                </span>
+                {[
+                  { id: 'left', en: 'Left', ur: 'بائیں' },
+                  { id: 'center', en: 'Center', ur: 'درمیان' },
+                  { id: 'right', en: 'Right', ur: 'دائیں' },
+                ].map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => setSlipHeaderAlign(a.id)}
+                    className={cx(
+                      'px-3 py-1.5 rounded-lg border text-xs cursor-pointer transition',
+                      slipHeaderAlign === a.id
+                        ? 'border-accent bg-accent/15 font-black'
+                        : 'border-line dark:border-white/10 font-semibold'
+                    )}
+                  >
+                    {lang === 'ur' ? a.ur : a.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
           {/* 2. 1-CLICK INDUSTRY PRESETS FOR CASH MEMO */}
           <div className="space-y-3 pb-5 border-b border-line dark:border-white/10">
             <div className="flex items-center justify-between">
@@ -2539,6 +2743,13 @@ export default function Settings() {
                     store_phone: storePhone || localStorage.getItem('shopigo_store_phone') || '0300-0000000',
                     store_logo: storeLogo,
                     logo_enabled: logoEnabled,
+                    logo_scale: clampLogoScale(logoScale),
+                    slip_header_mode: slipHeaderMode,
+                    slip_brand_name_scale: clampBrandNameScale(slipBrandScale),
+                    slip_brand_bold: slipBrandBold,
+                    slip_header_align: slipHeaderAlign,
+                    slip_header_image: slipHeaderImage,
+                    slip_header_image_scale: clampHeaderImageScale(slipHeaderImageScale),
                     receipt_header: receiptHeader,
                     receipt_footer: receiptFooter,
                     paper_size: paperSize,
