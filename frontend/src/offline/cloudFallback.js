@@ -461,6 +461,18 @@ async function getSettingsMap() {
     }
   }
   if (!map.subscription_expiry) map.subscription_expiry = defaultExp;
+  // Self-heal a stale subscription mirror: for SaaS tenants the MBA
+  // SoftHub SaaS record (cached by shopigoSaasService) outranks settings
+  // rows written by older builds — a pre-fix 'expired'/'trial' mirror must
+  // not gate a tenant whose SaaS trial runs to a future date.
+  if (isShopigoCloudSaasMode()) {
+    const billing = saasStatusToBilling(shopigoSaasService.getSaasCache());
+    if (billing) {
+      map.subscription_status = billing.status;
+      map.subscription_plan = billing.plan_name;
+      if (billing.expires_at) map.subscription_expiry = billing.expires_at;
+    }
+  }
   // Generic product defaults from old seeds are not the shop's name: treat
   // them as unset so the tenant's real business name (synced into
   // shopigo_store_name at login/settings fetch) is what shows.

@@ -4,7 +4,8 @@ import { AuthProvider, useAuth } from './auth';
 import { ToastProvider, useToast } from './toast';
 import { LangProvider } from './lang';
 import { ThemeProvider } from './theme';
-import { api, getOwnerToken } from './api';
+import { api, billingApi, getOwnerToken } from './api';
+import { subscriptionCardState, subscriptionGateState } from './utils/subscriptionRenew';
 import { syncNow } from './offline/sync';
 import Shell from './components/Shell';
 import Login from './pages/Login';
@@ -184,25 +185,34 @@ function Gate() {
 
   useEffect(() => {
     let alive = true;
-    api('/api/settings')
-      .then((s) => {
+    (async () => {
+      try {
+        const settings = await api('/api/settings');
+        // SaaS tenants: the billing status (backed by the MBA SoftHub SaaS
+        // record) is the source of truth and re-mirrors into settings, so a
+        // stale mirrored status self-heals here. Installer mode decides
+        // from settings alone; the backend 402 remains its authority.
+        let billing = null;
+        if (isShopigoCloudSaasMode()) {
+          billing = await billingApi.status().catch(() => null);
+        }
         if (!alive) return;
-        setGate({
-          onboarded: true,
-          subActive: (s.subscription_status || 'active') === 'active',
-        });
-      })
-      .catch((err) => {
+        const card = subscriptionCardState(billing, settings);
+        setGate({ onboarded: true, ...subscriptionGateState(card) });
+      } catch (err) {
         if (!alive) return;
         // 402 from the subscription gate: show the expired screen instead of
         // the fail-open default (the api() client also redirects there).
-        if (err && err.status === 402) return setGate({ onboarded: true, subActive: false });
-        setGate({ onboarded: true, subActive: true });
-      });
+        if (err && err.status === 402) return setGate({ onboarded: true, gated: true, reason: 'expired' });
+        setGate({ onboarded: true, gated: false, reason: 'active' });
+      }
+    })();
     return () => {
       alive = false;
     };
-  }, [location.pathname]);
+    // Re-decide when the SaaS record changes (renewal approved, lock state)
+    // so healing applies without waiting for a navigation.
+  }, [location.pathname, saasCache?.status, saasCache?.expiresAt, saasCache?.isLocked]);
 
   if (!gate) return null;
   const p = location.pathname;
@@ -226,7 +236,11 @@ function Gate() {
     );
   }
 
-  if (!gate.subActive && p !== '/subscription-expired') {
+  // Gated tenants keep Settings (subscription card + renewal request) and
+  // the expired screen; business routes bounce to the expired screen. The
+  // session itself is never trapped: the expired screen offers Log out.
+  const gateExempt = p === '/subscription-expired' || p === '/settings' || p.startsWith('/settings/');
+  if (gate.gated && !gateExempt) {
     return <Navigate to="/subscription-expired" replace />;
   }
   return <Shell />;
