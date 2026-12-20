@@ -38,6 +38,7 @@ export const NAV_GROUPS = [
   {
     titleEn: 'Core Operations',
     titleUr: 'بنیادی آپریشنز',
+    titleRoman: 'Roz Ka Kaam',
     items: [
       { to: '/', end: true, icon: IconDashboard, label: 'nav.dashboard', roles: ALL },
       { to: '/pos', icon: IconPOS, label: 'nav.pos', roles: OPS },
@@ -46,6 +47,7 @@ export const NAV_GROUPS = [
   {
     titleEn: 'Industry Workflow',
     titleUr: 'کاروباری ماڈیولز',
+    titleRoman: 'Karobari Modules',
     items: [
       // Multi-Industry Distribution & Order Booker
       { to: '/order-booker', icon: IconClipboard, label: 'nav.orderBooker', roles: ALL, packs: ['distribution', 'grocery', 'all'] },
@@ -55,17 +57,18 @@ export const NAV_GROUPS = [
       // Garments Size & Color Matrix
       { to: '/uniform-matrix', icon: IconGrid, label: 'nav.uniformMatrix', roles: ALL, packs: ['garments', 'all'] },
       // Hardware, Garments & Electronics: Quotations & Barcode Labels
-      { to: '/pos?mode=quotation', icon: IconReceipt, label: 'nav.quotation', labelEn: 'Quotations', labelUr: 'مٹیریل کوٹیشن', roles: OPS, packs: ['hardware', 'garments', 'electronics', 'all'] },
-      { to: '/products?action=barcodes', icon: IconClipboard, label: 'nav.barcodes', labelEn: 'Barcode Labels', labelUr: 'بارکوڈ لیبلز', roles: MGT, packs: ['hardware', 'garments', 'grocery', 'cosmetics', 'distribution', 'chakki', 'electronics', 'services', 'all'] },
+      { to: '/pos?mode=quotation', icon: IconReceipt, label: 'nav.quotation', labelEn: 'Quotations', labelUr: 'مٹیریل کوٹیشن', labelRoman: 'Quotation (Rate)', roles: OPS, packs: ['hardware', 'garments', 'electronics', 'all'] },
+      { to: '/products?action=barcodes', icon: IconClipboard, label: 'nav.barcodes', labelEn: 'Barcode Labels', labelUr: 'بارکوڈ لیبلز', labelRoman: 'Barcode Labels (Sticker)', roles: MGT, packs: ['hardware', 'garments', 'grocery', 'cosmetics', 'distribution', 'chakki', 'electronics', 'services', 'all'] },
       // Atta Chakki & Flour Mill
       { to: '/chakki', icon: IconBox, label: 'nav.chakki', roles: ALL, packs: ['chakki', 'all'] },
       // Services & Salon: Appointments
-      { to: '/appointments', icon: IconCalendar, label: 'nav.appt', labelEn: 'Appointments', labelUr: 'اپائنٹمنٹس', roles: OPS, packs: ['services', 'all'] },
+      { to: '/appointments', icon: IconCalendar, label: 'nav.appt', labelEn: 'Appointments', labelUr: 'اپائنٹمنٹس', labelRoman: 'Appointments (Booking)', roles: OPS, packs: ['services', 'all'] },
     ],
   },
   {
     titleEn: 'Catalog & Inventory',
     titleUr: 'اسٹاک و انوینٹری',
+    titleRoman: 'Samaan aur Stock',
     items: [
       { to: '/products', icon: IconBox, label: 'nav.products', roles: MGT, packs: ['hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'electronics', 'services', 'all'] },
       { to: '/purchase-orders', icon: IconReceipt, label: 'nav.purchaseOrders', roles: MGT, packs: ['hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'electronics', 'services', 'all'] },
@@ -75,6 +78,7 @@ export const NAV_GROUPS = [
   {
     titleEn: 'Ledgers & Accounts',
     titleUr: 'کھاتہ و رپورٹنگ',
+    titleRoman: 'Khata aur Reports',
     items: [
       { to: '/sales', icon: IconReceipt, label: 'nav.sales', roles: MGT },
       { to: '/customers', icon: IconUsers, label: 'nav.customers', roles: ALL },
@@ -86,6 +90,7 @@ export const NAV_GROUPS = [
   {
     titleEn: 'System & Configuration',
     titleUr: 'سسٹم ترتیبات',
+    titleRoman: 'Intizamia (System)',
     items: [
       { to: '/staff', icon: IconUsers, label: 'nav.staff', roles: MGT },
       { to: '/alerts', icon: IconBell, label: 'nav.alerts', roles: MGT },
@@ -115,7 +120,7 @@ function Logo({ storeName, storeLogo, logoScale = 100, currentSuite, lang }) {
           {storeName || 'Shopigo Enterprise'}
         </span>
         <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider block font-mono truncate">
-          {currentSuite ? (lang === 'ur' ? currentSuite.titleUr : currentSuite.titleEn) : 'Cloud & Local POS'}
+          {currentSuite ? (lang === 'ur' ? currentSuite.titleUr : lang === 'ur-roman' ? (currentSuite.titleRoman || currentSuite.titleEn) : currentSuite.titleEn) : 'Cloud & Local POS'}
         </span>
       </div>
     </div>
@@ -319,7 +324,7 @@ export default function Shell() {
                 <div key={gi} className="space-y-1">
                   <div className="px-3 text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono mb-1.5 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_#10b981]" />
-                    <span>{lang === 'ur' ? group.titleUr : group.titleEn}</span>
+                    <span>{lang === 'ur' ? group.titleUr : lang === 'ur-roman' ? (group.titleRoman || group.titleEn) : group.titleEn}</span>
                   </div>
                   <div className="space-y-1">
                     {visible.map((item) => {
@@ -352,7 +357,7 @@ export default function Shell() {
                                 isExactActive ? 'text-white' : 'text-slate-700 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white',
                                 lang === 'ur' ? 'font-urdu text-sm' : ''
                               )}>
-                                {lang === 'ur' && item.labelUr ? item.labelUr : (item.labelEn || t(item.label))}
+                                {lang === 'ur' && item.labelUr ? item.labelUr : lang === 'ur-roman' ? (item.labelRoman || t(item.label)) : (item.labelEn || t(item.label))}
                               </span>
                             </div>
                             {isExactActive && (
@@ -381,7 +386,7 @@ export default function Shell() {
               </div>
               <div className="mt-1 flex items-baseline justify-between">
                 <span className="text-sm font-black tracking-tight truncate">
-                  {lang === 'ur' ? (currentSuite?.titleUr || 'Shopigo') : (currentSuite?.titleEn || 'Shopigo Suite')}
+                  {lang === 'ur' ? (currentSuite?.titleUr || 'Shopigo') : lang === 'ur-roman' ? (currentSuite?.titleRoman || 'Shopigo Suite') : (currentSuite?.titleEn || 'Shopigo Suite')}
                 </span>
                 <span className="text-[10px] font-mono text-emerald-300">↗ Reports</span>
               </div>
@@ -396,7 +401,7 @@ export default function Shell() {
             >
               <span className="flex items-center gap-2">
                 <span>🛒</span>
-                <span className={lang === 'ur' ? 'font-urdu' : ''}>{lang === 'ur' ? 'ایڈیشنز و پرائسنگ کیٹلاگ' : 'Editions & Pricing'}</span>
+                <span className={lang === 'ur' ? 'font-urdu' : ''}>{lang === 'ur' ? 'ایڈیشنز و پرائسنگ کیٹلاگ' : lang === 'ur-roman' ? 'Editions aur Pricing' : 'Editions & Pricing'}</span>
               </span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-600 dark:text-amber-300">4 Editions</span>
             </NavLink>
@@ -472,7 +477,7 @@ export default function Shell() {
                     <div key={gi} className="space-y-1">
                       <div className="px-3 text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono mb-1 flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span>{lang === 'ur' ? group.titleUr : group.titleEn}</span>
+                        <span>{lang === 'ur' ? group.titleUr : lang === 'ur-roman' ? (group.titleRoman || group.titleEn) : group.titleEn}</span>
                       </div>
                       <div className="space-y-1">
                         {visible.map((item) => {
@@ -500,7 +505,7 @@ export default function Shell() {
                                 isExactActive ? 'text-white' : 'text-slate-700 dark:text-slate-300',
                                 lang === 'ur' ? 'font-urdu text-sm' : ''
                               )}>
-                                {lang === 'ur' && item.labelUr ? item.labelUr : (item.labelEn || t(item.label))}
+                                {lang === 'ur' && item.labelUr ? item.labelUr : lang === 'ur-roman' ? (item.labelRoman || t(item.label)) : (item.labelEn || t(item.label))}
                               </span>
                             </div>
                           </NavLink>
@@ -517,7 +522,7 @@ export default function Shell() {
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-black text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30"
                 >
-                  <span>🛒 {lang === 'ur' ? 'ایڈیشنز و پرائسنگ' : 'Editions & Pricing'}</span>
+                  <span>🛒 {lang === 'ur' ? 'ایڈیشنز و پرائسنگ' : lang === 'ur-roman' ? 'Editions aur Pricing' : 'Editions & Pricing'}</span>
                   <span className="text-[10px] font-mono">4 Editions</span>
                 </NavLink>
                 <div className="flex items-center justify-between">
@@ -571,11 +576,11 @@ export default function Shell() {
                   onClick={() => setShowSuiteMenu((m) => !m)}
                   aria-expanded={showSuiteMenu}
                   className="inline-flex items-center gap-1.5 min-h-[40px] px-2 sm:px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700/80 border border-slate-300 dark:border-slate-700 text-xs font-bold transition shadow-xs cursor-pointer whitespace-nowrap"
-                  title={lang === 'ur' ? 'کاروباری ماڈل تبدیل کریں' : 'Switch Business Suite'}
+                  title={lang === 'ur' ? 'کاروباری ماڈل تبدیل کریں' : lang === 'ur-roman' ? 'Karobar ka Model Badlein' : 'Switch Business Suite'}
                 >
                   <span className="text-base">{currentSuite.icon}</span>
                   <span className="hidden lg:inline font-bold text-slate-800 dark:text-slate-100 max-w-[140px] truncate">
-                    {lang === 'ur' ? currentSuite.titleUr : currentSuite.titleEn}
+                    {lang === 'ur' ? currentSuite.titleUr : lang === 'ur-roman' ? (currentSuite.titleRoman || currentSuite.titleEn) : currentSuite.titleEn}
                   </span>
                   <span className="text-[10px] text-slate-400">▾</span>
                 </button>
@@ -588,10 +593,10 @@ export default function Shell() {
                     <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                       <div>
                         <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 font-mono block">
-                          {lang === 'ur' ? 'کاروبار کا انتخاب' : 'Select Business Mode'}
+                          {lang === 'ur' ? 'کاروبار کا انتخاب' : lang === 'ur-roman' ? 'Karobar Chunein' : 'Select Business Mode'}
                         </span>
                         <p className="text-[10px] text-slate-500">
-                          {lang === 'ur' ? 'سسٹم کے تمام ماڈیولز اور پی او ایس تبدیل کریں' : 'Instant 1-Click System Reconfiguration'}
+                          {lang === 'ur' ? 'سسٹم کے تمام ماڈیولز اور پی او ایس تبدیل کریں' : lang === 'ur-roman' ? '1-Click me poora system badlein' : 'Instant 1-Click System Reconfiguration'}
                         </p>
                       </div>
                       <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 font-mono font-bold">
@@ -620,7 +625,7 @@ export default function Shell() {
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between">
                                 <span className="font-extrabold truncate">
-                                  {lang === 'ur' ? suite.titleUr : suite.titleEn}
+                                  {lang === 'ur' ? suite.titleUr : lang === 'ur-roman' ? (suite.titleRoman || suite.titleEn) : suite.titleEn}
                                 </span>
                                 {isAct && (
                                   <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-black">
@@ -629,7 +634,7 @@ export default function Shell() {
                                 )}
                               </div>
                               <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate font-normal">
-                                {lang === 'ur' ? suite.descUr : suite.descEn}
+                                {lang === 'ur' ? suite.descUr : lang === 'ur-roman' ? (suite.descRoman || suite.descEn) : suite.descEn}
                               </div>
                             </div>
                           </button>
@@ -645,10 +650,10 @@ export default function Shell() {
                 type="button"
                 onClick={() => setShowScanner(true)}
                 className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-xs font-bold transition shadow-sm cursor-pointer whitespace-nowrap"
-                title={lang === 'ur' ? 'بارکوڈ و کیو آر اسکین کریں' : 'Scan Barcode / QR Code'}
+                title={lang === 'ur' ? 'بارکوڈ و کیو آر اسکین کریں' : lang === 'ur-roman' ? 'Barcode / QR Scan Karein' : 'Scan Barcode / QR Code'}
               >
                 <span>📷</span>
-                <span className="hidden 2xl:inline">{lang === 'ur' ? 'بارکوڈ اسکینر' : 'Scan'}</span>
+                <span className="hidden 2xl:inline">{lang === 'ur' ? 'بارکوڈ اسکینر' : lang === 'ur-roman' ? 'Scan Karo' : 'Scan'}</span>
               </button>
 
               {/* Live Sync Status Indicator */}
@@ -697,7 +702,7 @@ export default function Shell() {
                     onMouseLeave={() => setShowThemeMenu(false)}
                   >
                     <div className="px-2 py-1 text-[11px] font-bold text-muted uppercase tracking-wider">
-                      {lang === 'ur' ? 'تھیم پیلیٹ' : 'Theme Palette'}
+                      {lang === 'ur' ? 'تھیم پیلیٹ' : lang === 'ur-roman' ? 'Theme Palette (Rang)' : 'Theme Palette'}
                     </div>
                     {THEMES.map((th) => (
                       <button
@@ -760,7 +765,7 @@ export default function Shell() {
               className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 mx-auto px-2.5 rounded-xl min-h-[44px] min-w-[52px] text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 -mt-2 shadow-md cursor-pointer"
             >
               <span className="text-sm leading-none">📷</span>
-              <span>{lang === 'ur' ? 'اسکین' : 'Scan'}</span>
+              <span>{lang === 'ur' ? 'اسکین' : lang === 'ur-roman' ? 'Scan Karo' : 'Scan'}</span>
             </button>
             <NavLink to="/sales" {...prefetchProps("/sales")} className={({ isActive }) => cx("flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold py-1 rounded-lg min-w-0 min-h-[44px]", isActive ? "text-accent-dark dark:text-accent-strong" : "text-muted")}>
               <IconReceipt className="w-4 h-4 shrink-0" />

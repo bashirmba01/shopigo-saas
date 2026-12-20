@@ -640,7 +640,7 @@ export default function Dashboard() {
                   to="/order-booker"
                   className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
                 >
-                  <span>📋</span><span>{lang === 'ur' ? 'آرڈر بوکر' : 'Order Booker'}</span>
+                  <span>📋</span><span>{lang === 'ur' ? 'آرڈر بوکر' : lang === 'ur-roman' ? 'Order Booker DSR' : 'Order Booker'}</span>
                 </Link>
                 <Link
                   to="/distribution"

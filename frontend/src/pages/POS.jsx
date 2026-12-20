@@ -57,6 +57,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'گروسری کارٹ',
     emptyHintEn: 'Scan barcode or click items to add to cart',
     emptyHintUr: 'بارکوڈ اسکین کریں یا آئٹم پر کلک کریں',
+    nameRoman: 'Supermarket POS (Grocery)',
+    cartTitleRoman: 'Grocery Cart (Tokri)',
+    emptyHintRoman: 'Barcode scan karein ya item par click karke cart me dalein',
   },
   garments: {
     icon: '👗',
@@ -66,6 +69,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'کپڑے و جوتے بیگ',
     emptyHintEn: 'Select size/color matrix variants or scan price tag',
     emptyHintUr: 'سائز و رنگ منتخب کریں یا بارکوڈ اسکین کریں',
+    nameRoman: 'Garments aur Fashion POS',
+    cartTitleRoman: 'Kapron ka Bag (Cart)',
+    emptyHintRoman: 'Size/rang chunein ya price tag scan karein',
   },
   retail: {
     icon: '🔧',
@@ -75,6 +81,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'ہارڈویئر کارٹ',
     emptyHintEn: 'Select hardware fittings, sanitary parts or search SKU',
     emptyHintUr: 'ہارڈویئر یا سینیٹری پارٹس منتخب کریں',
+    nameRoman: 'Hardware aur Sanitary POS',
+    cartTitleRoman: 'Hardware Cart (Tokri)',
+    emptyHintRoman: 'Hardware fittings, sanitary parts chunein ya SKU dhoondein',
   },
   hardware: {
     icon: '🔧',
@@ -84,6 +93,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'ہارڈویئر کارٹ',
     emptyHintEn: 'Select hardware fittings, sanitary parts or search SKU',
     emptyHintUr: 'ہارڈویئر یا سینیٹری پارٹس منتخب کریں',
+    nameRoman: 'Hardware aur Sanitary POS',
+    cartTitleRoman: 'Hardware Cart (Tokri)',
+    emptyHintRoman: 'Hardware fittings, sanitary parts chunein ya SKU dhoondein',
   },
   distribution: {
     icon: '🚚',
@@ -93,6 +105,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'ڈسٹری بیوشن کارٹ',
     emptyHintEn: 'Select wholesale cartons, FMCG items or search SKU',
     emptyHintUr: 'ہول سیل کارٹن یا ایف ایم سی جی آئٹم منتخب کریں',
+    nameRoman: 'FMCG Distribution aur Wholesale POS',
+    cartTitleRoman: 'Wholesale Dispatch Cart',
+    emptyHintRoman: 'Wholesale carton, FMCG item chunein ya SKU dhoondein',
   },
   chakki: {
     icon: '🌾',
@@ -102,6 +117,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'آٹا چکی پرچی',
     emptyHintEn: 'Add grinding peesai, flour bags or wheat items',
     emptyHintUr: 'پسائی، آٹا تھیلا یا گندم آئٹم شامل کریں',
+    nameRoman: 'Atta Chakki aur Milling Counter',
+    cartTitleRoman: 'Peesai aur Aata Batch',
+    emptyHintRoman: 'Peesai, aata thaila ya gandum item add karein',
   },
   cosmetics: {
     icon: '💄',
@@ -111,6 +129,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'بیوٹی باسکٹ',
     emptyHintEn: 'Select makeup, skincare, perfumes or scan barcode',
     emptyHintUr: 'میک اپ، سکن کیئر یا پرفیوم منتخب کریں',
+    nameRoman: 'Cosmetics aur Beauty POS',
+    cartTitleRoman: 'Beauty Basket (Tokri)',
+    emptyHintRoman: 'Makeup, skincare, perfume chunein ya barcode scan karein',
   },
   pharmacy: {
     icon: '💊',
@@ -120,6 +141,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'میڈیسن باسکٹ',
     emptyHintEn: 'Scan medicine barcode or search generic formula',
     emptyHintUr: 'ادویات کا بارکوڈ اسکین کریں یا فارمولا تلاش کریں',
+    nameRoman: 'Pharmacy aur Medical POS',
+    cartTitleRoman: 'Dawai ki Tokri',
+    emptyHintRoman: 'Dawai ka barcode scan karein ya formula dhoondein',
   },
   campus: {
     icon: '🏫',
@@ -129,6 +153,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'اسکول سپلائیز کارٹ',
     emptyHintEn: 'Add uniform, books, or stationary items for student',
     emptyHintUr: 'طالب علم کے لیے یونیفارم یا کتب منتخب کریں',
+    nameRoman: 'School Campus aur Uniform Store',
+    cartTitleRoman: 'Campus Samaan Cart',
+    emptyHintRoman: 'Student ke liye uniform, kitabain ya stationary add karein',
   },
   all: {
     icon: '⚡',
@@ -138,6 +165,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'آل اِن ون کارٹ',
     emptyHintEn: 'All products and multi-store items available',
     emptyHintUr: 'تمام اسٹورز اور ماڈیولز کے آئٹمز دستیاب ہیں',
+    nameRoman: 'Mega Enterprise POS',
+    cartTitleRoman: 'Enterprise Cart (Tokri)',
+    emptyHintRoman: 'Sab products aur multi-store items dastiyab hain',
   },
   electronics: {
     icon: '📱',
@@ -147,6 +177,9 @@ export const SUITE_POS_META = {
     cartTitleUr: 'الیکٹرانکس کارٹ',
     emptyHintEn: 'Scan IMEI, serial number or product SKU',
     emptyHintUr: 'آئی ایم ای آئی، سیریل یا آئٹم منتخب کریں',
+    nameRoman: 'Electronics aur Solar POS',
+    cartTitleRoman: 'Electronics Cart (Tokri)',
+    emptyHintRoman: 'IMEI, serial number ya product SKU scan karein',
   },
 };
 
@@ -585,7 +618,7 @@ export default function POS() {
           });
           if (posStation === 'cashier' || posStation === 'direct') {
             playChime();
-            toast.success(`🎫 ${lang === 'ur' ? 'نیا کاؤنٹر بل' : 'New Counter Bill'}: Token #${incoming.tokenNo} (${fmtRs(incoming.total)})`);
+            toast.success(`🎫 ${lang === 'ur' ? 'نیا کاؤنٹر بل' : lang === 'ur-roman' ? 'Naya Counter Bill' : 'New Counter Bill'}: Token #${incoming.tokenNo} (${fmtRs(incoming.total)})`);
           }
         } else if (e.data?.type === 'TOKEN_PAID' && e.data?.tokenNo) {
           setPendingSlips((prev) => prev.filter((x) => x.tokenNo !== e.data.tokenNo));
@@ -732,7 +765,7 @@ export default function POS() {
   const saveCategory = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!catName.trim()) {
-      toast.error(lang === 'ur' ? 'براہ کرم زمرہ کا نام درج کریں' : 'Category name is required');
+      toast.error(lang === 'ur' ? 'براہ کرم زمرہ کا نام درج کریں' : lang === 'ur-roman' ? 'Category ka naam likhein' : 'Category name is required');
       return;
     }
     setCatSaving(true);
@@ -750,12 +783,12 @@ export default function POS() {
         const updated = { ...catEditing, ...res };
         setDbCategories((prev) => prev.map((x) => ((x.id || x.name) === (catEditing.id || catEditing.name) ? updated : x)));
         await db.categories.put(updated).catch(() => {});
-        toast.success(lang === 'ur' ? 'زمرہ کامیابی سے تبدیل ہو گیا' : 'Category updated');
+        toast.success(lang === 'ur' ? 'زمرہ کامیابی سے تبدیل ہو گیا' : lang === 'ur-roman' ? 'Category badal gayi' : 'Category updated');
       } else {
         const res = await api('/api/categories', { method: 'POST', body });
         setDbCategories((prev) => [...prev, res]);
         await db.categories.put(res).catch(() => {});
-        toast.success(lang === 'ur' ? 'نیا زمرہ شامل ہو گیا' : 'Category added');
+        toast.success(lang === 'ur' ? 'نیا زمرہ شامل ہو گیا' : lang === 'ur-roman' ? 'Nayi category add ho gayi' : 'Category added');
       }
       setCatEditing(null);
       setCatName('');
@@ -777,7 +810,7 @@ export default function POS() {
       await db.categories.delete(c.name).catch(() => {});
       if (category.toLowerCase() === (c.name || '').toLowerCase()) setCategory('');
       setCatToDelete(null);
-      toast.success(lang === 'ur' ? 'زمرہ حذف کر دیا گیا' : 'Category deleted');
+      toast.success(lang === 'ur' ? 'زمرہ حذف کر دیا گیا' : lang === 'ur-roman' ? 'Category delete ho gayi' : 'Category deleted');
     } catch (err) {
       toast.error(err.message || 'Error deleting category');
     }
@@ -1123,7 +1156,7 @@ export default function POS() {
           const qty = Math.round((l.qty + change) * 1000) / 1000;
           const othersQty = cartVariantQty(prev, l.product_id, l.variant_id || null) - l.qty * (Number(l.unit_multiplier) || 1);
           if (l.track_serial && qty > 1) {
-            toast.error(lang === 'ur' ? 'سیریل والا آئٹم ایک لائن میں صرف 1 ہو سکتا ہے' : 'Serial-tracked items: one unit per line');
+            toast.error(lang === 'ur' ? 'سیریل والا آئٹم ایک لائن میں صرف 1 ہو سکتا ہے' : lang === 'ur-roman' ? 'Serial wala item ek line me sirf 1 ho sakta hai' : 'Serial-tracked items: one unit per line');
             return l;
           }
           if (qty > l.max || othersQty + qty * (Number(l.unit_multiplier) || 1) > l.max) {
@@ -1166,7 +1199,7 @@ export default function POS() {
       setConfirmClear(true);
     } else {
       setManagerPinModal({
-        actionLabel: lang === 'ur' ? 'کارٹ اور بل مکمل ختم کریں (Void Cart)' : 'Void Cart / Clear Entire Bill',
+        actionLabel: lang === 'ur' ? 'کارٹ اور بل مکمل ختم کریں (Void Cart)' : lang === 'ur-roman' ? 'Cart aur bill mukammal khatam karein (Void Cart)' : 'Void Cart / Clear Entire Bill',
         onSuccess: () => {
           setCart([]);
           setDiscount(0);
@@ -1182,7 +1215,7 @@ export default function POS() {
     const maxDiscountAllowed = Math.round(afterLine * 0.15); // 15% cashier threshold
     if (num > maxDiscountAllowed && afterLine > 0 && user?.role !== 'owner' && user?.role !== 'admin') {
       setManagerPinModal({
-        actionLabel: lang === 'ur' ? `خصوصی رعایت ${fmtRs(num)} (15% سے زائد)` : `High Discount Approval (${fmtRs(num)})`,
+        actionLabel: lang === 'ur' ? `خصوصی رعایت ${fmtRs(num)} (15% سے زائد)` : lang === 'ur-roman' ? `Khasoosi riayat ${fmtRs(num)} (15% se zyada)` : `High Discount Approval (${fmtRs(num)})`,
         onSuccess: (approvalToken) => {
           setManagerApprovalToken(approvalToken || null);
           setDiscount(num);
@@ -1967,7 +2000,7 @@ export default function POS() {
       {isQuoteMode && (
         <div className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-bold text-amber-800 dark:text-amber-200">
-            🧾 {lang === 'ur' ? 'مٹیریل کوٹیشن موڈ: اشیاء کارٹ میں شامل کر کے "کوٹیشن" بٹن پر کلک کریں۔' : 'Quotation & Estimate Mode: Add items to the cart, select customer if needed, then click "Quote" to print or export an official estimate.'}
+            🧾 {lang === 'ur' ? 'مٹیریل کوٹیشن موڈ: اشیاء کارٹ میں شامل کر کے "کوٹیشن" بٹن پر کلک کریں۔' : lang === 'ur-roman' ? 'Quotation Mode: Items cart me dalein, zaroorat ho to gahak chunein, phir "Quotation Banao" dabakar official estimate print karein.' : 'Quotation & Estimate Mode: Add items to the cart, select customer if needed, then click "Quote" to print or export an official estimate.'}
           </span>
           <span className="font-mono font-black text-amber-700 dark:text-amber-300">
             {`${cart.length} items · ${fmtRs(total)}`}
@@ -1988,7 +2021,7 @@ export default function POS() {
             )}
           >
             <span>🛒</span>
-            <span className={fontCls}>{lang === 'ur' ? 'کاؤنٹر کلرک (ٹوکن)' : lang === 'ur-roman' ? 'Counter Clerk (Token)' : 'Counter Clerk (Token Slip)'}</span>
+            <span className={fontCls}>{t('pos.counterClerk')}</span>
           </button>
           <button
             type="button"
@@ -2029,10 +2062,10 @@ export default function POS() {
             type="button"
             onClick={() => setSuiteModalOpen(true)}
             className="inline-flex items-center gap-2 min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-bold transition shadow-xs cursor-pointer whitespace-nowrap"
-            title={lang === 'ur' ? 'کاروباری ماڈل تبدیل کریں' : 'Switch Business Suite'}
+            title={lang === 'ur' ? 'کاروباری ماڈل تبدیل کریں' : lang === 'ur-roman' ? 'Karobar ka Model Badlein' : 'Switch Business Suite'}
           >
             <span className="text-base">{suiteMeta.icon}</span>
-            <span className={fontCls}>{lang === 'ur' ? suiteMeta.nameUr : suiteMeta.nameEn}</span>
+            <span className={fontCls}>{lang === 'ur' ? suiteMeta.nameUr : lang === 'ur-roman' ? (suiteMeta.nameRoman || suiteMeta.nameEn) : suiteMeta.nameEn}</span>
             <span className="text-[10px] text-emerald-600 dark:text-emerald-300">▾</span>
           </button>
         </div>
@@ -2076,7 +2109,7 @@ export default function POS() {
             )}
           >
             <span>🎫</span>
-            <span className={fontCls}>{lang === 'ur' ? 'پینڈنگ کاؤنٹر ٹوکنز' : 'Pending Bills (F10)'}</span>
+            <span className={fontCls}>{lang === 'ur' ? 'پینڈنگ کاؤنٹر ٹوکنز' : lang === 'ur-roman' ? 'Pending Bills (F10) — Baqi Token' : 'Pending Bills (F10)'}</span>
             <span className="font-mono px-2 py-0.5 rounded-full bg-emerald-600 dark:bg-black/40 font-black text-[11px] text-white">
               {pendingSlips.length}
             </span>
@@ -2099,15 +2132,15 @@ export default function POS() {
           </div>
           <div className="hidden md:flex flex-wrap items-center gap-1.5 shrink-0" aria-label="Keyboard shortcuts">
             {[
-              ['F8', lang === 'ur-roman' ? 'Search' : 'Search'],
-              ['↑↓', lang === 'ur-roman' ? 'Select' : 'Select'],
+              ['F8', lang === 'ur-roman' ? 'Dhoondein' : 'Search'],
+              ['↑↓', lang === 'ur-roman' ? 'Chunein' : 'Select'],
               ['Enter', lang === 'ur-roman' ? 'Item add' : 'Add item'],
               ['Alt+↑↓', lang === 'ur-roman' ? 'Qty' : 'Qty'],
               ['F6', lang === 'ur-roman' ? 'Gahak' : 'Customer'],
               ['F2', lang === 'ur-roman' ? 'Riayat' : 'Discount'],
-              ['F3', lang === 'ur-roman' ? 'Hold' : 'Hold'],
-              ['F4', lang === 'ur-roman' ? 'Payment' : 'Payment'],
-              ['F10', lang === 'ur-roman' ? 'Pending' : 'Pending'],
+              ['F3', lang === 'ur-roman' ? 'Hold (Rok Kar)' : 'Hold'],
+              ['F4', lang === 'ur-roman' ? 'Adaiygi' : 'Payment'],
+              ['F10', lang === 'ur-roman' ? 'Pending Bills' : 'Pending'],
             ].map(([key, label]) => (
               <span key={key} className="inline-flex items-center gap-1 text-[10px] font-bold text-muted">
                 <kbd className="kbd-badge">{key}</kbd>
@@ -2152,10 +2185,10 @@ export default function POS() {
               type="button"
               onClick={openCatModal}
               className="chip flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold shrink-0 transition-all cursor-pointer bg-slate-800 text-amber-300 border border-amber-500/40 hover:bg-slate-700 hover:border-amber-400"
-              title={lang === 'ur' ? 'زمرہ جات شامل، تبدیل یا حذف کریں' : 'Add, Edit, or Delete Categories'}
+              title={lang === 'ur' ? 'زمرہ جات شامل، تبدیل یا حذف کریں' : lang === 'ur-roman' ? 'Categories add, badlein ya delete karein' : 'Add, Edit, or Delete Categories'}
             >
               <span>📂</span>
-              <span className={fontCls}>{lang === 'ur' ? '+ زمرہ جات' : '+ Manage Cats'}</span>
+              <span className={fontCls}>{lang === 'ur' ? '+ زمرہ جات' : lang === 'ur-roman' ? '+ Categories' : '+ Manage Cats'}</span>
             </button>
           </div>
 
@@ -2235,7 +2268,7 @@ export default function POS() {
               <span className="text-2xl">{suiteMeta.icon}</span>
               <div>
                 <h3 className={cx('text-sm font-black text-slate-900 dark:text-white leading-tight', fontCls)}>
-                  {lang === 'ur' ? suiteMeta.cartTitleUr : suiteMeta.cartTitleEn}
+                  {lang === 'ur' ? suiteMeta.cartTitleUr : lang === 'ur-roman' ? (suiteMeta.cartTitleRoman || suiteMeta.cartTitleEn) : suiteMeta.cartTitleEn}
                 </h3>
                 <span className="text-[10px] text-muted font-mono uppercase tracking-wider">{currentPackKey} mode</span>
               </div>
@@ -2259,7 +2292,7 @@ export default function POS() {
                 className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
               >
                 <span>+</span>
-                <span>{lang === 'ur' ? 'نیا گاہک' : 'New Customer'}</span>
+                <span>{t('pos.newCustomer')}</span>
               </button>
             </div>
 
@@ -2289,7 +2322,7 @@ export default function POS() {
                 }}
                 className="w-full min-h-[44px] text-xs font-semibold px-2.5 py-2 rounded-xl border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
               >
-                <option value="">{t('pos.walkin')} ({lang === 'ur' ? 'کیش واک ان' : 'Walk-in Cash'})</option>
+                <option value="">{t('pos.walkin')} ({lang === 'ur' ? 'کیش واک ان' : lang === 'ur-roman' ? 'Walk-in Cash (Naqad)' : 'Walk-in Cash'})</option>
                 {customerList.map((c) => {
                   const bal = Number(c.balance) || 0;
                   return (
@@ -2299,7 +2332,7 @@ export default function POS() {
                   );
                 })}
                 {customer && !selectedCustomer && (
-                  <option value="custom">✍️ {customer} ({lang === 'ur' ? 'کسٹم نام' : 'Custom Name'})</option>
+                  <option value="custom">✍️ {customer} ({lang === 'ur' ? 'کسٹم نام' : lang === 'ur-roman' ? 'Apna Naam' : 'Custom Name'})</option>
                 )}
               </select>
             </div>
@@ -2312,7 +2345,7 @@ export default function POS() {
                     {selectedCustomer.phone && <span className="text-[10px] text-muted block">{selectedCustomer.phone}</span>}
                   </div>
                   <div className="text-end">
-                    <span className="text-[10px] text-muted block">{lang === 'ur' ? 'سابقہ ادھار' : 'Previous Due'}</span>
+                    <span className="text-[10px] text-muted block">{lang === 'ur' ? 'سابقہ ادھار' : lang === 'ur-roman' ? 'Pichla Udhar' : 'Previous Due'}</span>
                     <span className={cx('font-mono font-black', Number(selectedCustomer.balance) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400')}>
                       {fmtRs(selectedCustomer.balance || 0)}
                     </span>
@@ -2339,7 +2372,7 @@ export default function POS() {
                           : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                       )}
                     >
-                      {redeemLoyalty ? (lang === 'ur' ? '✓ استعمال شدہ' : '✓ Applied') : (lang === 'ur' ? 'استعمال کریں' : 'Redeem')}
+                      {redeemLoyalty ? (lang === 'ur' ? '✓ استعمال شدہ' : lang === 'ur-roman' ? '✓ Lag gaya' : '✓ Applied') : (lang === 'ur' ? 'استعمال کریں' : lang === 'ur-roman' ? 'Points istemal karo' : 'Redeem')}
                     </button>
                   </div>
                 )}
@@ -2364,10 +2397,10 @@ export default function POS() {
                 onChange={(e) => applyPriceTierToCart(e.target.value)}
                 className="min-w-0 min-h-[40px] text-[11px] font-bold px-2 py-1.5 rounded-lg border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300"
               >
-                <option value="auto">🏷️ {lang === 'ur' ? 'آٹو ریٹ' : 'Auto Rate Slab'}</option>
-                <option value="retail">🛍️ {lang === 'ur' ? 'ریٹیل ریٹ' : 'Retail Price'}</option>
-                <option value="wholesale">📦 {lang === 'ur' ? 'ہول سیل ریٹ' : 'Wholesale Tier'}</option>
-                <option value="distributor">🚚 {lang === 'ur' ? 'ڈسٹریبیوٹر ریٹ' : 'Distributor Tier'}</option>
+                <option value="auto">🏷️ {lang === 'ur' ? 'آٹو ریٹ' : lang === 'ur-roman' ? 'Auto Rate' : 'Auto Rate Slab'}</option>
+                <option value="retail">🛍️ {lang === 'ur' ? 'ریٹیل ریٹ' : lang === 'ur-roman' ? 'Retail Rate (Parchoon)' : 'Retail Price'}</option>
+                <option value="wholesale">📦 {lang === 'ur' ? 'ہول سیل ریٹ' : lang === 'ur-roman' ? 'Wholesale Rate' : 'Wholesale Tier'}</option>
+                <option value="distributor">🚚 {lang === 'ur' ? 'ڈسٹریبیوٹر ریٹ' : lang === 'ur-roman' ? 'Distributor Rate' : 'Distributor Tier'}</option>
               </select>
               <select
                 aria-label="Godown / Warehouse"
@@ -2390,31 +2423,31 @@ export default function POS() {
                     {suiteMeta.icon}
                   </div>
                   <p className={cx('font-black text-gray-800 dark:text-gray-200 text-sm', fontCls)}>
-                    {`${lang === 'ur' ? suiteMeta.cartTitleUr : suiteMeta.cartTitleEn} ${lang === 'ur' ? 'خالی ہے' : 'is empty'}`}
+                    {`${lang === 'ur' ? suiteMeta.cartTitleUr : lang === 'ur-roman' ? (suiteMeta.cartTitleRoman || suiteMeta.cartTitleEn) : suiteMeta.cartTitleEn} ${t('pos.cartEmptySuffix')}`}
                   </p>
                   <p className={cx('text-xs text-muted mt-1 max-w-[240px] mx-auto leading-relaxed', fontCls)}>
-                    {lang === 'ur' ? suiteMeta.emptyHintUr : suiteMeta.emptyHintEn}
+                    {lang === 'ur' ? suiteMeta.emptyHintUr : lang === 'ur-roman' ? (suiteMeta.emptyHintRoman || suiteMeta.emptyHintEn) : suiteMeta.emptyHintEn}
                   </p>
                   {/* Industry workflow quick jump shortcuts */}
                   <div className="mt-4 flex flex-wrap gap-1.5 justify-center">
                     {(currentPackKey === 'chakki' || currentPackKey === 'all') && (
                       <Link to="/chakki" className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
-                        🌾 {lang === 'ur' ? 'آٹا چکی پسائی و اسٹاک' : 'Chakki Operations'}
+                        🌾 {lang === 'ur' ? 'آٹا چکی پسائی و اسٹاک' : lang === 'ur-roman' ? 'Chakki Peesai aur Stock' : 'Chakki Operations'}
                       </Link>
                     )}
                     {(currentPackKey === 'cosmetics' || currentPackKey === 'all') && (
                       <Link to="/products" className="px-2.5 py-1 rounded-lg bg-pink-500/10 hover:bg-pink-500/20 text-pink-600 dark:text-pink-400 text-xs font-bold transition">
-                        💄 {lang === 'ur' ? 'کاسمیٹکس پروڈکٹس' : 'Cosmetics Products'}
+                        💄 {lang === 'ur' ? 'کاسمیٹکس پروڈکٹس' : lang === 'ur-roman' ? 'Cosmetics Products (Samaan)' : 'Cosmetics Products'}
                       </Link>
                     )}
                     {(currentPackKey === 'garments' || currentPackKey === 'all') && (
                       <Link to="/uniform-matrix" className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
-                        👗 {lang === 'ur' ? 'سائز میٹرکس' : 'Size Matrix'}
+                        👗 {lang === 'ur' ? 'سائز میٹرکس' : lang === 'ur-roman' ? 'Size / Rang Matrix' : 'Size Matrix'}
                       </Link>
                     )}
                     {(currentPackKey === 'grocery' || currentPackKey === 'pharmacy' || currentPackKey === 'all') && (
                       <Link to="/expiry" className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
-                        ⏳ {lang === 'ur' ? 'ایکسپائری چیک' : 'Expiry Check'}
+                        ⏳ {lang === 'ur' ? 'ایکسپائری چیک' : lang === 'ur-roman' ? 'Expiry Check (Muddat)' : 'Expiry Check'}
                       </Link>
                     )}
                   </div>
@@ -2484,7 +2517,7 @@ export default function POS() {
                         list={`serials-${l.key}`}
                         value={l.serial_no || ''}
                         onChange={(e) => setCartLineSerial(l.key, e.target.value)}
-                        placeholder="Scan or select IMEI / Serial... (required)"
+                        placeholder={lang === 'ur-roman' ? 'IMEI / Serial scan ya chunein... (zaroori)' : 'Scan or select IMEI / Serial... (required)'}
                         aria-required="true"
                         className={cx('input !min-h-[28px] !py-0.5 flex-1 font-mono !text-[11px]', !l.serial_no && '!border-red-400')}
                       />
@@ -2587,10 +2620,10 @@ export default function POS() {
                   disabled={!cart.length}
                 >
                   <span className="text-lg">🎫</span>
-                  <span>{lang === 'ur' ? 'کاؤنٹر ٹوکن پرچی جاری کریں (F9)' : 'Issue Counter Slip / Token (F9)'}</span>
+                  <span>{lang === 'ur' ? 'کاؤنٹر ٹوکن پرچی جاری کریں (F9)' : lang === 'ur-roman' ? 'Counter Token Parchee Jari Karein (F9)' : 'Issue Counter Slip / Token (F9)'}</span>
                 </Button>
                 <p className="text-[10px] text-center text-amber-400/80 font-medium">
-                  {lang === 'ur' ? 'گاہک یہ پرچی لے کر مین کیشئر پر ادائیگی کرے گا' : 'Customer pays at Cashier Desk with this token ticket'}
+                  {lang === 'ur' ? 'گاہک یہ پرچی لے کر مین کیشئر پر ادائیگی کرے گا' : lang === 'ur-roman' ? 'Gahak ye parchee le kar main cashier par adaiygi karega' : 'Customer pays at Cashier Desk with this token ticket'}
                 </p>
               </div>
             ) : (
@@ -2646,7 +2679,7 @@ export default function POS() {
                 disabled={!cart.length}
                 title="Print Material Quotation / Estimate"
               >
-                🧾 {lang === 'ur' ? 'کوٹیشن' : 'Quote'}
+                🧾 {t('pos.quote')}
               </Button>
               <Button variant="ghost" className="!min-h-[40px] !px-1.5 !text-xs font-semibold text-rose-500 hover:text-rose-600 hover:bg-rose-500/10" onClick={handleRequestClearCart} disabled={!cart.length}>
                 {t('pos.clearCart')}
@@ -2678,7 +2711,7 @@ export default function POS() {
               onClick={() => document.getElementById('pos-cart')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
               className="min-h-[48px] shrink-0 rounded-xl border border-white/20 px-3 text-xs font-bold text-white cursor-pointer"
             >
-              {lang === 'ur' ? 'کارٹ' : 'Cart'}
+              {lang === 'ur' ? 'کارٹ' : lang === 'ur-roman' ? 'Cart (Tokri)' : 'Cart'}
             </button>
             {posStation === 'counter' ? (
               <button
@@ -2723,7 +2756,7 @@ export default function POS() {
 
           <div>
             <div className="text-xs font-bold text-muted uppercase tracking-wider mb-2">
-              {lang === 'ur' ? 'دستیاب سائز و رنگ ورائٹی (Candela Matrix):' : 'Select Size / Color Variant:'}
+              {lang === 'ur' ? 'دستیاب سائز و رنگ ورائٹی (Candela Matrix):' : lang === 'ur-roman' ? 'Size / Rang Variant chunein (Candela Matrix):' : 'Select Size / Color Variant:'}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 max-h-[50vh] overflow-y-auto p-1">
               {(variantFor?.variants || []).map((v) => {
@@ -2791,7 +2824,7 @@ export default function POS() {
                   {selectedCustomer.phone && <span className="text-[11px] text-slate-500 dark:text-slate-400 block">{selectedCustomer.phone}</span>}
                 </div>
                 <div className="text-end">
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">{lang === 'ur' ? 'سابقہ ادھار کھاتہ' : 'Previous Balance'}</span>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block">{lang === 'ur' ? 'سابقہ ادھار کھاتہ' : lang === 'ur-roman' ? 'Pichla Udhar Khata' : 'Previous Balance'}</span>
                   <span className={cx('font-mono font-black text-sm', Number(selectedCustomer.balance) > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400')}>
                     {fmtRs(selectedCustomer.balance || 0)}
                   </span>
@@ -2800,7 +2833,7 @@ export default function POS() {
             ) : customer.trim() ? (
               <div className="p-2 mb-3 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-white/10 text-xs flex justify-between">
                 <span className="font-bold text-slate-800 dark:text-slate-300">{customer}</span>
-                <span className="text-muted text-[11px]">{lang === 'ur' ? 'کسٹمر کھاتہ' : 'Customer Khata'}</span>
+                <span className="text-muted text-[11px]">{lang === 'ur' ? 'کسٹمر کھاتہ' : lang === 'ur-roman' ? 'Gahak Khata' : 'Customer Khata'}</span>
               </div>
             ) : null}
 
@@ -2810,16 +2843,18 @@ export default function POS() {
                   <span className="text-lg">🪙</span>
                   <div>
                     <span className="font-extrabold text-amber-700 dark:text-amber-300">
-                      {`${custLoyaltyPoints} ${lang === 'ur' ? 'لائلٹی پوائنٹس دستیاب ہیں' : 'Loyalty Points Available'}`}
+                      {`${custLoyaltyPoints} ${lang === 'ur' ? 'لائلٹی پوائنٹس دستیاب ہیں' : lang === 'ur-roman' ? 'Loyalty Points dastiyab hain' : 'Loyalty Points Available'}`}
                     </span>
                     <span className="text-[10px] text-slate-400 block">
                       {custLoyaltyPoints > 0 && redeemablePoints === 0
-                        ? (lang === 'ur' ? `کم از کم ${loyaltyMinRedeem} پوائنٹس درکار ہیں` : `Minimum ${loyaltyMinRedeem} points needed to redeem`)
-                        : `${lang === 'ur' ? 'رعایت مالیت' : 'Discount value'}: ${fmtRs(maxLoyaltyDisc)}`}
+                        ? (lang === 'ur' ? `کم از کم ${loyaltyMinRedeem} پوائنٹس درکار ہیں` : lang === 'ur-roman' ? `Kam az kam ${loyaltyMinRedeem} points chahiyein` : `Minimum ${loyaltyMinRedeem} points needed to redeem`)
+                        : `${lang === 'ur' ? 'رعایت مالیت' : lang === 'ur-roman' ? 'Riayat ki qeemat' : 'Discount value'}: ${fmtRs(maxLoyaltyDisc)}`}
                       {' · '}
                       {lang === 'ur'
                         ? `اس بل پر ${Math.floor(total / loyaltyRate)} پوائنٹس ملیں گے`
-                        : `This bill earns ${Math.floor(total / loyaltyRate)} pts`}
+                        : lang === 'ur-roman'
+                          ? `Is bill par ${Math.floor(total / loyaltyRate)} points milenge`
+                          : `This bill earns ${Math.floor(total / loyaltyRate)} pts`}
                     </span>
                   </div>
                 </div>
@@ -2899,7 +2934,7 @@ export default function POS() {
                     }}
                     className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/30 cursor-pointer"
                   >
-                    {lang === 'ur' ? 'مکمل وصول' : 'Full Paid'}
+                    {lang === 'ur' ? 'مکمل وصول' : lang === 'ur-roman' ? 'Poora Wasool' : 'Full Paid'}
                   </button>
                   <button
                     type="button"
@@ -2910,7 +2945,7 @@ export default function POS() {
                     }}
                     className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 hover:bg-rose-500/30 cursor-pointer"
                   >
-                    {lang === 'ur' ? 'مکمل ادھار (Rs 0)' : 'Full Udhar'}
+                    {lang === 'ur' ? 'مکمل ادھار (Rs 0)' : lang === 'ur-roman' ? 'Poora Udhar (Rs 0)' : 'Full Udhar'}
                   </button>
                   </>)}
                 </div>
@@ -2952,7 +2987,7 @@ export default function POS() {
                 <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 space-y-2">
                   <div className="flex justify-between items-center text-xs">
                     <span className="font-bold text-rose-700 dark:text-rose-300">
-                      {lang === 'ur' ? 'باقی ادھار رقم (Remaining Due):' : 'Remaining Due (Khata):'}
+                      {lang === 'ur' ? 'باقی ادھار رقم (Remaining Due):' : lang === 'ur-roman' ? 'Baqi Udhar Raqam (Khata):' : 'Remaining Due (Khata):'}
                     </span>
                     <span className="font-mono font-black text-base text-rose-700 dark:text-rose-200">
                       {fmtRs(dueAmount)}
@@ -2967,31 +3002,31 @@ export default function POS() {
                         onChange={(e) => setKhataRemainder(e.target.checked)}
                         className="w-4 h-4 accent-rose-600 cursor-pointer"
                       />
-                      <span>{lang === 'ur' ? 'باقی رقم کھاتے پر درج کریں' : 'Put the remaining amount on Khata'}</span>
+                      <span>{lang === 'ur' ? 'باقی رقم کھاتے پر درج کریں' : lang === 'ur-roman' ? 'Baqi raqam khata par likh dein' : 'Put the remaining amount on Khata'}</span>
                     </label>
                   )}
 
                   {payMethod === 'split' && (
                     <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
-                      {lang === 'ur' ? 'اسپلٹ کا مجموعہ بل کے برابر کریں (کھاتہ حصہ گاہک کے نام ہوگا)' : 'Make the split rows add up to the bill total (any Khata part needs a customer)'}
+                      {lang === 'ur' ? 'اسپلٹ کا مجموعہ بل کے برابر کریں (کھاتہ حصہ گاہک کے نام ہوگا)' : lang === 'ur-roman' ? 'Split ka total bill ke barabar karein (khata hissa gahak ke naam hoga)' : 'Make the split rows add up to the bill total (any Khata part needs a customer)'}
                     </p>
                   )}
 
                   {!hasCustomer && (payMethod === 'credit' || khataRemainder || splitCreditTotal > 0) && (
                     <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
-                      ⚠ {lang === 'ur' ? 'ادھار درج کرنے کے لیے گاہک منتخب کریں یا نام درج کریں!' : 'Please select or enter customer name for Khata due!'}
+                      ⚠ {lang === 'ur' ? 'ادھار درج کرنے کے لیے گاہک منتخب کریں یا نام درج کریں!' : lang === 'ur-roman' ? 'Udhar likhne ke liye gahak chunein ya naam likhein!' : 'Please select or enter customer name for Khata due!'}
                     </p>
                   )}
 
                   {payMethod !== 'split' && payMethod !== 'credit' && !khataRemainder && (
                     <p className="text-[11px] text-rose-700 dark:text-rose-200 font-bold">
-                      {lang === 'ur' ? 'رقم کم ہے — مکمل رقم لیں یا باقی کھاتے پر درج کرنے کے لیے اوپر ٹک کریں' : 'Tendered is short — take the full amount, or tick above to put the rest on Khata'}
+                      {lang === 'ur' ? 'رقم کم ہے — مکمل رقم لیں یا باقی کھاتے پر درج کرنے کے لیے اوپر ٹک کریں' : lang === 'ur-roman' ? 'Raqam kam hai — poori raqam lein ya baqi khata par likhne ke liye upar tick karein' : 'Tendered is short — take the full amount, or tick above to put the rest on Khata'}
                     </p>
                   )}
 
                   <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-rose-500/20 text-xs">
                     <div>
-                      <span className="text-[10px] text-rose-700 dark:text-rose-300 block font-bold">{lang === 'ur' ? 'تاریخ ادائیگی' : 'Due Date'}</span>
+                      <span className="text-[10px] text-rose-700 dark:text-rose-300 block font-bold">{lang === 'ur' ? 'تاریخ ادائیگی' : lang === 'ur-roman' ? 'Adaiygi ki Tareekh' : 'Due Date'}</span>
                       <input
                         type="date"
                         value={dueDate}
@@ -3001,7 +3036,7 @@ export default function POS() {
                     </div>
                     {selectedCustomer && (
                       <div className="text-end">
-                        <span className="text-[10px] text-rose-700 dark:text-rose-300 block font-bold">{lang === 'ur' ? 'نیا کل ادھار' : 'New Balance'}</span>
+                        <span className="text-[10px] text-rose-700 dark:text-rose-300 block font-bold">{lang === 'ur' ? 'نیا کل ادھار' : lang === 'ur-roman' ? 'Naya Kul Udhar' : 'New Balance'}</span>
                         <span className="font-mono font-black text-sm text-rose-700 dark:text-rose-100">
                           {fmtRs((Number(selectedCustomer.balance) || 0) + dueAmount)}
                         </span>
@@ -3011,8 +3046,8 @@ export default function POS() {
                 </div>
               ) : paidInFull ? (
                 <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold flex items-center justify-between">
-                  <span>✓ {lang === 'ur' ? 'مکمل ادائیگی وصول' : 'Paid in Full'}</span>
-                  <span className="text-muted">{lang === 'ur' ? 'کوئی ادھار باقی نہیں' : 'No remaining due'}</span>
+                  <span>✓ {lang === 'ur' ? 'مکمل ادائیگی وصول' : lang === 'ur-roman' ? 'Poori Adaiygi Wasool' : 'Paid in Full'}</span>
+                  <span className="text-muted">{lang === 'ur' ? 'کوئی ادھار باقی نہیں' : lang === 'ur-roman' ? 'Koi udhar baqi nahi' : 'No remaining due'}</span>
                 </div>
               ) : null}
             </div>
@@ -3039,7 +3074,7 @@ export default function POS() {
                     </button>
                   ))}
                 </div>
-                <Field label={lang === 'ur' ? 'ٹرانزیکشن ریفرنس / آتھ کوڈ (اختیاری)' : 'Card Auth / Ref # (Optional)'}>
+                <Field label={lang === 'ur' ? 'ٹرانزیکشن ریفرنس / آتھ کوڈ (اختیاری)' : lang === 'ur-roman' ? 'Card Ref / Auth Code (Ikhtiyari)' : 'Card Auth / Ref # (Optional)'}>
                   <Input
                     value={cardAuthCode}
                     onChange={(e) => setCardAuthCode(e.target.value)}
@@ -3093,7 +3128,7 @@ export default function POS() {
               <>
                 <Field label={payMethod === 'card'
                   ? (lang === 'ur' ? 'کارڈ سے وصول رقم (Amount Charged):' : lang === 'ur-roman' ? 'Card se wasool raqam:' : 'Card Amount Charged (Tendered):')
-                  : (lang === 'ur' ? 'کسٹمر نے کیش دیا (Tendered Note / Amount):' : 'Cash Given by Customer (Tendered):')}>
+                  : (lang === 'ur' ? 'کسٹمر نے کیش دیا (Tendered Note / Amount):' : lang === 'ur-roman' ? 'Gahak ne cash diya (Note / Raqam):' : 'Cash Given by Customer (Tendered):')}>
                   <Input
                     value={tendered}
                     onChange={(e) => applyTendered(e.target.value.replace(/[^\d.]/g, '').slice(0, 10))}
@@ -3228,7 +3263,7 @@ export default function POS() {
         footer={
           <>
             <Button variant="secondary" onClick={() => window.print()}>
-              <IconPrint className="w-5 h-5" /> {receiptFormat === 'A4' ? (lang === 'ur' ? 'کیش میمو پرنٹ کریں' : 'Print Cash Memo (A4)') : t('common.print')}
+              <IconPrint className="w-5 h-5" /> {receiptFormat === 'A4' ? (lang === 'ur' ? 'کیش میمو پرنٹ کریں' : lang === 'ur-roman' ? 'Cash Memo Print Karo (A4)' : 'Print Cash Memo (A4)') : t('common.print')}
             </Button>
             {receipt?.sale_id && (
               <Button
@@ -3347,14 +3382,14 @@ export default function POS() {
       <Modal
         open={!!tokenModal}
         onClose={() => setTokenModal(null)}
-        title={lang === 'ur' ? 'کاؤنٹر ٹوکن پرچی (Counter Slip)' : 'Counter Token Ticket'}
+        title={lang === 'ur' ? 'کاؤنٹر ٹوکن پرچی (Counter Slip)' : lang === 'ur-roman' ? 'Counter Token Parchee' : 'Counter Token Ticket'}
         footer={
           <div className="flex items-center justify-between w-full">
             <Button variant="secondary" onClick={() => window.print()}>
               <IconPrint className="w-5 h-5" /> {t('common.print')}
             </Button>
             <Button onClick={() => { setTokenModal(null); searchRef.current?.focus(); }}>
-              {lang === 'ur' ? 'اگلا کسٹمر (نیا بل) ←' : 'Next Customer (New Bill) →'}
+              {lang === 'ur' ? 'اگلا کسٹمر (نیا بل) ←' : lang === 'ur-roman' ? 'Agla Gahak (Naya Bill) →' : 'Next Customer (New Bill) →'}
             </Button>
           </div>
         }
@@ -3424,7 +3459,7 @@ export default function POS() {
       <Modal
         open={pendingTokensOpen}
         onClose={() => setPendingTokensOpen(false)}
-        title={lang === 'ur' ? 'پینڈنگ کاؤنٹر بلز قطار (Waiting Counter Bills)' : 'Pending Counter Bills Queue'}
+        title={lang === 'ur' ? 'پینڈنگ کاؤنٹر بلز قطار (Waiting Counter Bills)' : lang === 'ur-roman' ? 'Pending Counter Bills ki Qataar' : 'Pending Counter Bills Queue'}
         wide
       >
         <div className="space-y-4">
@@ -3432,7 +3467,9 @@ export default function POS() {
             <p className="text-xs text-muted">
               {lang === 'ur'
                 ? 'کاؤنٹر ملازمین کی طرف سے جاری کردہ تمام بلز یہاں لائیو ظاہر ہوتے ہیں۔ ادائیگی وصول کرنے کے لیے "Load" پر کلک کریں۔'
-                : 'All counter sales tickets issued by salesmen appear here in real-time. Click "Load & Collect" to process.'}
+                : lang === 'ur-roman'
+                  ? 'Counter staff ke jari kiye tamam bills yahan live nazar ate hain. Adaiygi wasool karne ke liye "Load & Collect" dabayein.'
+                  : 'All counter sales tickets issued by salesmen appear here in real-time. Click "Load & Collect" to process.'}
             </p>
             <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 font-mono text-xs font-bold shrink-0">
               {pendingSlips.length} Waiting
@@ -3442,8 +3479,8 @@ export default function POS() {
           {pendingSlips.length === 0 ? (
             <div className="py-12 text-center text-muted">
               <div className="text-4xl mb-2">🎫</div>
-              <div className="font-bold">{lang === 'ur' ? 'کوئی پینڈنگ کاؤنٹر بل نہیں ہے' : 'No Pending Counter Bills'}</div>
-              <div className="text-xs text-muted mt-1">{lang === 'ur' ? 'کاؤنٹر سے نیا ٹوکن جاری ہوتے ہی یہاں خودکار ظاہر ہوگا' : 'New tickets issued at sales counters will automatically appear here'}</div>
+              <div className="font-bold">{lang === 'ur' ? 'کوئی پینڈنگ کاؤنٹر بل نہیں ہے' : lang === 'ur-roman' ? 'Koi pending counter bill nahi hai' : 'No Pending Counter Bills'}</div>
+              <div className="text-xs text-muted mt-1">{lang === 'ur' ? 'کاؤنٹر سے نیا ٹوکن جاری ہوتے ہی یہاں خودکار ظاہر ہوگا' : lang === 'ur-roman' ? 'Counter se naya token jari hote hi yahan khud nazar ayega' : 'New tickets issued at sales counters will automatically appear here'}</div>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[60vh] overflow-y-auto p-1">
@@ -3543,14 +3580,16 @@ export default function POS() {
       <Modal
         open={suiteModalOpen}
         onClose={() => setSuiteModalOpen(false)}
-        title={lang === 'ur' ? 'کاروبار کا انتخاب کریں (1-Click Switch)' : 'Switch Business Suite (1-Click)'}
+        title={lang === 'ur' ? 'کاروبار کا انتخاب کریں (1-Click Switch)' : lang === 'ur-roman' ? 'Karobar Chunein (1-Click Switch)' : 'Switch Business Suite (1-Click)'}
         wide
       >
         <div className="space-y-4">
           <p className="text-xs text-muted">
             {lang === 'ur'
               ? 'کسی بھی وقت بزنس ماڈل تبدیل کریں۔ پی او ایس کے ٹیبز، کارٹ کے فیچرز اور شارٹ کٹس خودکار لاگو ہو جائیں گے۔'
-              : 'Switch business model at any time. POS tabs, cart features, and workflow shortcuts will immediately reconfigure.'}
+              : lang === 'ur-roman'
+                ? 'Kisi bhi waqt business model badlein. POS tabs, cart features aur shortcuts khud lag jayenge.'
+                : 'Switch business model at any time. POS tabs, cart features, and workflow shortcuts will immediately reconfigure.'}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[60vh] overflow-y-auto p-1">
             {BUSINESS_SUITES.map((suite) => {
@@ -3572,7 +3611,7 @@ export default function POS() {
                     } catch {}
                     window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: suite.pack, suiteId: suite.id } }));
                     setSuiteModalOpen(false);
-                    toast.success(lang === 'ur' ? `${suite.titleUr} لاگو ہو گیا` : `${suite.titleEn} Mode Activated!`);
+                    toast.success(lang === 'ur' ? `${suite.titleUr} لاگو ہو گیا` : lang === 'ur-roman' ? `${suite.titleRoman || suite.titleEn} lag gaya!` : `${suite.titleEn} Mode Activated!`);
                   }}
                   className={cx(
                     'p-3.5 rounded-2xl border text-start transition flex items-start gap-3 cursor-pointer',
@@ -3587,7 +3626,7 @@ export default function POS() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-black text-sm text-slate-900 dark:text-white truncate">
-                        {lang === 'ur' ? suite.titleUr : suite.titleEn}
+                        {lang === 'ur' ? suite.titleUr : lang === 'ur-roman' ? (suite.titleRoman || suite.titleEn) : suite.titleEn}
                       </span>
                       {isAct && (
                         <span className="px-1.5 py-0.5 rounded-full bg-emerald-700 text-white font-mono text-[9px] font-black">
@@ -3596,7 +3635,7 @@ export default function POS() {
                       )}
                     </div>
                     <p className="text-[11px] text-muted line-clamp-2 mt-0.5">
-                      {lang === 'ur' ? suite.descUr : suite.descEn}
+                      {lang === 'ur' ? suite.descUr : lang === 'ur-roman' ? (suite.descRoman || suite.descEn) : suite.descEn}
                     </p>
                   </div>
                 </button>
@@ -3666,35 +3705,35 @@ export default function POS() {
           ) : [];
 
           let resolvedKg = 1;
-          let weightLabel = lang === 'ur' ? '1 کلو' : '1 kg';
+          let weightLabel = lang === 'ur' ? '1 کلو' : lang === 'ur-roman' ? '1 kilo' : '1 kg';
 
           if (!isScaleItem) {
             resolvedKg = 1;
             weightLabel = selectedSubVariant?.variant_name || groceryWeightModal.unit || '1 pcs';
           } else if (weightPreset === '1kg') {
             resolvedKg = 1;
-            weightLabel = lang === 'ur' ? '1 کلو' : '1 kg';
+            weightLabel = lang === 'ur' ? '1 کلو' : lang === 'ur-roman' ? '1 kilo' : '1 kg';
           } else if (weightPreset === '500g') {
             resolvedKg = 0.5;
-            weightLabel = lang === 'ur' ? '500 گرام (آدھا کلو)' : '500g (Half kg)';
+            weightLabel = lang === 'ur' ? '500 گرام (آدھا کلو)' : lang === 'ur-roman' ? '500 gram (aadha kilo)' : '500g (Half kg)';
           } else if (weightPreset === '250g') {
             resolvedKg = 0.25;
-            weightLabel = lang === 'ur' ? '250 گرام (ایک پاؤ)' : '250g (Paw)';
+            weightLabel = lang === 'ur' ? '250 گرام (ایک پاؤ)' : lang === 'ur-roman' ? '250 gram (ek pao)' : '250g (Paw)';
           } else if (weightPreset === '125g') {
             resolvedKg = 0.125;
-            weightLabel = lang === 'ur' ? '125 گرام (آدھا پاؤ)' : '125g (Aadha Paw)';
+            weightLabel = lang === 'ur' ? '125 گرام (آدھا پاؤ)' : lang === 'ur-roman' ? '125 gram (aadha pao)' : '125g (Aadha Paw)';
           } else if (weightPreset === '2kg') {
             resolvedKg = 2;
-            weightLabel = lang === 'ur' ? '2 کلو' : '2 kg';
+            weightLabel = lang === 'ur' ? '2 کلو' : lang === 'ur-roman' ? '2 kilo' : '2 kg';
           } else if (weightPreset === '5kg') {
             resolvedKg = 5;
-            weightLabel = lang === 'ur' ? '5 کلو بیگ' : '5 kg Bag';
+            weightLabel = lang === 'ur' ? '5 کلو بیگ' : lang === 'ur-roman' ? '5 kilo bag' : '5 kg Bag';
           } else if (weightPreset === '10kg') {
             resolvedKg = 10;
-            weightLabel = lang === 'ur' ? '10 کلو بوری' : '10 kg Bag';
+            weightLabel = lang === 'ur' ? '10 کلو بوری' : lang === 'ur-roman' ? '10 kilo bori' : '10 kg Bag';
           } else if (weightPreset === '20kg') {
             resolvedKg = 20;
-            weightLabel = lang === 'ur' ? '20 کلو بوری' : '20 kg Bag';
+            weightLabel = lang === 'ur' ? '20 کلو بوری' : lang === 'ur-roman' ? '20 kilo bori' : '20 kg Bag';
           } else if (weightPreset === 'custom') {
             if (customKg && Number(customKg) > 0) {
               resolvedKg = Math.round(Number(customKg) * 1000) / 1000;
@@ -3722,11 +3761,11 @@ export default function POS() {
                   <div className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between">
                     <span>
                       {isScaleItem
-                        ? (groceryWeightModal.name?.toLowerCase().includes('daal') || groceryWeightModal.name?.toLowerCase().includes('grain') ? (lang === 'ur' ? 'دالیں و اجناس کی اقسام (Types of Daal / Grains):' : 'Select Daal / Grain Type:') : (lang === 'ur' ? 'متعلقہ اقسام و ویریئنٹس:' : 'Related Variants / Items:'))
-                        : (lang === 'ur' ? 'سائز، رنگ یا شیڈ منتخب کریں (Size / Color / Shade):' : 'Select Size / Color / Shade:')}
+                        ? (groceryWeightModal.name?.toLowerCase().includes('daal') || groceryWeightModal.name?.toLowerCase().includes('grain') ? (lang === 'ur' ? 'دالیں و اجناس کی اقسام (Types of Daal / Grains):' : lang === 'ur-roman' ? 'Daal / Ajnaas ki qism chunein:' : 'Select Daal / Grain Type:') : (lang === 'ur' ? 'متعلقہ اقسام و ویریئنٹس:' : lang === 'ur-roman' ? 'Mutaliqa qismein aur variants:' : 'Related Variants / Items:'))
+                        : (lang === 'ur' ? 'سائز، رنگ یا شیڈ منتخب کریں (Size / Color / Shade):' : lang === 'ur-roman' ? 'Size, rang ya shade chunein:' : 'Select Size / Color / Shade:')}
                     </span>
                     <span className="text-[11px] text-muted font-normal">
-                      {lang === 'ur' ? 'انوینٹری میں موجود تمام اقسام' : 'All available types in inventory'}
+                      {lang === 'ur' ? 'انوینٹری میں موجود تمام اقسام' : lang === 'ur-roman' ? 'Stock me mojood tamam qismein' : 'All available types in inventory'}
                     </span>
                   </div>
 
@@ -3789,18 +3828,18 @@ export default function POS() {
               <>
               <div className="space-y-2">
                 <div className="text-xs font-bold text-muted uppercase tracking-wider">
-                  {lang === 'ur' ? 'وزن و پیکنگ منتخب کریں (Weight & Packaging):' : 'Select Weight / Package Size:'}
+                  {lang === 'ur' ? 'وزن و پیکنگ منتخب کریں (Weight & Packaging):' : lang === 'ur-roman' ? 'Wazan aur packing chunein:' : 'Select Weight / Package Size:'}
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
                   {[
-                    { id: '1kg', labelEn: '1 kg', labelUr: '1 کلو', factor: 1, icon: '⚖️' },
-                    { id: '500g', labelEn: '500g (Half)', labelUr: 'آدھا کلو (500g)', factor: 0.5, icon: '🥣' },
-                    { id: '250g', labelEn: '250g (Paw)', labelUr: 'ایک پاؤ (250g)', factor: 0.25, icon: '🥄' },
-                    { id: '125g', labelEn: '125g (Aadha Paw)', labelUr: 'آدھا پاؤ (125g)', factor: 0.125, icon: '✨' },
-                    { id: '2kg', labelEn: '2 kg', labelUr: '2 کلو', factor: 2, icon: '🛍️' },
-                    { id: '5kg', labelEn: '5 kg Bag', labelUr: '5 کلو بیگ', factor: 5, icon: '🎒' },
-                    { id: '10kg', labelEn: '10 kg Bag', labelUr: '10 کلو بوری', factor: 10, icon: '🌾' },
-                    { id: '20kg', labelEn: '20 kg Bag', labelUr: '20 کلو بوری', factor: 20, icon: '🌾' },
+                    { id: '1kg', labelEn: '1 kg', labelUr: '1 کلو', labelRoman: '1 kilo', factor: 1, icon: '⚖️' },
+                    { id: '500g', labelEn: '500g (Half)', labelUr: 'آدھا کلو (500g)', labelRoman: 'Aadha kilo (500g)', factor: 0.5, icon: '🥣' },
+                    { id: '250g', labelEn: '250g (Paw)', labelUr: 'ایک پاؤ (250g)', labelRoman: 'Ek pao (250g)', factor: 0.25, icon: '🥄' },
+                    { id: '125g', labelEn: '125g (Aadha Paw)', labelUr: 'آدھا پاؤ (125g)', labelRoman: 'Aadha pao (125g)', factor: 0.125, icon: '✨' },
+                    { id: '2kg', labelEn: '2 kg', labelUr: '2 کلو', labelRoman: '2 kilo', factor: 2, icon: '🛍️' },
+                    { id: '5kg', labelEn: '5 kg Bag', labelUr: '5 کلو بیگ', labelRoman: '5 kilo bag', factor: 5, icon: '🎒' },
+                    { id: '10kg', labelEn: '10 kg Bag', labelUr: '10 کلو بوری', labelRoman: '10 kilo bori', factor: 10, icon: '🌾' },
+                    { id: '20kg', labelEn: '20 kg Bag', labelUr: '20 کلو بوری', labelRoman: '20 kilo bori', factor: 20, icon: '🌾' },
                   ].map((preset) => {
                     const isSelected = weightPreset === preset.id;
                     const presetPrice = Math.round(preset.factor * targetRate * 100) / 100;
@@ -3823,7 +3862,7 @@ export default function POS() {
                       >
                         <span className="text-xl">{preset.icon}</span>
                         <div className={cx('font-black text-xs leading-tight', fontCls)}>
-                          {lang === 'ur' ? preset.labelUr : preset.labelEn}
+                          {lang === 'ur' ? preset.labelUr : lang === 'ur-roman' ? (preset.labelRoman || preset.labelEn) : preset.labelEn}
                         </div>
                         <div className={cx('font-mono font-bold text-xs mt-1', isSelected ? 'text-white' : 'text-accent-dark dark:text-accent-strong')}>
                           {fmtRs(presetPrice)}
@@ -3839,15 +3878,15 @@ export default function POS() {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                     <span>📟</span>
-                    <span>{lang === 'ur' ? 'ڈجیٹل اسکیل / کھلا وزن (Loose / Scale Entry):' : 'Digital Scale / Custom Loose Entry:'}</span>
+                    <span>{lang === 'ur' ? 'ڈجیٹل اسکیل / کھلا وزن (Loose / Scale Entry):' : lang === 'ur-roman' ? 'Digital scale / khula wazan entry:' : 'Digital Scale / Custom Loose Entry:'}</span>
                   </span>
                   <span className="text-[11px] text-muted">
-                    {lang === 'ur' ? 'گرامز، کلو یا روپوں کی رقم درج کریں' : 'Enter in Grams, Kg or Rupees Amount'}
+                    {lang === 'ur' ? 'گرامز، کلو یا روپوں کی رقم درج کریں' : lang === 'ur-roman' ? 'Gram, kilo ya rupay ki raqam likhein' : 'Enter in Grams, Kg or Rupees Amount'}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <Field label={lang === 'ur' ? 'گرامز (Grams):' : 'Grams (e.g. 750g):'}>
+                  <Field label={lang === 'ur' ? 'گرامز (Grams):' : lang === 'ur-roman' ? 'Gram (masalan 750g):' : 'Grams (e.g. 750g):'}>
                     <Input
                       type="number"
                       min="1"
@@ -3871,7 +3910,7 @@ export default function POS() {
                     />
                   </Field>
 
-                  <Field label={lang === 'ur' ? 'کلو (Kilograms):' : 'Kilograms (e.g. 1.25 kg):'}>
+                  <Field label={lang === 'ur' ? 'کلو (Kilograms):' : lang === 'ur-roman' ? 'Kilo (masalan 1.25 kg):' : 'Kilograms (e.g. 1.25 kg):'}>
                     <Input
                       type="number"
                       min="0.01"
@@ -3895,7 +3934,7 @@ export default function POS() {
                     />
                   </Field>
 
-                  <Field label={lang === 'ur' ? 'رقم روپئے (Rupees Amount):' : 'Rupees (e.g. Rs 150):'}>
+                  <Field label={lang === 'ur' ? 'رقم روپئے (Rupees Amount):' : lang === 'ur-roman' ? 'Raqam Rupay (masalan Rs 150):' : 'Rupees (e.g. Rs 150):'}>
                     <Input
                       type="number"
                       min="1"
@@ -3978,7 +4017,7 @@ export default function POS() {
                     disabled={currentStock <= 0 || resolvedKg <= 0 || overStock}
                   >
                     <IconCheck className="w-5 h-5" />
-                    <span>{lang === 'ur' ? 'کارٹ میں شامل کریں' : 'Add to Cart'}</span>
+                    <span>{lang === 'ur' ? 'کارٹ میں شامل کریں' : lang === 'ur-roman' ? 'Cart me dalein' : 'Add to Cart'}</span>
                   </Button>
                 </div>
               </div>
@@ -3994,7 +4033,7 @@ export default function POS() {
           setCatModalOpen(false);
           setCatEditing(null);
         }}
-        title={lang === 'ur' ? 'پی او ایس زمرہ جات مینجمنٹ (Category Manager)' : 'POS Category Management'}
+        title={lang === 'ur' ? 'پی او ایس زمرہ جات مینجمنٹ (Category Manager)' : lang === 'ur-roman' ? 'POS Categories ki Tarteeb' : 'POS Category Management'}
         wide
       >
         <div className="space-y-5">
@@ -4002,8 +4041,8 @@ export default function POS() {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-muted uppercase tracking-wider">
                 {catEditing
-                  ? (lang === 'ur' ? 'زمرہ میں تبدیلی (Edit Category):' : 'Edit Category:')
-                  : (lang === 'ur' ? 'نیا زمرہ بنائیں (Add New Category):' : 'Add New Category:')}
+                  ? (lang === 'ur' ? 'زمرہ میں تبدیلی (Edit Category):' : lang === 'ur-roman' ? 'Category badlein:' : 'Edit Category:')
+                  : (lang === 'ur' ? 'نیا زمرہ بنائیں (Add New Category):' : lang === 'ur-roman' ? 'Nayi category banayein:' : 'Add New Category:')}
               </span>
               {catEditing && (
                 <button
@@ -4023,7 +4062,7 @@ export default function POS() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Field label={lang === 'ur' ? 'زمرہ کا نام (English):' : 'Category Name (English):'}>
+              <Field label={lang === 'ur' ? 'زمرہ کا نام (English):' : lang === 'ur-roman' ? 'Category ka naam (English):' : 'Category Name (English):'}>
                 <Input
                   value={catName}
                   onChange={(e) => setCatName(e.target.value)}
@@ -4032,7 +4071,7 @@ export default function POS() {
                 />
               </Field>
 
-              <Field label={lang === 'ur' ? 'زمرہ کا نام (اردو):' : 'Category Name (Urdu):'}>
+              <Field label={lang === 'ur' ? 'زمرہ کا نام (اردو):' : lang === 'ur-roman' ? 'Category ka naam (Urdu):' : 'Category Name (Urdu):'}>
                 <Input
                   value={catNameUr}
                   onChange={(e) => setCatNameUr(e.target.value)}
@@ -4041,7 +4080,7 @@ export default function POS() {
                 />
               </Field>
 
-              <Field label={lang === 'ur' ? 'ترتیب نمبر (Sort):' : 'Sort Order:'}>
+              <Field label={lang === 'ur' ? 'ترتیب نمبر (Sort):' : lang === 'ur-roman' ? 'Tarteeb number (Sort):' : 'Sort Order:'}>
                 <Input
                   type="number"
                   value={catSort}
@@ -4055,7 +4094,7 @@ export default function POS() {
             {/* Icon Picker with Emojis */}
             <div>
               <label className="text-xs text-muted block mb-1">
-                {lang === 'ur' ? 'آئیکن منتخب کریں (Icon / Emoji):' : 'Select Icon Preset:'}
+                {lang === 'ur' ? 'آئیکن منتخب کریں (Icon / Emoji):' : lang === 'ur-roman' ? 'Icon chunein (Emoji):' : 'Select Icon Preset:'}
               </label>
               <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-1 bg-white dark:bg-card rounded-xl border border-line dark:border-white/10">
                 {['🥫', '🌾', '🍚', '🧂', '🫖', '🥛', '🧃', '🍪', '🧼', '🧴', '🌸', '💄', '👗', '🔧', '💊', '📦', '🥩', '🍗', '🍎', '🥦', '🍞', '🍫'].map((em) => (
@@ -4078,7 +4117,7 @@ export default function POS() {
 
             <div className="flex justify-end pt-1">
               <Button type="submit" disabled={catSaving || !catName.trim()}>
-                {catSaving ? '…' : (catEditing ? (lang === 'ur' ? 'تبدیلی محفوظ کریں' : 'Update Category') : (lang === 'ur' ? '+ زمرہ شامل کریں' : '+ Add Category'))}
+                {catSaving ? '…' : (catEditing ? (lang === 'ur' ? 'تبدیلی محفوظ کریں' : lang === 'ur-roman' ? 'Tabdeeli save karein' : 'Update Category') : (lang === 'ur' ? '+ زمرہ شامل کریں' : lang === 'ur-roman' ? '+ Category add karein' : '+ Add Category'))}
               </Button>
             </div>
           </form>
@@ -4086,7 +4125,7 @@ export default function POS() {
           {/* List of current categories */}
           <div>
             <div className="text-xs font-bold text-muted uppercase tracking-wider mb-2">
-              {lang === 'ur' ? 'موجودہ زمرہ جات کی فہرست (All Active Categories):' : 'Existing Categories in POS:'}
+              {lang === 'ur' ? 'موجودہ زمرہ جات کی فہرست (All Active Categories):' : lang === 'ur-roman' ? 'Mojooda categories ki list:' : 'Existing Categories in POS:'}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[45vh] overflow-y-auto p-1">
               {suiteCategories.map((c) => (
@@ -4132,10 +4171,10 @@ export default function POS() {
       <Modal
         open={newCustomerModal}
         onClose={() => setNewCustomerModal(false)}
-        title={lang === 'ur' ? 'نیا گاہک کھاتہ شامل کریں (Quick Add Customer)' : 'Quick Add Customer Khata'}
+        title={lang === 'ur' ? 'نیا گاہک کھاتہ شامل کریں (Quick Add Customer)' : lang === 'ur-roman' ? 'Naya Gahak Khata add karein' : 'Quick Add Customer Khata'}
       >
         <form onSubmit={saveQuickCustomer} className="space-y-3">
-          <Field label={lang === 'ur' ? 'گاہک کا نام (Customer Name):' : 'Full Name:'}>
+          <Field label={lang === 'ur' ? 'گاہک کا نام (Customer Name):' : lang === 'ur-roman' ? 'Gahak ka naam:' : 'Full Name:'}>
             <Input
               value={newCustForm.name}
               onChange={(e) => setNewCustForm((f) => ({ ...f, name: e.target.value }))}
@@ -4144,7 +4183,7 @@ export default function POS() {
             />
           </Field>
 
-          <Field label={lang === 'ur' ? 'موبائل نمبر (Phone Number):' : 'Phone / WhatsApp:'}>
+          <Field label={lang === 'ur' ? 'موبائل نمبر (Phone Number):' : lang === 'ur-roman' ? 'Mobile number / WhatsApp:' : 'Phone / WhatsApp:'}>
             <Input
               value={newCustForm.phone}
               onChange={(e) => setNewCustForm((f) => ({ ...f, phone: e.target.value }))}
@@ -4153,7 +4192,7 @@ export default function POS() {
             />
           </Field>
 
-          <Field label={lang === 'ur' ? 'دکان یا گھر کا پتہ (Address):' : 'Address / Area:'}>
+          <Field label={lang === 'ur' ? 'دکان یا گھر کا پتہ (Address):' : lang === 'ur-roman' ? 'Dukaan ya ghar ka pata:' : 'Address / Area:'}>
             <Input
               value={newCustForm.address}
               onChange={(e) => setNewCustForm((f) => ({ ...f, address: e.target.value }))}
@@ -4161,7 +4200,7 @@ export default function POS() {
             />
           </Field>
 
-          <Field label={lang === 'ur' ? 'ادھار کی حد (Credit Limit):' : 'Credit Limit (Rs):'}>
+          <Field label={lang === 'ur' ? 'ادھار کی حد (Credit Limit):' : lang === 'ur-roman' ? 'Udhar ki hadd (Rs):' : 'Credit Limit (Rs):'}>
             <Input
               type="number"
               value={newCustForm.credit_limit}
@@ -4176,7 +4215,7 @@ export default function POS() {
               {t('common.cancel')}
             </Button>
             <Button type="submit" disabled={savingCust || !newCustForm.name.trim()}>
-              {savingCust ? '…' : (lang === 'ur' ? 'محفوظ کریں اور منتخب کریں' : 'Save & Select')}
+              {savingCust ? '…' : (lang === 'ur' ? 'محفوظ کریں اور منتخب کریں' : lang === 'ur-roman' ? 'Save karke chunein' : 'Save & Select')}
             </Button>
           </div>
         </form>
@@ -4185,8 +4224,8 @@ export default function POS() {
       {/* ===== DELETE CATEGORY CONFIRM MODAL ===== */}
       <ConfirmModal
         open={!!catToDelete}
-        title={lang === 'ur' ? 'زمرہ حذف کریں' : 'Delete Category'}
-        message={lang === 'ur' ? `کیا آپ واقعی زمرہ "${catToDelete?.name}" کو حذف کرنا چاہتے ہیں؟` : `Are you sure you want to delete category "${catToDelete?.name}"?`}
+        title={lang === 'ur' ? 'زمرہ حذف کریں' : lang === 'ur-roman' ? 'Category delete karein' : 'Delete Category'}
+        message={lang === 'ur' ? `کیا آپ واقعی زمرہ "${catToDelete?.name}" کو حذف کرنا چاہتے ہیں؟` : lang === 'ur-roman' ? `Kya aap waqai category "${catToDelete?.name}" delete karna chahte hain?` : `Are you sure you want to delete category "${catToDelete?.name}"?`}
         confirmLabel={t('common.delete')}
         danger
         onClose={() => setCatToDelete(null)}
