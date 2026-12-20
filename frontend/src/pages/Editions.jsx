@@ -163,7 +163,7 @@ export function getStableMachineHwid() {
 }
 
 export default function Editions() {
-  const { lang, setLang } = useLang();
+  const { lang, cycleLang } = useLang();
   const toast = useToast();
   const navigate = useNavigate();
   const isUr = lang === 'ur';
@@ -395,10 +395,11 @@ export default function Editions() {
             <span className="hidden sm:inline">{themeDark ? (isUr ? 'روشن' : 'Light') : (isUr ? 'تاریک' : 'Dark')}</span>
           </button>
           <button
-            onClick={() => setLang(isUr ? 'en' : 'ur')}
+            onClick={cycleLang}
             className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+            title="Language: English / Roman Urdu / اردو"
           >
-            🌐 <span>{isUr ? 'English' : 'اردو'}</span>
+            🌐 <span>{lang === 'en' ? 'English' : lang === 'ur-roman' ? 'Roman Urdu' : 'اردو'}</span>
           </button>
           <Link
             to={isAuthed ? '/' : '/login'}
