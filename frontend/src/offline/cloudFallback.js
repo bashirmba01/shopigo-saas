@@ -3,7 +3,10 @@
 // multi-tenant store snapshots cleanly with https://api.mbasofthub.com/api/shopigo/sync*.
 import { db, metaGet, metaSet } from './db';
 import { getShopigoTenantDomain, isShopigoCloudSaasMode, shopigoSaasService } from '../services/saasSubscriptionService';
-import { hashPin, mergeFallbackUser, publicFallbackUser, validPinFormat, verifyFallbackPin } from '../utils/userPin';
+import {
+  hashPin, makePasswordHash, mergeFallbackUser, publicFallbackUser,
+  shouldProvisionSeedPassword, validPinFormat, verifyFallbackPassword, verifyFallbackPin,
+} from '../utils/userPin';
 import { saasStatusToBilling } from '../utils/subscriptionRenew';
 import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
@@ -492,15 +495,63 @@ export async function handleCloudFallback(path, method, body) {
   const { cleanPath, params } = parseUrl(path);
   const m = String(method || 'GET').toUpperCase();
 
+  // Seed rows MUST be written to db.users: previously the GET returned
+  // hardcoded admin/cashier rows without persisting them, so a PUT
+  // (Dexie update on a missing key) silently no-oped — a Counter PIN
+  // "saved" with a success toast yet never persisted (table stayed "—").
+  const ensureFallbackUsers = async () => {
+    const count = await db.users.count().catch(() => 0);
+    if (!count) {
+      const now = new Date().toISOString();
+      await db.users.bulkPut([
+        { id: 'usr_admin', username: 'admin', role: 'admin', is_active: true, created_at: now, updated_at: now },
+        { id: 'usr_cashier', username: 'cashier', role: 'cashier', is_active: true, created_at: now, updated_at: now },
+      ]);
+    }
+  };
+
+  // Seed rows start WITHOUT a password (no default credential exists).
+  // When a real credential is proven (cloud login, or offline-verifier
+  // login), provision the salted hash onto the seed row so later
+  // fallback password logins verify against db.users. Never overwrites
+  // an existing (user-changed) hash; seed usernames only.
+  const provisionSeedPassword = async (username, password) => {
+    try {
+      await ensureFallbackUsers();
+      const users = await db.users.toArray();
+      const row = users.find((x) => String(x.username || '').trim().toLowerCase() === username);
+      if (!shouldProvisionSeedPassword(row, username)) return;
+      const pair = await makePasswordHash(password);
+      await db.users.put({ ...row, ...pair, updated_at: new Date().toISOString() });
+      scheduleCloudSync();
+    } catch { /* provisioning is best-effort; login already succeeded */ }
+  };
+
+  const verifyLocalPassword = async (username, password) => {
+    await ensureFallbackUsers();
+    const users = await db.users.toArray();
+    const row = users.find((x) => String(x.username || '').trim().toLowerCase() === username);
+    if (!row || !(await verifyFallbackPassword(row, password))) return null;
+    return {
+      id: row.id,
+      username: row.username,
+      role: row.role || 'cashier',
+      tenant_id: getShopigoTenantDomain(),
+      branch_id: row.branch_id || 'br_main',
+    };
+  };
+
   // 1. Auth Login — fail closed. There are NO hardcoded or guessable
-  // credentials. Two legitimate paths only:
+  // credentials. Legitimate paths only:
   //   a) Cloud tenant verification (server-side check at api.mbasofthub.com)
-  //      — on success the offline verifier is provisioned for later
-  //      offline logins.
-  //   b) Offline verifier (salted hash provisioned at the last successful
-  //      online login, with lockout + expiry).
-  // A network error on (a) falls through to (b); it never grants a session
-  // by itself.
+  //      — on success the offline verifier + seed password hash are
+  //      provisioned for later offline logins.
+  //   b) Local fallback: db.users salted password_hash, then the offline
+  //      verifier (lockout + expiry). Reached only when the cloud check
+  //      could not decide (network error / 5xx / no cloud account). A
+  //      reachable server that knows the tenant and rejects the password
+  //      is a DEFINITIVE rejection — a stale local credential must not
+  //      override it.
   if (cleanPath === '/api/auth/login' && m === 'POST') {
     const { username, password } = body || {};
     const u = String(username || '').trim().toLowerCase();
@@ -524,6 +575,7 @@ export async function handleCloudFallback(path, method, body) {
             phone: d.phone || d.tenant?.phone || null,
           };
           await provisionOfflineVerifier(u, p, user);
+          await provisionSeedPassword(u, p);
           // Tenant shop name becomes the store name until the owner
           // renames it in Settings (never a generic placeholder).
           const shopName = d.shopName || d.tenant?.business_name || d.business_name || '';
@@ -532,18 +584,24 @@ export async function handleCloudFallback(path, method, body) {
           }
           return { token: `shopigo_cloud_session_${u}_${Date.now()}`, user, cloud_verified: true };
         }
-        if (res.status === 401 || res.status === 403 || d?.rejected) {
+        if (res.status === 401 || res.status === 403 || d?.rejected
+          || (res.ok && d && d.authenticated === false && d.hasCloudAccount === true)) {
           const err = new Error('Invalid username or password');
           err.status = 401;
           throw err;
         }
       } catch (err) {
         if (err && err.status === 401) throw err;
-        // Network/unexpected error: fall through to the offline verifier.
+        // Network/unexpected error: fall through to local verification.
       }
     }
 
+    const localProfile = u && p ? await verifyLocalPassword(u, p) : null;
+    if (localProfile) {
+      return { token: `shopigo_offline_session_${u}_${Date.now()}`, user: localProfile, offline: true };
+    }
     const profile = await verifyOfflineLogin(u, p);
+    await provisionSeedPassword(u, p);
     return { token: `shopigo_offline_session_${u}_${Date.now()}`, user: profile, offline: true };
   }
 
@@ -570,21 +628,7 @@ export async function handleCloudFallback(path, method, body) {
     return await getSettingsMap();
   }
 
-  // 3. Users
-  // Seed rows MUST be written to db.users: previously the GET returned
-  // hardcoded admin/cashier rows without persisting them, so a PUT
-  // (Dexie update on a missing key) silently no-oped — a Counter PIN
-  // "saved" with a success toast yet never persisted (table stayed "—").
-  const ensureFallbackUsers = async () => {
-    const count = await db.users.count().catch(() => 0);
-    if (!count) {
-      const now = new Date().toISOString();
-      await db.users.bulkPut([
-        { id: 'usr_admin', username: 'admin', role: 'admin', is_active: true, created_at: now, updated_at: now },
-        { id: 'usr_cashier', username: 'cashier', role: 'cashier', is_active: true, created_at: now, updated_at: now },
-      ]);
-    }
-  };
+  // 3. Users (ensureFallbackUsers defined above, before Auth Login)
   if (cleanPath === '/api/auth/pin-login' && m === 'POST') {
     await ensureFallbackUsers();
     const pin = String(body?.pin ?? '');
@@ -635,6 +679,7 @@ export async function handleCloudFallback(path, method, body) {
         updated_at: new Date().toISOString(),
       };
       if (body?.pin) u.pin_hash = await hashPin(username, body.pin);
+      if (body?.password) Object.assign(u, await makePasswordHash(body.password));
       await db.users.put(u);
       scheduleCloudSync();
       return { ok: true, id: u.id, user: publicFallbackUser(u) };
@@ -658,7 +703,11 @@ export async function handleCloudFallback(path, method, body) {
       if (body && body.pin !== undefined) {
         pinHash = body.pin ? await hashPin(base.username, body.pin) : null;
       }
-      const merged = { ...mergeFallbackUser(base, body || {}, pinHash), updated_at: new Date().toISOString() };
+      // Password: only a non-empty value changes it (blank = keep current,
+      // matching the backend users route).
+      let passwordHash;
+      if (body?.password) passwordHash = await makePasswordHash(body.password);
+      const merged = { ...mergeFallbackUser(base, body || {}, pinHash, passwordHash), updated_at: new Date().toISOString() };
       await db.users.put(merged); // upsert — never a silent no-op
       scheduleCloudSync();
       return { ok: true, user: publicFallbackUser(merged) };
