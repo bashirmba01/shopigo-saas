@@ -1582,6 +1582,20 @@ export async function handleCloudFallback(path, method, body) {
       return Array.from(byDay.values()).sort((a, b) => a.date.localeCompare(b.date));
     }
 
+    // ?pack= scopes item-level reports; absent = shop-wide.
+    const reportPack = (() => {
+      const raw = String(params.get('pack') || '').trim().toLowerCase();
+      return (!raw || raw === 'all') ? null : raw;
+    })();
+    const prodByIdForReport = new Map(allProducts.map((p) => [p.id, p]));
+    const inReportPack = (productId) => {
+      if (!reportPack) return true;
+      const p = prodByIdForReport.get(productId);
+      if (!p) return false;
+      const pp = getProductPack(p);
+      return pp === reportPack || pp === 'all';
+    };
+
     if (cleanPath === '/api/reports/product-wise') {
       const byProd = new Map();
       for (const s of validSales) {
@@ -1589,6 +1603,7 @@ export async function handleCloudFallback(path, method, body) {
           ? Math.max(0, (Number(s.subtotal) - Number(s.discount || 0) - Number(s.promo_discount || 0)) / Number(s.subtotal))
           : 1;
         for (const it of s.items || []) {
+          if (!inReportPack(it.product_id)) continue;
           const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
           if (netQty <= 0) continue;
           const name = it.product_name || it.name || 'Item';
@@ -1618,10 +1633,12 @@ export async function handleCloudFallback(path, method, body) {
       let revenue = 0;
       let cogs = 0;
       for (const s of validSales) {
-        revenue += Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
+        if (!reportPack) revenue += Math.max(0, Number(s.net_total ?? s.total ?? 0) - Number(s.returned_total || 0));
         for (const it of s.items || []) {
+          if (!inReportPack(it.product_id)) continue;
           const netQty = Math.max(0, Number(it.qty || 0) - Number(it.returned_qty || 0));
           if (netQty <= 0) continue;
+          if (reportPack) revenue += netQty * Number(it.rate || 0);
           const p = prodMap.get(it.product_id);
           // Prefer historical cost snapshot captured at sale time so deleted SKUs do not erase historical COGS
           const cost = Number(it.cost_rate ?? p?.purchase_rate ?? 0);
@@ -1651,7 +1668,7 @@ export async function handleCloudFallback(path, method, body) {
     }
 
     if (cleanPath === '/api/reports/stock') {
-      const activePack = getActiveShopigoPack();
+      const activePack = reportPack || getActiveShopigoPack();
       return allProducts
         .filter((p) => p.is_active !== false && !p.is_service && packMatches(getProductPack(p), activePack))
         .map((p) => ({
