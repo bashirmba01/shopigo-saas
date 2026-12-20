@@ -6,23 +6,16 @@
 //   platform owner: { id, username, kind: 'platform_owner' }   (no tenant)
 import jwt from 'jsonwebtoken';
 import { query } from './db.js';
+import { resolveJwtSecret } from './jwtSecret.js';
 
 // Fail closed: a missing/weak JWT_SECRET means anyone can forge tokens
-// (including platform_owner). There is NO known fallback secret. The only
-// escape hatch is an explicit ALLOW_INSECURE_JWT=1 for throwaway local
-// dev — never set it on a real deployment.
-const JWT_SECRET = (() => {
-  const s = process.env.JWT_SECRET || '';
-  if (s && s.length >= 32) return s;
-  if (process.env.ALLOW_INSECURE_JWT === '1') {
-    console.warn('\n⚠️  WARNING: ALLOW_INSECURE_JWT=1 — using a dev-only JWT secret. Never use this in production.\n');
-    return 'dev-only-insecure-jwt-secret-do-not-use-in-prod';
-  }
-  throw new Error(
-    'JWT_SECRET is missing or shorter than 32 characters. Refusing to start with a forgeable token secret. ' +
-    'Set JWT_SECRET in the environment (e.g. `openssl rand -hex 32`). For throwaway local dev only, set ALLOW_INSECURE_JWT=1.'
-  );
-})();
+// (including platform_owner). There is NO known fallback secret.
+// Installer boxes (MODE=installer) self-provision a per-box secret into
+// backend/.env on first boot; cloud deployments must set JWT_SECRET in
+// the host dashboard. The only escape hatch is an explicit
+// ALLOW_INSECURE_JWT=1 for throwaway local dev — never set it on a real
+// deployment. See jwtSecret.js for the full resolution order.
+const JWT_SECRET = resolveJwtSecret().secret;
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '12h';
 
 // Manager approval tokens: minted by POST /api/auth/manager-approve after
