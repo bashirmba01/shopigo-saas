@@ -7,6 +7,7 @@ import {
   Button, Select, Skeleton, EmptyState, Badge, cx,
 } from '../components/ui';
 import { IconBell, IconRefresh } from '../components/icons';
+import { lowStockRows } from '../utils/variants';
 
 const PAGE_SIZE = 25;
 
@@ -27,6 +28,8 @@ export default function Alerts() {
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(null);
+  const [stockRows, setStockRows] = useState([]);
+  const [stockLoading, setStockLoading] = useState(true);
 
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
@@ -48,8 +51,22 @@ export default function Alerts() {
     }
   };
 
+  const loadStock = async () => {
+    setStockLoading(true);
+    try {
+      const r = await api('/api/products');
+      const list = Array.isArray(r) ? r : r?.data || [];
+      setStockRows(lowStockRows(list));
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setStockLoading(false);
+    }
+  };
+
   useEffect(() => { load(1, status); setPage(1); }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(page, status); }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadStock(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const retry = async (id) => {
     setRetrying(id);
@@ -80,10 +97,76 @@ export default function Alerts() {
             <option value="sent">sent</option>
             <option value="failed">failed</option>
           </Select>
-          <Button variant="secondary" onClick={() => load(page, status)}>
+          <Button variant="secondary" onClick={() => { load(page, status); loadStock(); }}>
             <IconRefresh className="w-5 h-5" />
           </Button>
         </div>
+      </div>
+
+      {/* Low stock per variant — a variant at 0 must alert even when the
+          product total across other variants looks healthy. */}
+      <div className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-line dark:border-white/10">
+          <h2 className={cx('text-base font-extrabold text-[#111418] dark:text-gray-100', fontCls)}>
+            {lang === 'ur' ? '📉 کم اسٹاک (ویرینٹ کے حساب سے)' : '📉 Low Stock (per variant)'}
+          </h2>
+          <div className="flex gap-2">
+            <Badge tone="red">{stockRows.filter((r) => r.status === 'out').length} {lang === 'ur' ? 'ختم' : 'out'}</Badge>
+            <Badge tone="amber">{stockRows.filter((r) => r.status === 'low').length} {lang === 'ur' ? 'کم' : 'low'}</Badge>
+          </div>
+        </div>
+        {stockLoading ? (
+          <div className="p-4 space-y-3">
+            {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10" />)}
+          </div>
+        ) : stockRows.length === 0 ? (
+          <div className="p-4 text-sm font-bold text-emerald-600 dark:text-emerald-400">
+            ✅ {lang === 'ur' ? 'تمام اسٹاک ٹھیک ہے — کوئی ویرینٹ کم نہیں' : 'All stock healthy — no variant is low or out'}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px]">
+              <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
+                <tr>
+                  <th className="th">{lang === 'ur' ? 'پروڈکٹ' : 'Product'}</th>
+                  <th className="th">{lang === 'ur' ? 'ویرینٹ' : 'Variant'}</th>
+                  <th className="th text-end">{lang === 'ur' ? 'ویرینٹ اسٹاک' : 'Variant Stock'}</th>
+                  <th className="th text-end">{lang === 'ur' ? 'پروڈکٹ کل' : 'Product Total'}</th>
+                  <th className="th text-end">{lang === 'ur' ? 'حد' : 'Threshold'}</th>
+                  <th className="th">{lang === 'ur' ? 'حالت' : 'Status'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line dark:divide-white/10">
+                {stockRows.map((r) => (
+                  <tr key={`${r.product_id}-${r.variant_id ?? 'base'}`} className="hover:bg-gray-50/70 dark:hover:bg-white/5 transition">
+                    <td className="td font-bold">{r.product_name}</td>
+                    <td className="td">
+                      {r.has_variants ? (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold">{r.variant_name}</span>
+                          {r.size && <Badge>{r.size}</Badge>}
+                          {r.color && <Badge tone="accent">{r.color}</Badge>}
+                        </span>
+                      ) : (
+                        <span className="text-muted text-sm">—</span>
+                      )}
+                    </td>
+                    <td className={cx('td text-end font-mono font-bold', r.status === 'out' ? 'text-danger' : 'text-warn')}>
+                      {r.stock}
+                    </td>
+                    <td className="td text-end font-mono">{r.product_total}</td>
+                    <td className="td text-end font-mono text-muted">{r.threshold}</td>
+                    <td className="td">
+                      {r.status === 'out'
+                        ? <Badge tone="red">{lang === 'ur' ? 'ختم' : 'Out of stock'}</Badge>
+                        : <Badge tone="amber">{lang === 'ur' ? 'کم اسٹاک' : 'Low'}</Badge>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="card overflow-hidden">
