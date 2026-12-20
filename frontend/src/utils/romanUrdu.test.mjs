@@ -86,6 +86,85 @@ test('settings: display-mode active state does not mask Roman Urdu', () => {
   assert.match(settingsSrc, /lang === 'ur-roman' \? 'Roman Urdu' : displayMode/);
 });
 
+// ---------- Sidebar + POS Roman Urdu completeness ----------
+// Live defect (2026-12-20): Roman Urdu translated topbar/dashboard but
+// the sidebar stayed English — nav keys existed in ur-roman with
+// English-identical values, items with labelEn bypassed t() for
+// ur-roman, group headings had no Roman variant, and POS suite meta
+// (cart titles/hints) plus many POS ternaries had no ur-roman branch.
+const posSrc = read('../pages/POS.jsx');
+const packsSrc = read('../utils/packs.js');
+
+// Loanwords Pakistani shopkeepers actually use in Roman Urdu; these
+// may stay identical to English without counting as a fallback.
+const LOANWORDS = new Set(['nav.dashboard', 'nav.pos', 'nav.chakki', 'pos.card']);
+
+test('ur-roman: every sidebar nav key resolves to Roman Urdu, not English', () => {
+  const rom = STRINGS['ur-roman'];
+  const en = STRINGS.en;
+  const navKeys = [...shellSrc.matchAll(/label: '([^']+)'/g)].map((m) => m[1]);
+  assert.ok(navKeys.length >= 15, 'nav keys found in Shell');
+  for (const k of navKeys) {
+    assert.ok(k in rom, `${k} missing from ur-roman`);
+    if (!LOANWORDS.has(k)) {
+      assert.notEqual(rom[k], en[k], `${k} still English in ur-roman: "${rom[k]}"`);
+    }
+  }
+  // the exact labels the live defect named
+  assert.equal(rom['nav.products'], 'Products (Samaan)');
+  assert.equal(rom['nav.sales'], 'Sale');
+  assert.equal(rom['nav.settings'], 'Settings (Tarteeb)');
+  assert.equal(rom['nav.purchaseOrders'], 'Kharidari Orders');
+  assert.equal(rom['rep.nav'], 'Reports (Sale Report)');
+});
+
+test('ur-roman: sidebar headings and labelEn items have Roman variants', () => {
+  // group headings: Roz Ka Kaam / Karobari Modules / Samaan aur Stock /
+  // Khata aur Reports / Intizamia
+  for (const h of ['Roz Ka Kaam', 'Karobari Modules', 'Samaan aur Stock', 'Khata aur Reports', 'Intizamia (System)']) {
+    assert.match(shellSrc, new RegExp(`titleRoman: '${h.replace(/[()]/g, '\\$&')}'`), `heading ${h}`);
+  }
+  // render uses the Roman heading and never falls through to labelEn
+  assert.match(shellSrc, /lang === 'ur-roman' \? \(group\.titleRoman \|\| group\.titleEn\)/);
+  assert.match(shellSrc, /lang === 'ur-roman' \? \(item\.labelRoman \|\| t\(item\.label\)\)/);
+  assert.doesNotMatch(shellSrc, /lang === 'ur' && item\.labelUr \? item\.labelUr : \(item\.labelEn/);
+  // suite titles/descriptions carry Roman text for the sidebar
+  assert.equal((packsSrc.match(/titleRoman:/g) || []).length, 9);
+  assert.equal((packsSrc.match(/descRoman:/g) || []).length, 9);
+});
+
+test('ur-roman: POS payment/cart labels resolve to Roman Urdu', () => {
+  const rom = STRINGS['ur-roman'];
+  const en = STRINGS.en;
+  const posKeys = ['pos.cash', 'pos.card', 'pos.split', 'pos.hold', 'pos.newCustomer', 'pos.counterClerk', 'pos.quote', 'pos.cartEmptySuffix'];
+  for (const k of posKeys) {
+    assert.ok(k in rom, `${k} missing from ur-roman`);
+    assert.ok(k in en, `${k} missing from en`);
+    if (!LOANWORDS.has(k)) assert.notEqual(rom[k], en[k], `${k} still English`);
+  }
+  assert.equal(rom['pos.newCustomer'], 'Naya Gahak');
+  assert.equal(rom['pos.cartEmptySuffix'], 'khaali hai');
+  // POS renders these via t(), not en/ur-only ternaries
+  assert.match(posSrc, /\{t\('pos\.newCustomer'\)\}/);
+  assert.match(posSrc, /\{t\('pos\.counterClerk'\)\}/);
+  assert.match(posSrc, /\{t\('pos\.quote'\)\}/);
+  assert.match(posSrc, /t\('pos\.cartEmptySuffix'\)/);
+  assert.doesNotMatch(posSrc, /'New Customer'\}/);
+  assert.doesNotMatch(posSrc, /'is empty'\}/);
+});
+
+test('ur-roman: POS suite meta carries Roman cart titles and hints', () => {
+  const suites = (posSrc.match(/cartTitleEn:/g) || []).length;
+  assert.equal((posSrc.match(/cartTitleRoman:/g) || []).length, suites, 'every suite has a Roman cart title');
+  assert.equal((posSrc.match(/emptyHintRoman:/g) || []).length, suites, 'every suite has a Roman empty hint');
+  assert.match(posSrc, /cartTitleRoman: 'Grocery Cart \(Tokri\)'/);
+  assert.match(posSrc, /emptyHintRoman: 'Barcode scan karein ya item par click karke cart me dalein'/);
+  // render picks the Roman fields under ur-roman
+  assert.match(posSrc, /lang === 'ur-roman' \? \(suiteMeta\.cartTitleRoman \|\| suiteMeta\.cartTitleEn\)/);
+  assert.match(posSrc, /lang === 'ur-roman' \? \(suiteMeta\.emptyHintRoman \|\| suiteMeta\.emptyHintEn\)/);
+  assert.match(posSrc, /lang === 'ur-roman' \? \(suiteMeta\.nameRoman \|\| suiteMeta\.nameEn\)/);
+});
+
 // ---------- KPI fade fix ----------
 test('dashboard: refresh no longer dims the whole page', () => {
   assert.doesNotMatch(dashboardSrc, /refreshing && 'opacity-80'/);
