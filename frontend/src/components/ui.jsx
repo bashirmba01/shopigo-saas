@@ -265,10 +265,16 @@ export function ProductImage({ product, size = 40, className }) {
 
 // ---------- Stock dot ----------
 export function stockStatus(p) {
-  const qty = Number(p.stock_qty) || 0;
+  // Variant products: effective stock is the sum of variant stocks, and any
+  // single variant at/below min makes the product "low" (per-variant alert).
+  const variants = Array.isArray(p.variants) ? p.variants : [];
+  const qty = variants.length > 0
+    ? variants.reduce((s, v) => s + (Number(v.stock_qty) || 0), 0)
+    : (Number(p.stock_qty) || 0);
   const min = Number(p.min_stock) || 0;
   if (qty <= 0) return 'out';
   if (qty <= min) return 'low';
+  if (variants.some((v) => (Number(v.stock_qty) || 0) <= min)) return 'low';
   return 'ok';
 }
 
