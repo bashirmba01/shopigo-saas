@@ -301,6 +301,65 @@ export default function Suppliers() {
     }
   };
 
+  // Payment schedules + due alerts
+  const [schedules, setSchedules] = useState([]);
+  const [schedSummary, setSchedSummary] = useState(null);
+  const [schedForm, setSchedForm] = useState({ supplier_id: '', due_date: '', amount: '', note: '' });
+  const [schedBusy, setSchedBusy] = useState(false);
+  const loadSchedules = async () => {
+    try {
+      const r = await api('/api/suppliers/schedules/all');
+      setSchedules(r?.data || []);
+      setSchedSummary(r?.summary || null);
+    } catch { /* schedules optional on older backends */ }
+  };
+  useEffect(() => { loadSchedules(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const addSchedule = async (e) => {
+    e?.preventDefault?.();
+    if (!schedForm.supplier_id) return;
+    setSchedBusy(true);
+    try {
+      await api(`/api/suppliers/${schedForm.supplier_id}/schedules`, {
+        method: 'POST',
+        body: { due_date: schedForm.due_date, amount: Number(schedForm.amount), note: schedForm.note },
+      });
+      toast.success(lang === 'ur' ? 'ادائیگی شیڈول ہو گئی' : 'Payment scheduled');
+      setSchedForm({ supplier_id: '', due_date: '', amount: '', note: '' });
+      loadSchedules();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setSchedBusy(false);
+    }
+  };
+
+  const paySchedule = async (sc) => {
+    setSchedBusy(true);
+    try {
+      await api(`/api/suppliers/schedules/${sc.id}/pay`, { method: 'POST', body: { payment_mode: 'cash' } });
+      toast.success(lang === 'ur' ? 'ادائیگی ہو گئی' : 'Scheduled payment paid');
+      loadSchedules();
+      load();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setSchedBusy(false);
+    }
+  };
+
+  const cancelSchedule = async (sc) => {
+    setSchedBusy(true);
+    try {
+      await api(`/api/suppliers/schedules/${sc.id}/cancel`, { method: 'POST', body: {} });
+      loadSchedules();
+    } catch (err) {
+      if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
+    } finally {
+      setSchedBusy(false);
+    }
+  };
+
   const savePayment = async (e) => {
     e?.preventDefault?.();
     if (!detail?.supplier?.id) return;
@@ -355,6 +414,87 @@ export default function Suppliers() {
             <IconPlus className="w-5 h-5" /> {t('sup.add')}
           </Button>
         </div>
+      </div>
+
+      {/* Payment schedules + due alerts */}
+      <div className="card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-[#111418] dark:text-gray-100">
+            {lang === 'ur' ? 'ادائیگی شیڈول' : 'Payment schedules'}
+          </h2>
+          {schedSummary && (schedSummary.overdue > 0 || schedSummary.due_soon > 0) && (
+            <span className="text-sm font-bold text-danger">
+              {schedSummary.overdue > 0 && `${schedSummary.overdue} ${lang === 'ur' ? 'زائد المیعاد' : 'overdue'} (${fmtRs(schedSummary.overdue_amount)})`}
+              {schedSummary.overdue > 0 && schedSummary.due_soon > 0 && ' · '}
+              {schedSummary.due_soon > 0 && `${schedSummary.due_soon} ${lang === 'ur' ? 'جلد واجب' : 'due soon'} (${fmtRs(schedSummary.due_soon_amount)})`}
+            </span>
+          )}
+        </div>
+        <form onSubmit={addSchedule} className="flex flex-wrap gap-2 print:hidden">
+          <Select value={schedForm.supplier_id} onChange={(e) => setSchedForm((s) => ({ ...s, supplier_id: e.target.value }))} className="min-w-[160px]">
+            <option value="">{lang === 'ur' ? 'سپلائر منتخب کریں' : 'Select supplier'}</option>
+            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </Select>
+          <Input type="date" value={schedForm.due_date} onChange={(e) => setSchedForm((s) => ({ ...s, due_date: e.target.value }))} className="font-mono" dir="ltr" />
+          <Input type="number" min="0" placeholder={lang === 'ur' ? 'رقم' : 'Amount'} value={schedForm.amount}
+            onChange={(e) => setSchedForm((s) => ({ ...s, amount: e.target.value }))} className="font-mono w-32" />
+          <Input placeholder={lang === 'ur' ? 'نوٹ' : 'Note'} value={schedForm.note}
+            onChange={(e) => setSchedForm((s) => ({ ...s, note: e.target.value }))} className="flex-1 min-w-[120px]" />
+          <Button type="submit" variant="secondary" disabled={schedBusy || !schedForm.supplier_id || !schedForm.due_date || !schedForm.amount}>
+            {lang === 'ur' ? 'شیڈول کریں' : 'Schedule'}
+          </Button>
+        </form>
+        {schedules.length === 0 ? (
+          <p className="text-sm text-muted">{lang === 'ur' ? 'کوئی شیڈول نہیں۔' : 'No scheduled payments.'}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px]">
+              <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
+                <tr>
+                  <th className="th">{t('sup.name')}</th>
+                  <th className="th">{lang === 'ur' ? 'آخری تاریخ' : 'Due date'}</th>
+                  <th className="th text-end">{lang === 'ur' ? 'رقم' : 'Amount'}</th>
+                  <th className="th">{lang === 'ur' ? 'حالت' : 'Status'}</th>
+                  <th className="th text-end">{t('common.actions')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line dark:divide-white/10">
+                {schedules.map((sc) => (
+                  <tr key={sc.id}>
+                    <td className="td font-semibold">{sc.supplier_name || '—'}{sc.note ? <span className="block text-xs text-muted font-normal">{sc.note}</span> : null}</td>
+                    <td className="td font-mono text-sm whitespace-nowrap">{fmtDate(sc.due_date)}</td>
+                    <td className="td text-end font-mono font-bold whitespace-nowrap">{fmtRs(sc.amount)}</td>
+                    <td className="td">
+                      <span className={cx('inline-flex px-2 py-0.5 rounded-full text-xs font-bold',
+                        sc.due_state === 'overdue' ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                          : sc.due_state === 'due_soon' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                            : sc.due_state === 'paid' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                              : 'bg-gray-500/10 text-muted')}>
+                        {sc.due_state === 'overdue' ? (lang === 'ur' ? 'زائد المیعاد' : 'Overdue')
+                          : sc.due_state === 'due_soon' ? (lang === 'ur' ? 'جلد واجب' : 'Due soon')
+                            : sc.due_state === 'paid' ? (lang === 'ur' ? 'ادا شدہ' : 'Paid')
+                              : sc.due_state === 'cancelled' ? (lang === 'ur' ? 'منسوخ' : 'Cancelled')
+                                : (lang === 'ur' ? 'باقی' : 'Pending')}
+                      </span>
+                    </td>
+                    <td className="td text-end whitespace-nowrap">
+                      {sc.status === 'pending' && (
+                        <>
+                          <button onClick={() => paySchedule(sc)} disabled={schedBusy} className="min-h-[40px] px-3 text-sm font-bold text-accent-strong hover:underline">
+                            {lang === 'ur' ? 'ادا کریں' : 'Pay now'}
+                          </button>
+                          <button onClick={() => cancelSchedule(sc)} disabled={schedBusy} className="min-h-[40px] px-3 text-sm font-bold text-danger hover:underline">
+                            {lang === 'ur' ? 'منسوخ' : 'Cancel'}
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="card p-3">
