@@ -12,8 +12,28 @@ export function clampLogoScale(value) {
   return Math.min(LOGO_SCALE_MAX, Math.max(LOGO_SCALE_MIN, Math.round(n)));
 }
 
+export const SLIP_HEADER_MODES = ['logo', 'brand', 'logo_brand', 'custom_image'];
+export const SLIP_HEADER_ALIGNS = ['left', 'center', 'right'];
+
+/** Clamp an integer percent setting to [min, max]; junk -> fallback. */
+export function clampPercent(value, min, max, fallback) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
 /** Normalize a settings key/value pair before storage. */
 export function normalizeSettingValue(key, value) {
   if (key === 'logo_scale') return String(clampLogoScale(value));
+  if (key === 'slip_brand_name_scale') return String(clampPercent(value, 100, 300, 100));
+  if (key === 'slip_header_image_scale') return String(clampPercent(value, 50, 300, 100));
+  if (key === 'slip_header_mode') return SLIP_HEADER_MODES.includes(value) ? value : 'logo_brand';
+  if (key === 'slip_header_align') return SLIP_HEADER_ALIGNS.includes(value) ? value : 'center';
+  if (key === 'slip_brand_bold') {
+    if (value === undefined || value === null || value === '') return 'true';
+    if (typeof value === 'boolean') return String(value);
+    return ['false', '0', 'no', 'off'].includes(String(value).toLowerCase()) ? 'false' : 'true';
+  }
   return value === undefined || value === null ? '' : String(value);
 }
