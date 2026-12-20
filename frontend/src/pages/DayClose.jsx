@@ -11,7 +11,11 @@
     "dc.cashSales": "Today's cash sales",
     "dc.expensesToday": "Today's expenses",
     "dc.expected": "Expected in drawer",
-    "dc.expectedHint": "Cash sales minus expenses",
+    "dc.expectedHint": "Cash sales + khata cash + peesai cash − cash expenses − supplier cash payments",
+    "dc.khataCash": "Khata cash received",
+    "dc.peesaiCash": "Chakki peesai cash",
+    "dc.cashExpenses": "Cash expenses",
+    "dc.supplierCash": "Supplier cash payments",
     "dc.counted": "Counted cash",
     "dc.difference": "Difference",
     "dc.match": "Drawer matches",
@@ -50,7 +54,11 @@
     "dc.cashSales": "آج کی نقد فروخت",
     "dc.expensesToday": "آج کے اخراجات",
     "dc.expected": "دراز میں متوقع رقم",
-    "dc.expectedHint": "نقد فروخت منفی اخراجات",
+    "dc.expectedHint": "نقد فروخت + کھاتہ کیش + پسائی کیش − نقد اخراجات − سپلائر کیش ادائیگیاں",
+    "dc.khataCash": "کھاتہ کیش وصولی",
+    "dc.peesaiCash": "چکی پسائی کیش",
+    "dc.cashExpenses": "نقد اخراجات",
+    "dc.supplierCash": "سپلائر کیش ادائیگیاں",
     "dc.counted": "گنی ہوئی نقد رقم",
     "dc.difference": "فرق",
     "dc.match": "دراز برابر ہے",
@@ -111,6 +119,7 @@ export default function DayClose() {
   const [loading, setLoading] = useState(true);
 
   const [cashSales, setCashSales] = useState(0);
+  const [preview, setPreview] = useState(null);
   const [expenses, setExpenses] = useState([]);
   const [counted, setCounted] = useState('');
 
@@ -140,15 +149,21 @@ export default function DayClose() {
       ]);
       const dr = rowsOf(daily);
       const cashTotal = dr.reduce(
-        (sum, r) => sum + (Number(r.cash_sales ?? r.revenue ?? r.total ?? 0) || 0),
+        (sum, r) => sum + (Number(r.cash_sales ?? 0) || 0),
         0
       );
       setCashSales(cashTotal);
       setExpenses(rowsOf(expList));
-      if (close && (close.date || close.expected_cash !== undefined)) {
+      // A preview (closed === false) is NOT a Z-report: it carries the
+      // expected-cash breakdown the close will record. Only a closed
+      // record (counted cash present) jumps to the report step.
+      if (close && (close.closed === true || close.counted_cash !== undefined)) {
         setZreport(close);
         setAlreadyClosed(true);
         setStep(2);
+      } else if (close && close.expected_cash !== undefined) {
+        setPreview(close);
+        if (close.cash_sales !== undefined) setCashSales(Number(close.cash_sales) || 0);
       }
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
@@ -216,7 +231,20 @@ export default function DayClose() {
     () => expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0),
     [expenses]
   );
-  const expected = cashSales - expenseTotal;
+  // Only cash-mode expenses leave the drawer; bank/transfer expenses
+  // are listed but never deducted from expected cash.
+  const cashExpenseTotal = useMemo(
+    () => expenses
+      .filter((e) => String(e.payment_mode || 'cash').toLowerCase() === 'cash')
+      .reduce((s, e) => s + (Number(e.amount) || 0), 0),
+    [expenses]
+  );
+  // The API preview is authoritative (it also counts khata cash,
+  // peesai cash and supplier cash payments); the local figure is only
+  // a fallback when the preview could not be loaded.
+  const expected = preview?.expected_cash !== undefined
+    ? Number(preview.expected_cash) || 0
+    : cashSales - cashExpenseTotal;
   const countedNum = Number(counted) || 0;
   const diff = countedNum - expected;
 
@@ -238,8 +266,7 @@ export default function DayClose() {
       setExpNote('');
       setExpMode('cash');
       setExpPaidTo('');
-      const list = await api(`/api/expenses?date=${today}`);
-      setExpenses(rowsOf(list));
+      await loadAll();
       toast.success(t('dc.saved'));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
@@ -253,7 +280,7 @@ export default function DayClose() {
     setDelBusy(true);
     try {
       await api(`/api/expenses/${toDelete.id}`, { method: 'DELETE' });
-      setExpenses((es) => es.filter((x) => x.id !== toDelete.id));
+      await loadAll();
       toast.success(t('dc.deleted'));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
@@ -401,6 +428,22 @@ export default function DayClose() {
               expected < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-accent-dark dark:text-accent-strong'
             )}>{fmtRs(expected)}</p>
             <p className={cx('text-xs text-muted mt-1', fontCls)}>{t('dc.expectedHint')}</p>
+            {preview && (
+              <div className="mt-3 space-y-1 text-sm">
+                {[
+                  ['dc.cashSales', preview.cash_sales, '+'],
+                  ['dc.khataCash', preview.khata_cash, '+'],
+                  ['dc.peesaiCash', preview.peesai_cash, '+'],
+                  ['dc.cashExpenses', preview.cash_expenses, '−'],
+                  ['dc.supplierCash', preview.supplier_cash_payments, '−'],
+                ].filter(([, v]) => Number(v) > 0).map(([key, v, sign]) => (
+                  <div key={key} className="flex items-center justify-between">
+                    <span className={cx('text-muted', fontCls)}>{t(key)}</span>
+                    <span className="font-mono font-bold text-[#111418] dark:text-gray-100">{sign} {fmtRs(v)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {expected < 0 && (
               <p className={cx('text-xs font-bold text-rose-600 dark:text-rose-400 mt-1', fontCls)}>
                 {lang === 'ur' ? 'اخراجات نقد فروخت سے زیادہ ہیں — دراز میں رقم منفی ہے' : lang === 'ur-roman' ? 'Kharcha naqd sale se zyada hai — drawer minus me hai' : 'Expenses exceed cash sales — the drawer is negative'}
