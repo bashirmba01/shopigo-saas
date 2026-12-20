@@ -23,7 +23,7 @@ if not exist node_modules (
 
 if not exist .env (
   echo [ERROR] backend\.env not found.
-  echo Copy backend\.env.example to backend\.env and fill in DATABASE_URL and JWT_SECRET first.
+  echo Copy backend\.env.example to backend\.env and fill in DATABASE_URL first (JWT_SECRET auto-generates on first start in installer mode).
   pause
   exit /b 1
 )
