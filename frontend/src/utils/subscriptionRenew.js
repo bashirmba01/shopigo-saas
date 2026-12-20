@@ -22,11 +22,21 @@ export function buildRenewRequest(months, ref) {
 // approval (server-side) can extend a subscription:
 //   - 'already-pending': the server already holds a pending request for
 //     this tenant + months (backend alreadyPending dedupe);
-//   - 'queued': saved locally, will be delivered when back online;
+//   - 'queued': saved locally, will be delivered when back online
+//     (genuinely offline / network failure only);
+//   - 'queued-auth': saved locally, but delivery needs a fresh sign-in
+//     (no usable tenant credential in this session) — saying "back
+//     online" here would be false while the app shows Online;
+//   - 'queued-retry': saved locally, server/local delivery will retry
+//     automatically;
 //   - 'request-sent': the server accepted the request just now.
 export function renewOutcome(result) {
-  if (result?.alreadyPending) return 'already-pending';
-  if (result?.delivered === 'queued') return 'queued';
+  if (result?.alreadyPending || result?.delivered === 'already-pending') return 'already-pending';
+  if (result?.delivered === 'queued') {
+    if (result?.queueReason === 'auth') return 'queued-auth';
+    if (result?.queueReason === 'server' || result?.queueReason === 'local') return 'queued-retry';
+    return 'queued';
+  }
   return 'request-sent';
 }
 
