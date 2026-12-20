@@ -23,6 +23,7 @@ import restaurantRoutes from './routes/restaurant.js';
 import hotelRoutes from './routes/hotel.js';
 import appointmentRoutes from './routes/appointments.js';
 import batchRoutes from './routes/batches.js';
+import serialRoutes from './routes/serials.js';
 import reportRoutes from './routes/reports.js';
 import auditRoutes from './routes/audit.js';
 import daycloseRoutes from './routes/dayclose.js';
@@ -149,6 +150,7 @@ app.use('/api/hotel', hotelRoutes);
 app.use('/api', hotelRoutes); // /api/rooms (frontend contract)
 app.use('/api/appointments', appointmentRoutes);
 app.use('/api/batches', batchRoutes);
+app.use('/api/serials', serialRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api', auditRoutes); // GET /api/audit
 app.use('/api/day-close', daycloseRoutes);
