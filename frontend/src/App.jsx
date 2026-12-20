@@ -12,35 +12,40 @@ import Login from './pages/Login';
 import PinLogin from './pages/PinLogin';
 import Onboarding from './pages/Onboarding';
 import SubscriptionExpired from './pages/SubscriptionExpired';
-import License from './pages/License';
 import LicenseExpired from './pages/LicenseExpired';
 import OwnerLogin from './pages/OwnerLogin';
-import OwnerPanel from './pages/OwnerPanel';
 import Dashboard from './pages/Dashboard';
-import POS from './pages/POS';
-import Products from './pages/Products';
-import Sales from './pages/Sales';
-import Settings from './pages/Settings';
-import Suppliers from './pages/Suppliers';
-import PurchaseOrders from './pages/PurchaseOrders';
-import Customers from './pages/Customers';
-import Staff from './pages/Staff';
-import Reports from './pages/Reports';
-import DayClose from './pages/DayClose';
-import Expenses from './pages/Expenses';
-import Expiry from './pages/Expiry';
-import Alerts from './pages/Alerts';
-import InvoicePrint from './pages/print/InvoicePrint';
-import VoucherPrint from './pages/print/VoucherPrint';
-import UniformMatrix from './pages/UniformMatrix';
-import Chakki from './pages/Chakki';
-import Editions from './pages/Editions';
-import FieldOrderBooker from './pages/FieldOrderBooker';
-import DistributionManager from './pages/DistributionManager';
-import DeliveryChallanPrint from './pages/print/DeliveryChallanPrint';
 import { autoBackupService } from './services/autoBackupService';
 import SaasLockModal from './components/SaasLockModal';
 import { getShopigoTenantDomain, isShopigoCloudSaasMode, shopigoSaasService } from './services/saasSubscriptionService';
+
+// Only the landing screen (Dashboard) ships in the first bundle — every
+// other route (POS included) is code-split and prefetched on nav hover, so
+// a cashier on a slow connection reaches the till fast and heavy chunks
+// (Reports/recharts, Settings, print docs) load on demand.
+const POS = lazy(() => import('./pages/POS'));
+const Products = lazy(() => import('./pages/Products'));
+const Sales = lazy(() => import('./pages/Sales'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Suppliers = lazy(() => import('./pages/Suppliers'));
+const PurchaseOrders = lazy(() => import('./pages/PurchaseOrders'));
+const Customers = lazy(() => import('./pages/Customers'));
+const Staff = lazy(() => import('./pages/Staff'));
+const Reports = lazy(() => import('./pages/Reports'));
+const DayClose = lazy(() => import('./pages/DayClose'));
+const Expenses = lazy(() => import('./pages/Expenses'));
+const Expiry = lazy(() => import('./pages/Expiry'));
+const Alerts = lazy(() => import('./pages/Alerts'));
+const License = lazy(() => import('./pages/License'));
+const OwnerPanel = lazy(() => import('./pages/OwnerPanel'));
+const InvoicePrint = lazy(() => import('./pages/print/InvoicePrint'));
+const VoucherPrint = lazy(() => import('./pages/print/VoucherPrint'));
+const UniformMatrix = lazy(() => import('./pages/UniformMatrix'));
+const Chakki = lazy(() => import('./pages/Chakki'));
+const Editions = lazy(() => import('./pages/Editions'));
+const FieldOrderBooker = lazy(() => import('./pages/FieldOrderBooker'));
+const DistributionManager = lazy(() => import('./pages/DistributionManager'));
+const DeliveryChallanPrint = lazy(() => import('./pages/print/DeliveryChallanPrint'));
 
 // Lazy-load secondary/legacy routes to keep Shopigo Commercial bundle lightweight & fast
 const Tables = lazy(() => import('./pages/Tables'));
@@ -117,6 +122,29 @@ class AppErrorBoundary extends Component {
 }
 
 const ALL = ['admin', 'manager', 'cashier', 'chef', 'teacher', 'order_booker', 'distributor'];
+
+// Content-shaped placeholder shown while a lazy route chunk (or the first
+// gate decision) loads — keeps layout stable instead of a blank screen.
+function RouteSkeleton() {
+  return (
+    <div className="min-h-dvh p-4 sm:p-6" aria-busy="true" aria-label="Loading">
+      <div className="skeleton h-8 w-56 mb-5 rounded-[8px]" />
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="card p-4">
+            <div className="skeleton h-3.5 w-1/2 mb-3 rounded" />
+            <div className="skeleton h-7 w-3/4 rounded" />
+          </div>
+        ))}
+      </div>
+      <div className="card p-4 space-y-3">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="skeleton h-4 rounded" style={{ width: `${92 - i * 7}%` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 // First-run + subscription gates. Re-checks on every navigation so finishing
 // onboarding (or renewing) immediately unlocks the app without a reload.
@@ -214,7 +242,7 @@ function Gate() {
     // so healing applies without waiting for a navigation.
   }, [location.pathname, saasCache?.status, saasCache?.expiresAt, saasCache?.isLocked]);
 
-  if (!gate) return null;
+  if (!gate) return <RouteSkeleton />;
   const p = location.pathname;
 
   // Public pages that are ALWAYS accessible regardless of subscription state.
@@ -290,7 +318,7 @@ export default function App() {
           <LangProvider>
             <ThemeProvider>
               <BrowserRouter>
-                <Suspense fallback={<div className="min-h-dvh flex items-center justify-center text-sm text-muted">Loading...</div>}>
+                <Suspense fallback={<RouteSkeleton />}>
                 <Routes>
                   <Route path="/login" element={<Login />} />
                   <Route path="/editions" element={<Editions />} />
