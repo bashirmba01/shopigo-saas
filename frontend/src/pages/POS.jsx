@@ -27,7 +27,24 @@ import {
   packMatches,
   normalizeShopigoPack,
 } from '../utils/packFilter';
+import { cartSerialIssues } from '../utils/serialSale.js';
+import { cartVariantQty, effectiveStock } from '../utils/variantStock';
+import { productBatches, isExpired } from '../utils/fefo';
 export { getProductPack };
+
+/** Sellable (non-expired) stock; falls back to plain stock when the
+ *  product carries no batch/expiry data. */
+export function sellableStock(p, variant) {
+  const batches = productBatches(p);
+  if (batches.length === 0) return effectiveStock(p, variant);
+  const batchAvail = batches.filter((b) => !isExpired(b.expiry_date)).reduce((s, b) => s + b.qty, 0);
+  return Math.min(effectiveStock(p, variant), batchAvail);
+}
+
+export function isFullyExpired(p) {
+  const batches = productBatches(p);
+  return batches.length > 0 && batches.every((b) => b.qty <= 0 || isExpired(b.expiry_date));
+}
 
 export const SUITE_POS_META = {
   grocery: {
@@ -313,7 +330,8 @@ export function isGroceryScaleProduct(p) {
 // ---------------- Product tile ----------------
 function ProductTile({ p, onAdd, pulse }) {
   const status = stockStatus(p);
-  const disabled = status === 'out';
+  const expiredBlocked = isFullyExpired(p);
+  const disabled = status === 'out' || expiredBlocked;
   const hasVariants = (p.variants || []).length > 0;
   const isScale = isGroceryScaleProduct(p);
   const emoji = getProductEmoji(p);
@@ -363,6 +381,11 @@ function ProductTile({ p, onAdd, pulse }) {
               {isScale && (
                 <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] whitespace-nowrap">
                   ⚖️ Scale
+                </span>
+              )}
+              {expiredBlocked && (
+                <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-black text-[10px] whitespace-nowrap">
+                  EXPIRED — BLOCKED
                 </span>
               )}
             </div>
@@ -850,11 +873,14 @@ export default function POS() {
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(needle));
       if (baseMatch) return true;
-      return (p.variants || []).some((vr) =>
+      if ((p.variants || []).some((vr) =>
         [vr?.variant_name, vr?.barcode, vr?.sku].filter(Boolean).some((v) => String(v).toLowerCase().includes(needle))
+      )) return true;
+      return (inStockSerials || []).some(
+        (sr) => String(sr.product_id) === String(p.id) && String(sr.serial_no || '').toLowerCase().includes(needle)
       );
     });
-  }, [products, q, category, currentPackKey]);
+  }, [products, q, category, currentPackKey, inStockSerials]);
 
   // ---- Cart ops ----
   const applyPriceTierToCart = useCallback(
@@ -903,18 +929,28 @@ export default function POS() {
 
   const addToCart = useCallback(
     (p, variant) => {
-      const stock = availStock(p, variant);
+      if (isFullyExpired(p)) {
+        toast.error(t('pos.outOfStock'));
+        return;
+      }
+      const stock = sellableStock(p, variant);
       if (stock <= 0) return;
-      const key = `${p.id}::${variant?.id || ''}`;
+      // Serial-tracked units each get their own cart line (one IMEI per
+      // unit) — qty can never merge two serials into one line.
+      const key = p.track_serial
+        ? `${p.id}::${variant?.id || ''}::ser${Date.now()}${Math.random().toString(36).slice(2, 5)}`
+        : `${p.id}::${variant?.id || ''}`;
       setCart((prev) => {
+        // Aggregate across ALL lines of this product+variant (weight lines
+        // are keyed per-weight, so per-line checks alone can oversell).
+        if (cartVariantQty(prev, p.id, variant?.id || null) + 1 > stock) {
+          toast.error(t('pos.outOfStock'));
+          return prev;
+        }
         const line = prev.find((l) => l.key === key);
         if (line) {
           const nextQty = line.qty + 1;
           const mult = Number(line.unit_multiplier || 1);
-          if (nextQty * mult > stock) {
-            toast.error(t('pos.outOfStock'));
-            return prev;
-          }
           const baseRate = resolveTierUnitPrice(p, variant, priceTier, nextQty * mult);
           return prev.map((l) =>
             l.key === key
@@ -940,6 +976,7 @@ export default function POS() {
             unit_multiplier: 1,
             active_unit: p.unit || 'pcs',
             track_serial: Boolean(p.track_serial),
+            warranty_months: Number(p.warranty_months || 0),
             serial_no: '',
             qty: 1,
             base_rate: rate,
@@ -957,13 +994,21 @@ export default function POS() {
   );
 
   const addGroceryToCart = (p, variant, qtyKg, labelUrdu, customRate = null) => {
-    const stock = availStock(p, variant);
+    if (isFullyExpired(p)) {
+      toast.error(t('pos.outOfStock'));
+      return;
+    }
+    const stock = sellableStock(p, variant);
     if (stock <= 0) {
       toast.error(t('pos.outOfStock'));
       return;
     }
     const cleanQty = Math.round(Number(qtyKg) * 1000) / 1000;
     if (cleanQty <= 0) return;
+    if (cartVariantQty(cart, p.id, variant?.id || null) + cleanQty > stock) {
+      toast.error(t('pos.outOfStock'));
+      return;
+    }
     const rate = (customRate != null && Number(customRate) > 0)
       ? Math.round(Number(customRate) * 100) / 100
       : resolveTierUnitPrice(p, variant, priceTier, cleanQty);
@@ -1020,7 +1065,12 @@ export default function POS() {
           }
           const change = delta > 0 ? step : -step;
           const qty = Math.round((l.qty + change) * 1000) / 1000;
-          if (qty > l.max) {
+          const othersQty = cartVariantQty(prev, l.product_id, l.variant_id || null) - l.qty * (Number(l.unit_multiplier) || 1);
+          if (l.track_serial && qty > 1) {
+            toast.error(lang === 'ur' ? 'سیریل والا آئٹم ایک لائن میں صرف 1 ہو سکتا ہے' : 'Serial-tracked items: one unit per line');
+            return l;
+          }
+          if (qty > l.max || othersQty + qty * (Number(l.unit_multiplier) || 1) > l.max) {
             toast.error(t('pos.outOfStock'));
             return l;
           }
@@ -1175,6 +1225,26 @@ export default function POS() {
       if (e.key === 'Enter' && document.activeElement === searchRef.current) {
         const needle = q.trim().toLowerCase();
         if (!needle) return;
+
+        // IMEI / serial scan: an in-stock serial adds its product with
+        // the serial prefilled (Electronics POS hint promises this).
+        const serialHit = (inStockSerials || []).find(
+          (sr) => String(sr.serial_no || '').toLowerCase() === needle
+        );
+        if (serialHit) {
+          const sp = products.find((x) => String(x.id) === String(serialHit.product_id));
+          if (sp) {
+            addToCart(sp, null);
+            setCart((prev) => {
+              const idx = [...prev].reverse().findIndex((l) => String(l.product_id) === String(sp.id) && !l.serial_no);
+              if (idx < 0) return prev;
+              const realIdx = prev.length - 1 - idx;
+              return prev.map((l, i) => (i === realIdx ? { ...l, serial_no: serialHit.serial_no } : l));
+            });
+            setQ('');
+            return;
+          }
+        }
 
         // Direct variant barcode scan match (Candela barcode sticker scan)
         for (const p of products) {
@@ -1405,8 +1475,10 @@ export default function POS() {
     && (payMethod !== 'split' || splitCreditTotal <= 0.005);
 
   const hasCustomer = Boolean(selectedCustomer) || customer.trim().length > 0;
+  const serialIssues = cartSerialIssues(cart);
   const canComplete =
     cart.length > 0 &&
+    serialIssues.ok &&
     !placing &&
     (payMethod === 'split'
       ? splitSumAll > 0 && Math.abs(splitSumAll - total) <= 0.05 && (splitCreditTotal > 0 ? hasCustomer : true)
@@ -1689,7 +1761,9 @@ export default function POS() {
         card_network: payMethod === 'card' ? cardNetwork : undefined,
         card_auth_code: payMethod === 'card' ? cardAuthCode : undefined,
         items: cart.map((l) => ({
-          name: l.serial_no ? `${l.name} [IMEI: ${l.serial_no}]` : (Number(l.unit_multiplier || 1) > 1 ? `${l.name} (${l.active_unit})` : l.name),
+          name: l.serial_no
+            ? `${l.name} [IMEI: ${l.serial_no}]${Number(l.warranty_months || 0) > 0 ? ` — Warranty ${Number(l.warranty_months)} mo` : ''}`
+            : (Number(l.unit_multiplier || 1) > 1 ? `${l.name} (${l.active_unit})` : l.name),
           variant_name: l.variant_name,
           sku: l.sku || '',
           ctn: l.ctn ?? (l.pack_size ? Math.floor(l.qty / l.pack_size) : '-'),
@@ -3468,7 +3542,9 @@ export default function POS() {
           }
 
           const lineTotal = Math.round(resolvedKg * targetRate * 100) / 100;
-          const currentStock = availStock(groceryWeightModal, selectedSubVariant);
+          const currentStock = sellableStock(groceryWeightModal, selectedSubVariant);
+          const cartCommitted = cartVariantQty(cart, groceryWeightModal.id, selectedSubVariant?.id || null);
+          const overStock = isScaleItem ? (cartCommitted + resolvedKg > currentStock) : (cartCommitted + 1 > currentStock);
 
           return (
             <div className="space-y-4">
@@ -3731,7 +3807,7 @@ export default function POS() {
                       setCustomKg('');
                       setCustomRs('');
                     }}
-                    disabled={currentStock <= 0 || resolvedKg <= 0}
+                    disabled={currentStock <= 0 || resolvedKg <= 0 || overStock}
                   >
                     <IconCheck className="w-5 h-5" />
                     <span>{lang === 'ur' ? 'کارٹ میں شامل کریں' : 'Add to Cart'}</span>
