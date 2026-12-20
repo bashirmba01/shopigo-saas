@@ -8,10 +8,29 @@ router.use(requireAuth, requireTenant);
 
 async function productWithVariants(row) {
   const vr = await query(
-    'SELECT id, product_id, variant_name, price, stock_qty, barcode FROM product_variants WHERE tenant_id = $1 AND product_id = $2',
+    'SELECT id, product_id, variant_name, price, wholesale_price, stock_qty, barcode FROM product_variants WHERE tenant_id = $1 AND product_id = $2',
     [row.tenant_id, row.id]
   );
   return { ...flags01(row), variants: vr.rows.map(flags01) };
+}
+
+// Variant products keep products.stock_qty = SUM(variant stock). Any
+// variant write (or a manual stock_qty edit on a variant product) ends
+// with this re-sync so the two can never drift apart.
+async function syncVariantStock(run, tid, productId) {
+  await run(
+    `UPDATE products SET stock_qty = (
+       SELECT COALESCE(SUM(stock_qty), 0) FROM product_variants
+       WHERE tenant_id = $1 AND product_id = $2
+     ) WHERE tenant_id = $1 AND id = $2`,
+    [tid, productId]
+  );
+}
+
+function variantStockSum(variants) {
+  return (Array.isArray(variants) ? variants : [])
+    .filter((v) => v && v.variant_name)
+    .reduce((s, v) => s + (Number(v.stock_qty) || 0), 0);
 }
 
 function isUniqueViolation(err) {
@@ -56,28 +75,32 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ error: 'name and sale_rate are required' });
   }
   try {
+    const hasVariants = Array.isArray(b.variants) && b.variants.some((v) => v && v.variant_name);
     const ir = await query(
-      `INSERT INTO products (tenant_id, name, name_ur, sku, barcode, category, unit, purchase_rate, sale_rate, mrp, stock_qty, min_stock, image_url, generic_name, batch_no, expiry_date, rack_location, pack, attributes, is_active, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, true, $20) RETURNING id`,
+      `INSERT INTO products (tenant_id, name, name_ur, sku, barcode, category, unit, purchase_rate, sale_rate, mrp, stock_qty, min_stock, image_url, generic_name, batch_no, expiry_date, rack_location, pack, attributes, wholesale_rate, distributor_rate, wholesale_min_qty, is_active, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, true, $23) RETURNING id`,
       [
         tid, String(b.name).trim(), b.name_ur ?? null, b.sku ?? null, b.barcode ?? null,
         b.category ?? null, b.unit || 'pcs', Number(b.purchase_rate) || 0,
-        Number(b.sale_rate), b.mrp ?? null, Number(b.stock_qty) || 0,
+        Number(b.sale_rate), b.mrp ?? null,
+        // Variant products: product stock is the sum of variant stocks.
+        hasVariants ? variantStockSum(b.variants) : Number(b.stock_qty) || 0,
         Number(b.min_stock) || 0, imageUrlOrNull(b.image_url),
         b.generic_name ?? null, b.batch_no ?? null, b.expiry_date ?? null, b.rack_location ?? null,
         b.pack || 'all', b.attributes ? JSON.stringify(b.attributes) : null,
+        b.wholesale_rate ?? null, b.distributor_rate ?? null, Number(b.wholesale_min_qty) || 0,
         nowIso(),
       ]
     );
     const productId = ir.rows[0].id;
 
-    // Optional: create variants inline — [{variant_name, price?, stock_qty?}]
+    // Optional: create variants inline — [{variant_name, price?, wholesale_price?, stock_qty?}]
     if (Array.isArray(b.variants)) {
       for (const v of b.variants) {
         if (v && v.variant_name) {
           await query(
-            'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, stock_qty) VALUES ($1, $2, $3, $4, $5)',
-            [tid, productId, String(v.variant_name), v.price ?? null, Number(v.stock_qty) || 0]
+            'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, wholesale_price, stock_qty) VALUES ($1, $2, $3, $4, $5, $6)',
+            [tid, productId, String(v.variant_name), v.price ?? null, v.wholesale_price ?? null, Number(v.stock_qty) || 0]
           );
         }
       }
@@ -109,7 +132,7 @@ router.put('/:id', async (req, res) => {
   if (!er.rows[0]) return res.status(404).json({ error: 'Product not found' });
 
   const b = req.body || {};
-  const fields = ['name', 'name_ur', 'sku', 'barcode', 'category', 'unit', 'purchase_rate', 'sale_rate', 'mrp', 'stock_qty', 'min_stock', 'image_url', 'generic_name', 'batch_no', 'expiry_date', 'rack_location', 'pack', 'attributes', 'is_active'];
+  const fields = ['name', 'name_ur', 'sku', 'barcode', 'category', 'unit', 'purchase_rate', 'sale_rate', 'mrp', 'stock_qty', 'min_stock', 'image_url', 'generic_name', 'batch_no', 'expiry_date', 'rack_location', 'pack', 'attributes', 'wholesale_rate', 'distributor_rate', 'wholesale_min_qty', 'is_active'];
   const sets = [];
   const params = [];
   for (const f of fields) {
@@ -129,6 +152,12 @@ router.put('/:id', async (req, res) => {
       params.push(tid, id);
       await query(`UPDATE products SET ${sets.join(', ')} WHERE tenant_id = $${params.length - 1} AND id = $${params.length}`, params);
     }
+    // A manual stock_qty edit on a variant product cannot override the
+    // variant sum — re-sync so product stock stays = SUM(variant stock).
+    if (b.stock_qty !== undefined && !Array.isArray(b.variants)) {
+      const vcr = await query('SELECT COUNT(*) AS c FROM product_variants WHERE tenant_id = $1 AND product_id = $2', [tid, id]);
+      if ((Number(vcr.rows[0]?.c) || 0) > 0) await syncVariantStock(query, tid, id);
+    }
     // Replace variants when an array is supplied
     if (Array.isArray(b.variants)) {
       const client = await getClient();
@@ -138,11 +167,13 @@ router.put('/:id', async (req, res) => {
         for (const v of b.variants) {
           if (v && v.variant_name) {
             await client.query(
-              'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, stock_qty) VALUES ($1, $2, $3, $4, $5)',
-              [tid, id, String(v.variant_name), v.price ?? null, Number(v.stock_qty) || 0]
+              'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, wholesale_price, stock_qty) VALUES ($1, $2, $3, $4, $5, $6)',
+              [tid, id, String(v.variant_name), v.price ?? null, v.wholesale_price ?? null, Number(v.stock_qty) || 0]
             );
           }
         }
+        // Product stock follows the replaced variant set.
+        await syncVariantStock(client.query.bind(client), tid, id);
         await client.query('COMMIT');
       } catch (e) {
         try { await client.query('ROLLBACK'); } catch { /* ignore */ }
