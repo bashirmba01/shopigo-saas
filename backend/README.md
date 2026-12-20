@@ -13,7 +13,7 @@ Node.js + Express + **PostgreSQL** multi-tenant API for the Shopigo all-in-one P
 ```bash
 cd backend
 npm install
-cp .env.example .env        # then edit .env (DATABASE_URL + JWT_SECRET at minimum)
+cp .env.example .env        # then edit .env (DATABASE_URL at minimum; JWT_SECRET auto-generates in installer mode, set it yourself for cloud)
 createdb shopigo             # or create the DB however you like
 npm run seed                # platform owner + plans + Demo Tenant + sample data
 npm start                   # or: npm run dev (auto-reload)
@@ -27,8 +27,9 @@ Server runs at **http://localhost:4000**. CORS is enabled for
 | Var | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres connection string, e.g. `postgres://user:pass@localhost:5432/shopigo` |
-| `JWT_SECRET` | Secret for signing JWTs (a boot warning is printed if unset) |
+| `JWT_SECRET` | Secret for signing JWTs (>= 32 chars). Cloud: required in host env. Installer mode (`MODE=installer`): auto-generated into `.env` on first start if unset/placeholder. Boot fails closed otherwise |
 | `JWT_EXPIRES_IN` | Token lifetime (default `12h`) |
+| `LICENSE_PUBLIC_KEY` | Optional Ed25519 public key (PEM) for MBA2 installer-license verification. A production key is baked into `src/licenseCrypto.js`; set this only to rotate keys. Keys are signed vendor-side with `scripts/sign-license.mjs --key <private.pem>` |
 | `PORT` | HTTP port (default `4000`) |
 | `ADMIN_PASSWORD` | Demo Tenant admin password used by `npm run seed` (default `admin123`) |
 | `OWNER_PASSWORD` | Platform owner password used by `npm run seed`. If unset, a **random** password is generated and printed ONCE — save it immediately |
