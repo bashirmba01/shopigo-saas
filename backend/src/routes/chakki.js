@@ -1,6 +1,17 @@
 import { newRouter } from '../http.js';
 import { query, getClient } from '../db.js';
 import { requireAuth, requireTenant, requireRole } from '../auth.js';
+import { businessTodayFor } from '../businessDate.js';
+
+function kg(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+async function stockOf(client, tid, productId) {
+  const r = await client.query('SELECT stock_qty FROM products WHERE tenant_id = $1 AND id = $2', [tid, productId]);
+  return Number(r.rows[0]?.stock_qty) || 0;
+}
 
 export const chakkiRouter = newRouter();
 chakkiRouter.use(requireAuth, requireTenant);
@@ -58,8 +69,8 @@ chakkiRouter.get('/stats', async (req, res) => {
       [tid]
     );
 
-    // Today's Peesai stats
-    const today = new Date().toISOString().slice(0, 10);
+    // Today's Peesai stats (business day)
+    const today = await businessTodayFor(client, tid);
     const peesaiRes = await client.query(
       "SELECT COUNT(*) as count, COALESCE(SUM(total_charges), 0) as income, COALESCE(SUM(wheat_received_kg), 0) as total_wheat FROM chakki_peesai_orders WHERE tenant_id = $1 AND created_at >= $2",
       [tid, `${today} 00:00:00`]
@@ -97,12 +108,15 @@ chakkiRouter.post('/milling', requireRole('admin', 'manager'), async (req, res) 
   const tid = req.user.tenantId;
   const { run_date, wheat_input_kg, flour_output_kg, chokar_output_kg, notes } = req.body || {};
 
-  const input = Number(wheat_input_kg) || 0;
-  const flour = Number(flour_output_kg) || 0;
-  const chokar = Number(chokar_output_kg) || 0;
+  const input = kg(wheat_input_kg);
+  const flour = kg(flour_output_kg);
+  const chokar = kg(chokar_output_kg ?? 0);
 
-  if (input <= 0 || flour <= 0) {
+  if (input === null || flour === null || chokar === null || input <= 0 || flour <= 0) {
     return res.status(400).json({ error: 'Valid wheat input and flour output quantities are required' });
+  }
+  if (flour + chokar > input) {
+    return res.status(400).json({ error: 'Flour + chokar output cannot exceed wheat input (mass balance)' });
   }
 
   const loss = Math.max(0, input - (flour + chokar));
@@ -113,6 +127,10 @@ chakkiRouter.post('/milling', requireRole('admin', 'manager'), async (req, res) 
     await client.query('BEGIN');
     const { wheatId, flourId, chokarId } = await ensureChakkiProducts(client, tid);
 
+    if ((await stockOf(client, tid, wheatId)) < input) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Insufficient raw wheat stock for this milling run' });
+    }
     // Deduct wheat, add flour and chokar
     await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2 AND tenant_id = $3', [input, wheatId, tid]);
     await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3', [flour, flourId, tid]);
@@ -153,10 +171,10 @@ chakkiRouter.post('/bagging', requireRole('admin', 'manager'), async (req, res) 
   const tid = req.user.tenantId;
   const { bagging_date, bag_size_kg, bags_produced, target_product_name, sale_price } = req.body || {};
 
-  const bagSize = Number(bag_size_kg) || 0;
-  const bags = Number(bags_produced) || 0;
-  if (bagSize <= 0 || bags <= 0) {
-    return res.status(400).json({ error: 'Valid bag size and bags produced count are required' });
+  const bagSize = kg(bag_size_kg);
+  const bags = Number(bags_produced);
+  if (bagSize === null || bagSize <= 0 || !Number.isInteger(bags) || bags <= 0) {
+    return res.status(400).json({ error: 'Valid bag size and whole bags produced count are required' });
   }
 
   const flourRequired = bagSize * bags;
@@ -165,6 +183,10 @@ chakkiRouter.post('/bagging', requireRole('admin', 'manager'), async (req, res) 
     await client.query('BEGIN');
     const { flourId } = await ensureChakkiProducts(client, tid);
 
+    if ((await stockOf(client, tid, flourId)) < flourRequired) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Insufficient loose flour stock for this bagging run' });
+    }
     // Deduct loose flour
     await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2 AND tenant_id = $3', [flourRequired, flourId, tid]);
 
@@ -220,18 +242,28 @@ chakkiRouter.post('/peesai', async (req, res) => {
     wheat_katai_kg,
   } = req.body || {};
 
-  const wheat = Number(wheat_received_kg) || 0;
-  const rate = Number(peesai_rate_per_kg) || 0;
-  if (wheat <= 0 || rate <= 0) {
+  const wheat = kg(wheat_received_kg);
+  const rate = kg(peesai_rate_per_kg);
+  if (wheat === null || rate === null || wheat <= 0 || rate <= 0) {
     return res.status(400).json({ error: 'Valid wheat received and peesai rate are required' });
+  }
+  const payType = payment_type || 'Cash';
+  if (!['Cash', 'Wheat_Katai'].includes(payType)) {
+    return res.status(400).json({ error: "payment_type must be 'Cash' or 'Wheat_Katai'" });
+  }
+  let katai = 0;
+  if (payType === 'Wheat_Katai') {
+    katai = wheat_katai_kg === undefined || wheat_katai_kg === null || wheat_katai_kg === '' ? wheat * 0.05 : kg(wheat_katai_kg);
+    if (katai === null || katai < 0 || katai > wheat) {
+      return res.status(400).json({ error: 'wheat_katai_kg cannot exceed wheat received' });
+    }
   }
 
   const client = await getClient();
   try {
     await client.query('BEGIN');
     const orderNo = `PEESAI-${Date.now().toString().slice(-6)}`;
-    const totalCharges = wheat * rate;
-    const katai = payment_type === 'Wheat_Katai' ? (Number(wheat_katai_kg) || (wheat * 0.05)) : 0;
+    const totalCharges = Math.round(wheat * rate * 100) / 100;
     const flourDelivered = Math.max(0, wheat - katai);
 
     // If payment by Wheat Katai, add katai wheat to mill's raw wheat stock!
@@ -243,7 +275,7 @@ chakkiRouter.post('/peesai', async (req, res) => {
     const order = await client.query(
       `INSERT INTO chakki_peesai_orders (tenant_id, order_no, customer_name, customer_phone, wheat_received_kg, peesai_rate_per_kg, total_charges, payment_type, wheat_katai_kg, flour_delivered_kg, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Delivered') RETURNING *`,
-      [tid, orderNo, customer_name || 'Walk-in Customer', customer_phone || null, wheat, rate, totalCharges, payment_type || 'Cash', katai, flourDelivered]
+      [tid, orderNo, customer_name || 'Walk-in Customer', customer_phone || null, wheat, rate, totalCharges, payType, katai, flourDelivered]
     );
 
     await client.query('COMMIT');
