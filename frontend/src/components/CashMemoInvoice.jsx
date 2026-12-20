@@ -1,5 +1,6 @@
 import { fmtRs, getCurrencySymbol, assetUrl } from '../api';
-import { logoScaleFromSettings, scaledLogoDims } from '../utils/logo.js';
+import { scaledLogoDims } from '../utils/logo.js';
+import { resolveSlipHeader, brandNameFontPx, headerAlignClasses } from '../utils/slipHeader.js';
 
 /**
  * DEFAULT CONFIGURATION PRESETS FOR DIFFERENT BUSINESS TYPES
@@ -213,9 +214,11 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
   const sects = cfg.sections || CASHMEMO_PRESETS.wholesale.sections;
 
   const s = sale;
-  const logoPath = store?.store_logo || store?.logo_url || store?.school_logo || store?.logo || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_logo'));
-  const showLogo = store?.logo_enabled !== false && !!logoPath;
-  const logoDims = scaledLogoDims(120, 48, logoScaleFromSettings(store));
+  const slipHeader = resolveSlipHeader(store);
+  const logoPath = slipHeader.logoPath;
+  const showLogo = slipHeader.showLogo;
+  const logoDims = scaledLogoDims(120, 48, slipHeader.logoScale);
+  const alignCls = headerAlignClasses(slipHeader.align);
 
   const distributorName = store?.store_name || store?.distributor_name || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_name')) || 'Shopigo Store';
   const distributorAddress = store?.store_address || store?.distributor_address || (typeof window !== 'undefined' && localStorage.getItem('shopigo_store_address')) || '';
@@ -335,6 +338,21 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
         }
       `}</style>
 
+      {/* SLIP HEADER: custom image banner (mode: custom_image) */}
+      {slipHeader.showCustomImage && (
+        <div className={`flex ${alignCls.row} pb-2`}>
+          <img
+            src={assetUrl(slipHeader.customImage)}
+            alt="Header"
+            className="object-contain"
+            style={{
+              height: Math.round(64 * (slipHeader.customImageScale / 100)),
+              maxWidth: Math.min(720, Math.round(480 * (slipHeader.customImageScale / 100))),
+            }}
+          />
+        </div>
+      )}
+
       {/* DOCUMENT TITLE */}
       <div className="text-center py-2 relative">
         <h1 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-black">
@@ -357,7 +375,15 @@ export default function CashMemoInvoice({ sale, store, configOverride, isPreview
             <>
               <div className="grid grid-cols-[130px_1fr] gap-1">
                 <span className="font-bold text-gray-800">Distributor Name:</span>
-                <span className="font-extrabold uppercase text-black">{distributorName}</span>
+                <span
+                  className="uppercase text-black"
+                  style={{
+                    fontSize: brandNameFontPx(11, slipHeader.brandNameScale),
+                    fontWeight: slipHeader.brandBold ? 800 : 600,
+                  }}
+                >
+                  {distributorName}
+                </span>
               </div>
               <div className="grid grid-cols-[130px_1fr] gap-1">
                 <span className="font-bold text-gray-800">Distributor Address:</span>
