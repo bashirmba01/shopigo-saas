@@ -25,6 +25,8 @@ import appointmentRoutes from './routes/appointments.js';
 import batchRoutes from './routes/batches.js';
 import serialRoutes from './routes/serials.js';
 import reportRoutes from './routes/reports.js';
+import loyaltyRoutes from './routes/loyalty.js';
+import shiftRoutes from './routes/shifts.js';
 import auditRoutes from './routes/audit.js';
 import daycloseRoutes from './routes/dayclose.js';
 import backupRoutes from './routes/backup.js';
@@ -152,6 +154,8 @@ app.use('/api/appointments', appointmentRoutes);
 app.use('/api/batches', batchRoutes);
 app.use('/api/serials', serialRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/loyalty', loyaltyRoutes);
+app.use('/api/shifts', shiftRoutes);
 app.use('/api', auditRoutes); // GET /api/audit
 app.use('/api/day-close', daycloseRoutes);
 app.use('/api/backup', backupRoutes);
