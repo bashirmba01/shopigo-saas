@@ -222,6 +222,21 @@ export const SAMPLE_PRODUCTS = [
     batch_no: 'DST-SRF-402', expiry_date: futureMonth(11), is_active: true, created_at: daysAgoISO(5),
   },
 
+  {
+    id: 'prd_dst_3', name: 'Cooking Oil 5L DSR Pack (4x)', name_ur: 'کوکنگ آئل 5 لیٹر ڈی ایس آر پیک', sku: 'DST-003', barcode: '890000000073',
+    category: 'Wholesale Cartons', pack: 'distribution', unit: 'carton', secondary_unit: 'Pallet (12 Ctn)', unit_conversion: 12,
+    purchase_rate: 9800, sale_rate: 10450, wholesale_rate: 10150, distributor_rate: 9950, wholesale_min_qty: 3, mrp: 10800,
+    stock_qty: 26, min_stock: 5, warehouse_stocks: { wh_shop: 6, wh_godown: 14, wh_van: 6 },
+    batch_no: 'DST-OIL-118', expiry_date: futureMonth(9), is_active: true, created_at: daysAgoISO(4),
+  },
+  {
+    id: 'prd_dst_4', name: 'Biscuit Family Pack Master Carton (24x)', name_ur: 'بسکٹ فیملی پیک ماسٹر کارٹن', sku: 'DST-004', barcode: '890000000074',
+    category: 'Wholesale Cartons', pack: 'distribution', unit: 'carton', secondary_unit: 'Pallet (18 Ctn)', unit_conversion: 18,
+    purchase_rate: 5400, sale_rate: 5900, wholesale_rate: 5650, distributor_rate: 5500, wholesale_min_qty: 4, mrp: 6200,
+    stock_qty: 34, min_stock: 6, warehouse_stocks: { wh_shop: 8, wh_godown: 18, wh_van: 8 },
+    batch_no: 'DST-BSC-220', expiry_date: futureMonth(5), is_active: true, created_at: daysAgoISO(3),
+  },
+
   // Electronics / Mobile / Solar (IMEI & Warranty Serial Tracking)
   {
     id: 'prd_elc_1', name: 'Samsung Galaxy A15 128GB', name_ur: 'سام سنگ گلیکسی A15 موبائل', sku: 'ELC-001', barcode: '890000000081',
@@ -238,6 +253,43 @@ export const SAMPLE_PRODUCTS = [
     stock_qty: 2, min_stock: 1, warehouse_stocks: { wh_shop: 1, wh_godown: 1, wh_van: 0 },
     track_serial: true, warranty_months: 24,
     is_active: true, created_at: daysAgoISO(4),
+  },
+  {
+    id: 'prd_elc_3', name: 'Fast Charger 25W USB-C', name_ur: 'فاسٹ چارجر 25 واٹ', sku: 'ELC-003', barcode: '890000000083',
+    category: 'Accessories', pack: 'electronics', unit: 'pcs', secondary_unit: 'Box (20x)', unit_conversion: 20,
+    purchase_rate: 850, sale_rate: 1250, wholesale_rate: 1050, distributor_rate: 980, wholesale_min_qty: 10, mrp: 1400,
+    stock_qty: 60, min_stock: 10, warehouse_stocks: { wh_shop: 35, wh_godown: 25, wh_van: 0 },
+    is_active: true, created_at: daysAgoISO(3),
+  },
+
+  // Services & Salon (service items — no stock deduction)
+  {
+    id: 'prd_svc_1', name: 'Haircut & Styling', name_ur: 'بال کٹائی و اسٹائلنگ', sku: 'SVC-001', barcode: '890000000091',
+    category: 'Salon Services', pack: 'services', unit: 'service', secondary_unit: '', unit_conversion: 1,
+    purchase_rate: 0, sale_rate: 500, wholesale_rate: 500, distributor_rate: 500, wholesale_min_qty: 1, mrp: 500,
+    stock_qty: 0, is_service: true, min_stock: 0, warehouse_stocks: { wh_shop: 0, wh_godown: 0, wh_van: 0 },
+    is_active: true, created_at: daysAgoISO(3),
+  },
+  {
+    id: 'prd_svc_2', name: 'Beard Trim & Shave', name_ur: 'داڑھی تراش و شیو', sku: 'SVC-002', barcode: '890000000092',
+    category: 'Salon Services', pack: 'services', unit: 'service', secondary_unit: '', unit_conversion: 1,
+    purchase_rate: 0, sale_rate: 300, wholesale_rate: 300, distributor_rate: 300, wholesale_min_qty: 1, mrp: 300,
+    stock_qty: 0, is_service: true, min_stock: 0, warehouse_stocks: { wh_shop: 0, wh_godown: 0, wh_van: 0 },
+    is_active: true, created_at: daysAgoISO(3),
+  },
+  {
+    id: 'prd_svc_3', name: 'Facial Treatment', name_ur: 'فیشل ٹریٹمنٹ', sku: 'SVC-003', barcode: '890000000093',
+    category: 'Salon Services', pack: 'services', unit: 'service', secondary_unit: '', unit_conversion: 1,
+    purchase_rate: 400, sale_rate: 1500, wholesale_rate: 1500, distributor_rate: 1500, wholesale_min_qty: 1, mrp: 1500,
+    stock_qty: 0, is_service: true, min_stock: 0, warehouse_stocks: { wh_shop: 0, wh_godown: 0, wh_van: 0 },
+    is_active: true, created_at: daysAgoISO(2),
+  },
+  {
+    id: 'prd_svc_4', name: 'Workshop Labor (per job)', name_ur: 'ورکشاپ مزدوری فی کام', sku: 'SVC-004', barcode: '890000000094',
+    category: 'Workshop Services', pack: 'services', unit: 'job', secondary_unit: '', unit_conversion: 1,
+    purchase_rate: 0, sale_rate: 1000, wholesale_rate: 1000, distributor_rate: 1000, wholesale_min_qty: 1, mrp: 1000,
+    stock_qty: 0, is_service: true, min_stock: 0, warehouse_stocks: { wh_shop: 0, wh_godown: 0, wh_van: 0 },
+    is_active: true, created_at: daysAgoISO(2),
   },
 ];
 
@@ -341,5 +393,10 @@ export const SAMPLE_CATEGORIES = [
   { name: 'Sanitary & Pipes', name_ur: 'سینیٹری و پائپس', icon: '🚿', pack: 'hardware', sort_order: 2 },
   { name: 'Paints & Chemicals', name_ur: 'پینٹ و کیمیکلز', icon: '🎨', pack: 'hardware', sort_order: 3 },
   { name: 'Wholesale Cartons', name_ur: 'ہول سیل کارٹن', icon: '📦', pack: 'distribution', sort_order: 1 },
-  { name: 'Electronics & Mobiles', name_ur: 'الیکٹرانکس و موبائل', icon: '📱', pack: 'electronics', sort_order: 10 },
+  { name: 'Electronics & Mobiles', name_ur: 'الیکٹرانکس و موبائل', icon: '📱', pack: 'electronics', sort_order: 1 },
+  { name: 'Solar & Inverters', name_ur: 'سولر و انورٹرز', icon: '☀️', pack: 'electronics', sort_order: 2 },
+  { name: 'Accessories', name_ur: 'موبائل لوازمات', icon: '🎧', pack: 'electronics', sort_order: 3 },
+  { name: 'Salon Services', name_ur: 'سیلون سروسز', icon: '💇', pack: 'services', sort_order: 1 },
+  { name: 'Workshop Services', name_ur: 'ورکشاپ سروسز', icon: '🛠️', pack: 'services', sort_order: 2 },
+  { name: 'Clinic Services', name_ur: 'کلینک سروسز', icon: '🩺', pack: 'services', sort_order: 3 },
 ];
