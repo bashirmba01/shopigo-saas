@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  PieChart, Pie, Cell, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
-} from 'recharts';
+
+// Charts live in their own chunk (recharts) so KPI cards paint first.
+const PaymentSplitChart = lazy(() =>
+  import('../components/DashboardCharts').then((m) => ({ default: m.PaymentSplitChart }))
+);
+const TopProductsChart = lazy(() =>
+  import('../components/DashboardCharts').then((m) => ({ default: m.TopProductsChart }))
+);
 import { api, dashboardApi, productsApi, fmtRs, fmtDate } from '../api';
 import { useLang } from '../lang';
 import { useTheme } from '../theme';
 import { useToast } from '../toast';
 import { liveSyncService } from '../services/liveSyncService';
-import { CardSkeleton, StatCard, StockDot, ChartTooltip, cx } from '../components/ui';
+import { CardSkeleton, Skeleton, StatCard, StockDot, cx } from '../components/ui';
 import {
   IconTrend, IconReceipt, IconCash, IconAlert, IconBox, IconPOS, IconUsers, IconTruck,
 } from '../components/icons';
@@ -23,6 +28,7 @@ function fmtDayLabel(iso) {
 
 const PIE_COLORS_DARK = ['#10B981', '#60A5FA', '#F59E0B', '#A78BFA', '#94A3B8'];
 const PIE_COLORS_LIGHT = ['#047857', '#2563EB', '#B45309', '#7C3AED', '#64748B'];
+// (legend swatches only — chart fills live in DashboardCharts)
 const REFRESH_MS = 30000;
 
 // Tiny inline sparkline for KPI cards (real trend data only — flat line
@@ -346,7 +352,6 @@ export default function Dashboard() {
   const avgPeriodBill = totalPeriodOrders > 0 ? Math.round(totalPeriodRevenue / totalPeriodOrders) : 0;
   const peakPoint = points[maxIdx] || points[0];
 
-  const axisTick = { fill: dark ? '#9ca3af' : '#6b7280', fontSize: 12 };
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
   if (loading) {
@@ -1291,33 +1296,9 @@ export default function Dashboard() {
                 </div>
               ) : (
               <div className="h-56">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={chartPaymentSplit}
-                      dataKey="total"
-                      nameKey="method"
-                      innerRadius="55%"
-                      outerRadius="85%"
-                      paddingAngle={3}
-                      strokeWidth={0}
-                      animationDuration={800}
-                      animationEasing="ease-out"
-                    >
-                      {chartPaymentSplit.map((_, i) => (
-                        <Cell key={i} fill={(dark ? PIE_COLORS_DARK : PIE_COLORS_LIGHT)[i % PIE_COLORS_DARK.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      content={
-                        <ChartTooltip
-                          format={(v) => fmtRs(v)}
-                          labelFormat={(m) => String(m || '').toUpperCase()}
-                        />
-                      }
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
+                <Suspense fallback={<Skeleton className="h-full w-full" />}>
+                  <PaymentSplitChart data={chartPaymentSplit} dark={dark} />
+                </Suspense>
               </div>
               )}
 
@@ -1438,23 +1419,9 @@ export default function Dashboard() {
                 </div>
               ) : (
               <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartTopProducts} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 8 }}>
-                    <defs>
-                      <linearGradient id="barFill" x1="0" y1="0" x2="1" y2="0">
-                        <stop offset="0%" stopColor={dark ? '#10B981' : '#059669'} stopOpacity={0.7} />
-                        <stop offset="100%" stopColor="#059669" stopOpacity={1} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke={dark ? '#ffffff14' : '#e5e7eb'} horizontal={false} />
-                    <XAxis type="number" tick={axisTick} tickLine={false} axisLine={false} />
-                    <YAxis type="category" dataKey="name" tick={axisTick} tickLine={false} axisLine={false} width={isNarrow ? 78 : 110} tickFormatter={(v) => (isNarrow && String(v).length > 11 ? `${String(v).slice(0, 10)}…` : v)} />
-                    <Tooltip
-                      content={<ChartTooltip format={(v) => `${v} ${t('dash.sold')}`} />}
-                    />
-                    <Bar dataKey="qty" fill="url(#barFill)" radius={[0, 6, 6, 0]} barSize={18} animationDuration={800} animationEasing="ease-out" />
-                  </BarChart>
-                </ResponsiveContainer>
+                <Suspense fallback={<Skeleton className="h-full w-full" />}>
+                  <TopProductsChart data={chartTopProducts} dark={dark} isNarrow={isNarrow} soldLabel={t('dash.sold')} />
+                </Suspense>
               </div>
               )}
             </div>
