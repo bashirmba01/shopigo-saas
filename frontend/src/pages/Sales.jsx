@@ -386,7 +386,7 @@ export default function Sales() {
               type="button"
               onClick={() => setSalesTab(id)}
               className={cx(
-                'px-4 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer',
+                'px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-extrabold border transition cursor-pointer',
                 salesTab === id
                   ? 'bg-emerald-600 text-white border-emerald-500 shadow-md'
                   : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 hover:border-emerald-500'
