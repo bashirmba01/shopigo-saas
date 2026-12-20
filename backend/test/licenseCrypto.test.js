@@ -7,8 +7,16 @@ const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 process.env.LICENSE_PUBLIC_KEY = publicKey.export({ type: 'spki', format: 'pem' });
 delete process.env.ALLOW_LEGACY_LICENSE_KEYS;
 
-const { verifyLicenseKeyV2, isV2Key, legacyEnabled, verifyLegacyKey, licenseKeyHash, maskLicenseKey } =
-  await import('../src/licenseCrypto.js');
+const {
+  verifyLicenseKeyV2,
+  isV2Key,
+  legacyEnabled,
+  verifyLegacyKey,
+  licenseKeyHash,
+  maskLicenseKey,
+  licensePublicKey,
+  BAKED_LICENSE_PUBLIC_KEY,
+} = await import('../src/licenseCrypto.js');
 
 function sign(payload) {
   // Same convention as scripts/sign-license.mjs: sign the base64url text.
@@ -49,6 +57,44 @@ test('legacy keys are disabled unless explicitly enabled', () => {
   assert.equal(legacyEnabled(), false);
   // Even a structurally plausible legacy key must not verify by default.
   assert.equal(verifyLegacyKey('MBA-SHP-FFFF-0102-ABCD1234-000000').ok, false);
+});
+
+test('baked production public key parses as Ed25519 and is the default', () => {
+  const saved = process.env.LICENSE_PUBLIC_KEY;
+  try {
+    delete process.env.LICENSE_PUBLIC_KEY;
+    const pem = licensePublicKey();
+    assert.equal(pem, BAKED_LICENSE_PUBLIC_KEY);
+    const keyObj = crypto.createPublicKey(pem);
+    assert.equal(keyObj.asymmetricKeyType, 'ed25519');
+  } finally {
+    process.env.LICENSE_PUBLIC_KEY = saved;
+  }
+});
+
+test('keys signed by another private key are rejected under the baked default', () => {
+  const saved = process.env.LICENSE_PUBLIC_KEY;
+  try {
+    delete process.env.LICENSE_PUBLIC_KEY;
+    // Signed by this file's throwaway keypair — not the production key.
+    const key = sign({ v: 2, code: 'SHP', exp: null, counters: 1, hwid: 'ABCD1234', iat: 1 });
+    assert.equal(verifyLicenseKeyV2(key, 'ABCD1234').reason, 'invalid_signature');
+  } finally {
+    process.env.LICENSE_PUBLIC_KEY = saved;
+  }
+});
+
+test('env override wins over the baked key; foreign signatures still rejected', () => {
+  const other = crypto.generateKeyPairSync('ed25519');
+  const payloadB64 = Buffer.from(
+    JSON.stringify({ v: 2, code: 'SHP', exp: null, counters: 1, hwid: 'ABCD1234', iat: 1 }),
+    'utf8'
+  ).toString('base64url');
+  const foreignSig = crypto.sign(null, Buffer.from(payloadB64, 'utf8'), other.privateKey);
+  const foreignKey = `MBA2.${payloadB64}.${foreignSig.toString('base64url')}`;
+  // Env is set to this file's throwaway public key (top of file).
+  assert.equal(verifyLicenseKeyV2(foreignKey, 'ABCD1234').reason, 'invalid_signature');
+  assert.equal(licensePublicKey(), process.env.LICENSE_PUBLIC_KEY);
 });
 
 test('key hashing and masking never expose the key', () => {
