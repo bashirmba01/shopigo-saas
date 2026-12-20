@@ -787,7 +787,7 @@ export default function POS() {
   const saveQuickCustomer = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (!newCustForm.name.trim()) {
-      toast.error(lang === 'ur' ? 'گاہک کا نام درج کریں' : 'Customer name is required');
+      toast.error(lang === 'ur' ? 'گاہک کا نام درج کریں' : lang === 'ur-roman' ? 'Gahak ka naam likhein' : 'Customer name is required');
       return;
     }
     setSavingCust(true);
@@ -808,7 +808,7 @@ export default function POS() {
       await db.customers.put(res).catch(() => {});
       setNewCustomerModal(false);
       setNewCustForm({ name: '', phone: '', address: '', credit_limit: '50000' });
-      toast.success(lang === 'ur' ? `گاہک "${res.name}" شامل ہو گیا` : `Customer "${res.name}" added`);
+      toast.success(lang === 'ur' ? `گاہک "${res.name}" شامل ہو گیا` : lang === 'ur-roman' ? `Gahak "${res.name}" add ho gaya` : `Customer "${res.name}" added`);
     } catch (err) {
       toast.error(err.message || 'Failed to add customer');
     } finally {
@@ -1171,7 +1171,7 @@ export default function POS() {
           setCart([]);
           setDiscount(0);
           clearPromo();
-          toast.success(lang === 'ur' ? 'مینیجر منظوری کے بعد بل صاف کر دیا گیا' : 'Bill voided with manager authorization');
+          toast.success(lang === 'ur' ? 'مینیجر منظوری کے بعد بل صاف کر دیا گیا' : lang === 'ur-roman' ? 'Manager ki manzoori ke baad bill saaf ho gaya' : 'Bill voided with manager authorization');
         }
       });
     }
@@ -1186,7 +1186,7 @@ export default function POS() {
         onSuccess: (approvalToken) => {
           setManagerApprovalToken(approvalToken || null);
           setDiscount(num);
-          toast.success(lang === 'ur' ? 'مینیجر رعایت منظور ہو گئی' : 'Discount approved by manager');
+          toast.success(lang === 'ur' ? 'مینیجر رعایت منظور ہو گئی' : lang === 'ur-roman' ? 'Manager ne riayat manzoor kar di' : 'Discount approved by manager');
         }
       });
     } else {
@@ -1434,7 +1434,7 @@ export default function POS() {
     setDiscount(0);
     clearPromo();
     setCustomer('');
-    toast.success(lang === 'ur' ? `🎫 ٹوکن سلپ #${tokenNo} جاری ہو گئی!` : `🎫 Counter Token #${tokenNo} Issued!`);
+    toast.success(lang === 'ur' ? `🎫 ٹوکن سلپ #${tokenNo} جاری ہو گئی!` : lang === 'ur-roman' ? `🎫 Token #${tokenNo} jari ho gaya!` : `🎫 Counter Token #${tokenNo} Issued!`);
   };
 
   const loadTokenToCashier = (slip) => {
@@ -1443,7 +1443,7 @@ export default function POS() {
     setDiscount(slip.discount || 0);
     setActiveToken(slip.tokenNo);
     setPendingTokensOpen(false);
-    toast.success(lang === 'ur' ? `ٹوکن #${slip.tokenNo} کیشئر ڈیسک پر لوڈ ہو گیا` : `Token #${slip.tokenNo} loaded to Cashier Desk`);
+    toast.success(lang === 'ur' ? `ٹوکن #${slip.tokenNo} کیشئر ڈیسک پر لوڈ ہو گیا` : lang === 'ur-roman' ? `Token #${slip.tokenNo} Cashier Desk par load ho gaya` : `Token #${slip.tokenNo} loaded to Cashier Desk`);
   };
 
   const handleQuickTokenLoad = (raw) => {
@@ -1454,7 +1454,7 @@ export default function POS() {
       loadTokenToCashier(found);
       setTokenSearch('');
     } else {
-      toast.error(lang === 'ur' ? `ٹوکن #${raw} نہیں ملا` : `Token #${raw} not found in pending queue`);
+      toast.error(lang === 'ur' ? `ٹوکن #${raw} نہیں ملا` : lang === 'ur-roman' ? `Token #${raw} pending me nahi mila` : `Token #${raw} not found in pending queue`);
     }
   };
 
@@ -1988,7 +1988,7 @@ export default function POS() {
             )}
           >
             <span>🛒</span>
-            <span className={fontCls}>{lang === 'ur' ? 'کاؤنٹر کلرک (ٹوکن)' : 'Counter Clerk (Token Slip)'}</span>
+            <span className={fontCls}>{lang === 'ur' ? 'کاؤنٹر کلرک (ٹوکن)' : lang === 'ur-roman' ? 'Counter Clerk (Token)' : 'Counter Clerk (Token Slip)'}</span>
           </button>
           <button
             type="button"
@@ -2001,7 +2001,7 @@ export default function POS() {
             )}
           >
             <span>💰</span>
-            <span className={fontCls}>{lang === 'ur' ? 'مین کیشئر / ایڈمن ڈیسک' : 'Cashier Desk (Collect & Pay)'}</span>
+            <span className={fontCls}>{lang === 'ur' ? 'مین کیشئر / ایڈمن ڈیسک' : lang === 'ur-roman' ? 'Cashier Desk (Wasooli)' : 'Cashier Desk (Collect & Pay)'}</span>
             {pendingSlips.length > 0 && (
               <span className="w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center animate-pulse">
                 {pendingSlips.length}
@@ -2019,7 +2019,7 @@ export default function POS() {
             )}
           >
             <span>⚡</span>
-            <span className={fontCls}>{lang === 'ur' ? 'ایکسپریس آل ان ون' : 'Express Direct POS'}</span>
+            <span className={fontCls}>{lang === 'ur' ? 'ایکسپریس آل ان ون' : lang === 'ur-roman' ? 'Express Direct POS' : 'Express Direct POS'}</span>
           </button>
         </div>
 
@@ -2351,7 +2351,7 @@ export default function POS() {
                   setCustomer(e.target.value);
                   setSelectedCustomer(null);
                 }}
-                placeholder={lang === 'ur' ? 'یا گاہک کا نام ٹائپ کریں...' : 'Or enter custom customer name...'}
+                placeholder={lang === 'ur' ? 'یا گاہک کا نام ٹائپ کریں...' : lang === 'ur-roman' ? 'Ya gahak ka naam likhein...' : 'Or enter custom customer name...'}
                 className="!text-xs !min-h-[40px] !py-1"
               />
             )}
@@ -2686,7 +2686,7 @@ export default function POS() {
                 onClick={generateCounterSlip}
                 className="min-h-[48px] flex-1 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-3 text-sm font-black text-slate-950 shadow-lg cursor-pointer"
               >
-                🎫 {lang === 'ur' ? 'ٹوکن جاری کریں' : 'Issue Slip'}
+                🎫 {lang === 'ur' ? 'ٹوکن جاری کریں' : lang === 'ur-roman' ? 'Token Jari Karo' : 'Issue Slip'}
               </button>
             ) : (
               <button
@@ -2694,7 +2694,7 @@ export default function POS() {
                 onClick={() => openPay('cash')}
                 className="min-h-[48px] flex-1 rounded-xl bg-emerald-500 px-3 text-sm font-black text-slate-950 shadow-lg cursor-pointer"
               >
-                {lang === 'ur' ? 'ادائیگی کریں' : 'Checkout'}
+                {lang === 'ur' ? 'ادائیگی کریں' : lang === 'ur-roman' ? 'Checkout (Adaiygi)' : 'Checkout'}
               </button>
             )}
           </div>
@@ -2835,8 +2835,8 @@ export default function POS() {
                   )}
                 >
                   {redeemLoyalty
-                    ? (lang === 'ur' ? '✓ لاگو ہے (-' + fmtRs(loyaltyDisc) + ')' : '✓ Redeemed (-' + fmtRs(loyaltyDisc) + ')')
-                    : (lang === 'ur' ? 'پوائنٹس استعمال کریں' : 'Redeem Points')}
+                    ? (lang === 'ur' ? '✓ لاگو ہے (-' + fmtRs(loyaltyDisc) + ')' : lang === 'ur-roman' ? '✓ Lag gaya (-' + fmtRs(loyaltyDisc) + ')' : '✓ Redeemed (-' + fmtRs(loyaltyDisc) + ')')
+                    : (lang === 'ur' ? 'پوائنٹس استعمال کریں' : lang === 'ur-roman' ? 'Points istemal karo' : 'Redeem Points')}
                 </button>
               </div>
             )}
@@ -2846,7 +2846,7 @@ export default function POS() {
               {[
                 { id: 'cash', label: t('pos.cash'), icon: IconCash },
                 { id: 'card', label: t('pos.card'), icon: IconCard },
-                { id: 'credit', label: lang === 'ur' ? 'ادھار کھاتہ' : 'Khata', icon: IconReceipt },
+                { id: 'credit', label: lang === 'ur' ? 'ادھار کھاتہ' : lang === 'ur-roman' ? 'Khata (Udhar)' : 'Khata', icon: IconReceipt },
                 { id: 'split', label: t('pos.split'), icon: IconSplit },
               ].map((m) => (
                 <button
@@ -2885,7 +2885,7 @@ export default function POS() {
             <div className="p-3 mb-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-white/10 space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className={cx('text-xs font-bold text-slate-700 dark:text-slate-300', fontCls)}>
-                  {lang === 'ur' ? 'وصول رقم (Paid Amount):' : 'Amount Received (Paid):'}
+                  {lang === 'ur' ? 'وصول رقم (Paid Amount):' : lang === 'ur-roman' ? 'Wasool Raqam (Paid):' : 'Amount Received (Paid):'}
                 </label>
                 <div className="flex gap-1.5">
                   {payMethod !== 'split' && (<>
@@ -3092,7 +3092,7 @@ export default function POS() {
             ) : (
               <>
                 <Field label={payMethod === 'card'
-                  ? (lang === 'ur' ? 'کارڈ سے وصول رقم (Amount Charged):' : 'Card Amount Charged (Tendered):')
+                  ? (lang === 'ur' ? 'کارڈ سے وصول رقم (Amount Charged):' : lang === 'ur-roman' ? 'Card se wasool raqam:' : 'Card Amount Charged (Tendered):')
                   : (lang === 'ur' ? 'کسٹمر نے کیش دیا (Tendered Note / Amount):' : 'Cash Given by Customer (Tendered):')}>
                   <Input
                     value={tendered}
