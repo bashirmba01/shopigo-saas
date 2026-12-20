@@ -3,41 +3,42 @@ import { query } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
 import { computeKhataAgeing } from '../khataAgeing.js';
+import { businessTodayFor, businessDateSql, tenantTimezone, businessToday } from '../businessDate.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant);
 
-function todayRange() {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-  return { start, now: now.toISOString() };
-}
-
-function dateKey(iso) {
-  const d = new Date(iso);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+function addDaysKey(key, delta) {
+  const d = new Date(`${key}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
 }
 
 router.get('/stats', async (req, res) => {
   const tid = req.user.tenantId;
-  const { start, now } = todayRange();
+  const tz = await tenantTimezone({ query }, tid);
+  const todayKey = await businessTodayFor({ query }, tid);
+  const saleDate = businessDateSql('created_at', tz);
+  const live = 'COALESCE(voided, false) = false';
 
-  // Today's sales + transaction count
+  // Today's sales + transaction count (business day, voided excluded)
   const tr = await query(
-    'SELECT COALESCE(SUM(total),0) AS todaySales, COUNT(*) AS transactions FROM sales WHERE tenant_id = $1 AND created_at >= $2 AND created_at <= $3',
-    [tid, start, now]
+    `SELECT COALESCE(SUM(total),0) AS todaySales, COUNT(*) AS transactions FROM sales WHERE tenant_id = $1 AND ${live} AND ${saleDate} = $2`,
+    [tid, todayKey]
   );
   const today = tr.rows[0];
   const todaySales = Number(today.todaysales) || 0;
   const transactions = Number(today.transactions) || 0;
   const avgBill = transactions > 0 ? todaySales / transactions : 0;
 
-  // Low-stock count: stock at or below min_stock (min_stock > 0), counted
-  // per product and per variant so one empty size/weight variant alerts
-  // even when the product total looks healthy.
+  // Low-stock count: per-variant alerts survive (one empty size/weight
+  // variant alerts even when the product total looks healthy) without
+  // double-counting: products WITH variants contribute only their low
+  // variants; products without variants contribute themselves.
   const lpr = await query(
-    'SELECT COUNT(*) AS c FROM products WHERE tenant_id = $1 AND is_active = true AND min_stock > 0 AND stock_qty <= min_stock',
+    `SELECT COUNT(*) AS c FROM products p
+     WHERE p.tenant_id = $1 AND p.is_active = true AND p.min_stock > 0 AND p.stock_qty <= p.min_stock
+       AND NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.tenant_id = $1 AND v.product_id = p.id)`,
     [tid]
   );
   const lowProducts = Number(lpr.rows[0].c) || 0;
@@ -48,32 +49,30 @@ router.get('/stats', async (req, res) => {
     [tid]
   );
   const lowVariants = Number(lvr.rows[0].c) || 0;
+  const lowStockCount = lowProducts + lowVariants;
 
-  // Trend: last 30 days totals (fills missing days with 0); `trend`
-  // keeps the last-7 slice for older clients, `trend30` is the full range.
+  // Trend: last 30 business days totals (fills missing days with 0).
   const days = [];
   for (let i = 29; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    d.setHours(0, 0, 0, 0);
-    const dayStart = d.toISOString();
-    const next = new Date(d);
-    next.setDate(next.getDate() + 1);
-    days.push({ date: dateKey(dayStart), start: dayStart, end: next.toISOString(), total: 0, count: 0 });
+    days.push({ date: addDaysKey(todayKey, -i), total: 0, count: 0 });
   }
-  const sr = await query('SELECT created_at, total FROM sales WHERE tenant_id = $1 AND created_at >= $2', [tid, days[0].start]);
+  const sr = await query(
+    `SELECT ${saleDate} AS d, COALESCE(SUM(total),0) AS t, COUNT(*) AS c FROM sales WHERE tenant_id = $1 AND ${live} AND ${saleDate} >= $2 GROUP BY d`,
+    [tid, days[0].date]
+  );
   for (const r of sr.rows) {
-    const key = dateKey(r.created_at);
+    const key = String(r.d).slice(0, 10);
     const bucket = days.find((d) => d.date === key);
-    if (bucket) { bucket.total += Number(r.total) || 0; bucket.count += 1; }
+    if (bucket) { bucket.total += Number(r.t) || 0; bucket.count += Number(r.c) || 0; }
   }
   const trend30 = days.map(({ date, total, count }) => ({ date, total, count }));
   const trend = trend30.slice(-7);
 
-  // Top 5 products by qty sold (all time)
+  // Top 5 products by qty sold (all time, voided sales excluded)
   const tpr = await query(
     `SELECT p.name AS name, SUM(si.qty) AS qty
      FROM sale_items si JOIN products p ON p.id = si.product_id AND p.tenant_id = $1
+     JOIN sales s ON s.id = si.sale_id AND s.tenant_id = $1 AND COALESCE(s.voided, false) = false
      WHERE si.tenant_id = $1
      GROUP BY si.product_id, p.name ORDER BY qty DESC LIMIT 5`,
     [tid]
@@ -86,14 +85,16 @@ router.get('/stats', async (req, res) => {
   let paymentSplit = [];
   try {
     const psr = await query(
-      'SELECT method, SUM(amount) AS total FROM sale_payments WHERE tenant_id = $1 GROUP BY method',
+      `SELECT sp.method, SUM(sp.amount) AS total FROM sale_payments sp
+       JOIN sales s ON s.id = sp.sale_id AND s.tenant_id = $1 AND COALESCE(s.voided, false) = false
+       WHERE sp.tenant_id = $1 GROUP BY sp.method`,
       [tid]
     );
     paymentSplit = psr.rows.map((r) => ({ method: r.method, total: Number(r.total) || 0 }));
   } catch { paymentSplit = []; }
   if (!paymentSplit.length) {
     const psr = await query(
-      'SELECT payment_method AS method, SUM(total) AS total FROM sales WHERE tenant_id = $1 GROUP BY payment_method',
+      'SELECT payment_method AS method, SUM(total) AS total FROM sales WHERE tenant_id = $1 AND COALESCE(voided, false) = false GROUP BY payment_method',
       [tid]
     );
     paymentSplit = psr.rows.map((r) => ({ method: r.method, total: Number(r.total) || 0 }));
@@ -119,12 +120,13 @@ router.get('/stats', async (req, res) => {
   const hourly = Array.from({ length: 24 }, (_, h) => ({ hour: h, total: 0, count: 0 }));
   try {
     const hr = await query(
-      'SELECT created_at, total FROM sales WHERE tenant_id = $1 AND created_at >= $2 AND created_at <= $3',
-      [tid, start, now]
+      `SELECT EXTRACT(HOUR FROM (created_at AT TIME ZONE '${tz}'))::int AS h, COALESCE(SUM(total),0) AS t, COUNT(*) AS c
+       FROM sales WHERE tenant_id = $1 AND ${live} AND ${saleDate} = $2 GROUP BY h`,
+      [tid, todayKey]
     );
     for (const r of hr.rows) {
-      const h = new Date(r.created_at).getHours();
-      if (h >= 0 && h < 24) { hourly[h].total += Number(r.total) || 0; hourly[h].count += 1; }
+      const h = Number(r.h);
+      if (h >= 0 && h < 24) { hourly[h].total += Number(r.t) || 0; hourly[h].count += Number(r.c) || 0; }
     }
   } catch { /* hourly stays zeroed */ }
 
@@ -132,7 +134,7 @@ router.get('/stats', async (req, res) => {
     todaySales,
     transactions,
     avgBill,
-    lowStockCount: lowProducts + lowVariants,
+    lowStockCount,
     trend,
     trend30,
     hourly,
