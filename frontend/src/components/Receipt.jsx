@@ -1,5 +1,6 @@
 import { fmtRs, assetUrl } from '../api';
-import { logoScaleFromSettings, scaledLogoDims } from '../utils/logo.js';
+import { scaledLogoDims } from '../utils/logo.js';
+import { resolveSlipHeader, brandNameFontPx, headerAlignClasses } from '../utils/slipHeader.js';
 import CashMemoInvoice from './CashMemoInvoice';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -35,25 +36,47 @@ export default function Receipt({ sale, store, format, configOverride }) {
   const lineSaved = (s.items || []).reduce((a, it) => a + (Number(it.line_discount) || 0), 0);
   const saved = lineSaved + (Number(s.discount) || 0) + (Number(s.promo_discount) || 0);
 
-  const logoPath = store?.store_logo || store?.logo_url || store?.school_logo || store?.logo || localStorage.getItem('shopigo_store_logo');
-  const showLogo = store?.logo_enabled !== false && !!logoPath;
-  const logoDims = scaledLogoDims(150, 48, logoScaleFromSettings(store));
+  const slipHeader = resolveSlipHeader(store);
+  const logoDims = scaledLogoDims(150, 48, slipHeader.logoScale);
+  const headerImageWidth = Math.min(300, Math.round(260 * (slipHeader.customImageScale / 100)));
+  const headerImageHeight = Math.round(84 * (slipHeader.customImageScale / 100));
+  const alignCls = headerAlignClasses(slipHeader.align);
   const storeTitle = store?.store_name || store?.school_name || localStorage.getItem('shopigo_store_name') || 'Shopigo';
 
   return (
     <div id="receipt-print-area" className="receipt-80">
-      <div className="text-center">
-        {showLogo && (
-          <div className="flex justify-center mb-1.5">
+      <div className={alignCls.block}>
+        {slipHeader.showCustomImage && (
+          <div className={`flex ${alignCls.row} mb-1.5`}>
             <img
-              src={assetUrl(logoPath)}
+              src={assetUrl(slipHeader.customImage)}
+              alt="Header"
+              className="object-contain"
+              style={{ height: headerImageHeight, maxWidth: headerImageWidth }}
+            />
+          </div>
+        )}
+        {slipHeader.showLogo && (
+          <div className={`flex ${alignCls.row} mb-1.5`}>
+            <img
+              src={assetUrl(slipHeader.logoPath)}
               alt="Logo"
               className="object-contain"
               style={{ height: logoDims.height, maxWidth: logoDims.width }}
             />
           </div>
         )}
-        <div className="font-extrabold text-lg leading-tight">{storeTitle}</div>
+        {slipHeader.showBrandName && (
+          <div
+            className="leading-tight"
+            style={{
+              fontSize: brandNameFontPx(18, slipHeader.brandNameScale),
+              fontWeight: slipHeader.brandBold ? 800 : 600,
+            }}
+          >
+            {storeTitle}
+          </div>
+        )}
         {store?.school_name_ur && (
           <div className="text-xs font-urdu opacity-90 leading-tight mt-0.5">{store.school_name_ur}</div>
         )}
