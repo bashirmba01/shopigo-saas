@@ -16,6 +16,11 @@ import { PACK_REGISTRY } from '../utils/packs.js';
 import { seedPackCategories } from '../offline/cloudFallback';
 import { clampLogoScale, scaledLogoDims, LOGO_SCALE_STORAGE_KEY } from '../utils/logo.js';
 import {
+  resolveSidebarBg,
+  sidebarBgStyleVars,
+  SIDEBAR_BG_STORAGE_KEYS,
+} from '../utils/sidebarBg.js';
+import {
   IconDashboard, IconPOS, IconBox, IconReceipt, IconGear, IconSearch,
   IconGlobe, IconSun, IconMoon, IconLogout, IconUser,
   IconTruck, IconClipboard, IconUsers, IconCalendar, IconGrid,
@@ -150,6 +155,10 @@ export default function Shell() {
   const [storeName, setStoreName] = useState(() => localStorage.getItem('shopigo_store_name') || '');
   const [storeLogo, setStoreLogo] = useState(() => localStorage.getItem('shopigo_store_logo') || '');
   const [logoScale, setLogoScale] = useState(() => clampLogoScale(localStorage.getItem(LOGO_SCALE_STORAGE_KEY)));
+  const [sidebarBg, setSidebarBg] = useState(() => resolveSidebarBg(null, {
+    storeLogo: localStorage.getItem('shopigo_store_logo') || '',
+    storeName: localStorage.getItem('shopigo_store_name') || '',
+  }));
   const [showScanner, setShowScanner] = useState(false);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showSuiteMenu, setShowSuiteMenu] = useState(false);
@@ -215,6 +224,17 @@ export default function Shell() {
           setLogoScale(scale);
           localStorage.setItem(LOGO_SCALE_STORAGE_KEY, String(scale));
         }
+        // Sidebar background (Settings -> Appearance): resolve from the
+        // server settings and mirror to localStorage for instant paint.
+        const bg = resolveSidebarBg(s, {
+          storeLogo: s.logo_url || localStorage.getItem('shopigo_store_logo') || '',
+          storeName: s.store_name || localStorage.getItem('shopigo_store_name') || '',
+        });
+        setSidebarBg(bg);
+        localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.mode, bg.requestedMode);
+        localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.visibility, String(bg.visibility));
+        if (bg.customImage) localStorage.setItem(SIDEBAR_BG_STORAGE_KEYS.image, bg.customImage);
+        else if (Object.prototype.hasOwnProperty.call(s, 'sidebar_bg_image')) localStorage.removeItem(SIDEBAR_BG_STORAGE_KEYS.image);
         if (s.currency) {
           localStorage.setItem('shopigo_currency', s.currency);
         }
@@ -225,6 +245,10 @@ export default function Shell() {
       setStoreName(localStorage.getItem('shopigo_store_name') || '');
       setStoreLogo(localStorage.getItem('shopigo_store_logo') || '');
       setLogoScale(clampLogoScale(localStorage.getItem(LOGO_SCALE_STORAGE_KEY)));
+      setSidebarBg(resolveSidebarBg(null, {
+        storeLogo: localStorage.getItem('shopigo_store_logo') || '',
+        storeName: localStorage.getItem('shopigo_store_name') || '',
+      }));
     };
     const handlePackChange = (e) => {
       const raw = e.detail?.pack || localStorage.getItem('shopigo_active_pack');
@@ -272,6 +296,12 @@ export default function Shell() {
 
   const normalizedPack = normalizeShopigoPack(pack);
   const currentSuite = BUSINESS_SUITES.find((s) => s.pack === normalizedPack) || BUSINESS_SUITES[0];
+  const sidebarBgStyle = sidebarBgStyleVars(sidebarBg, assetUrl(sidebarBg.imageUrl));
+  const sidebarBrandWatermark = sidebarBg.showBrand ? (
+    <div className="sidebar-brand-watermark" style={{ opacity: sidebarBg.brandOpacity }} aria-hidden="true">
+      {sidebarBg.brandName}
+    </div>
+  ) : null;
 
   const handleSuiteSelect = async (suite) => {
     const np = normalizeShopigoPack(suite.pack);
@@ -310,7 +340,8 @@ export default function Shell() {
     <SearchCtx.Provider value={{ q, setQ }}>
       <div className="flex h-dvh overflow-hidden bg-bg dark:bg-[#0c1116] text-[#111418] dark:text-gray-100">
         {/* Desktop Sidebar */}
-        <aside className="hidden md:flex w-56 lg:w-64 shrink-0 sidebar-art preserve-dark dark flex-col select-none shadow-sm">
+        <aside className="hidden md:flex w-56 lg:w-64 shrink-0 sidebar-art preserve-dark dark flex-col select-none shadow-sm" data-sidebar-bg-mode={sidebarBg.effectiveMode} style={sidebarBgStyle}>
+          {sidebarBrandWatermark}
           <Logo storeName={storeName} storeLogo={storeLogo} logoScale={logoScale} currentSuite={currentSuite} lang={lang} />
           <nav className="flex-1 px-3 py-2.5 space-y-3 overflow-y-auto custom-scrollbar">
             {NAV_GROUPS.map((group, gi) => {
@@ -451,7 +482,8 @@ export default function Shell() {
               className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs"
               onClick={() => setMobileMenuOpen(false)}
             />
-            <aside className="relative z-10 w-72 max-w-[85vw] h-full sidebar-art preserve-dark dark flex flex-col shadow-2xl select-none">
+            <aside className="relative z-10 w-72 max-w-[85vw] h-full sidebar-art preserve-dark dark flex flex-col shadow-2xl select-none" data-sidebar-bg-mode={sidebarBg.effectiveMode} style={sidebarBgStyle}>
+              {sidebarBrandWatermark}
               <div className="sidebar-glass-strip flex items-center justify-between pe-2 border-b border-line dark:border-slate-800/80">
                 <div className="flex-1 min-w-0">
                   <Logo storeName={storeName} storeLogo={storeLogo} logoScale={logoScale} currentSuite={currentSuite} lang={lang} />
