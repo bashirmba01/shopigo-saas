@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { prepareSale } from '../src/saleService.js';
+import { prepareSale, insertSaleTx, resolveCatalogPrice, syncProductStockFromVariants } from '../src/saleService.js';
 
 // Minimal pg-client mock: dispatches on SQL text.
 function mockClient({ settings = {}, product, customer } = {}) {
