@@ -43,7 +43,9 @@
     "cust.totalDebit": "Total debit",
     "cust.totalCredit": "Total credit",
     "cust.generatedOn": "Generated on",
-    "cust.noLimit": "No limit set"
+    "cust.noLimit": "No limit set",
+    "cust.openingBalance": "Opening balance",
+    "cust.advance": "Advance (customer paid extra)"
   },
   "ur": {
     "cust.title": "گاہک",
@@ -88,7 +90,9 @@
     "cust.totalDebit": "کل ڈیبٹ",
     "cust.totalCredit": "کل کریڈٹ",
     "cust.generatedOn": "تاریخِ اجراء",
-    "cust.noLimit": "حد مقرر نہیں"
+    "cust.noLimit": "حد مقرر نہیں",
+    "cust.openingBalance": "ابتدائی بیلنس",
+    "cust.advance": "ایڈوانس (گاہک نے اضافی ادائیگی کی)"
   }
 } */
 
@@ -107,17 +111,39 @@ import { toWaNumber, waLink } from '../utils/waUtils';
 
 const EMPTY_FORM = { name: '', phone: '', address: '', credit_limit: '' };
 
+// Running balance reconciled against the customer's stored balance:
+// seeded/opening khata may have no (or partial) ledger rows, so the gap
+// becomes an explicit opening entry and the last running figure always
+// equals the balance shown in the list. Backend/fallback already send
+// an OPENING row in that case — don't double-count it.
+function reconcileLedger(customer, ledger, openingLabel) {
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const sorted = [...(ledger || [])].sort((a, b) =>
+    new Date(a.date || a.created_at) - new Date(b.date || b.created_at));
+  const hasOpening = sorted.some((e) => e.opening || e.ref === 'OPENING');
+  const ledgerNet = r2(sorted.reduce((s, e) => s + (Number(e.debit) || 0) - (Number(e.credit) || 0), 0));
+  const opening = hasOpening ? 0 : r2((Number(customer?.balance ?? customer?.current_balance ?? 0)) - ledgerNet);
+  let running = opening;
+  const rows = sorted.map((e) => {
+    running = r2(running + (Number(e.debit) || 0) - (Number(e.credit) || 0));
+    return { ...e, running };
+  });
+  if (opening !== 0) {
+    rows.unshift({
+      id: 'opening', date: customer?.created_at || null, ref: 'OPENING',
+      description: openingLabel, debit: opening > 0 ? opening : 0,
+      credit: opening < 0 ? -opening : 0, running: opening, opening: true,
+    });
+  }
+  return rows;
+}
+
 
 function StatementDoc({ customer, ledger, t }) {
-  const rows = useMemo(() => {
-    const sorted = [...ledger].sort((a, b) =>
-      new Date(a.date || a.created_at) - new Date(b.date || b.created_at));
-    let running = 0;
-    return sorted.map((e) => {
-      running += Number(e.debit || 0) - Number(e.credit || 0);
-      return { ...e, running };
-    });
-  }, [ledger]);
+  const rows = useMemo(
+    () => reconcileLedger(customer, ledger, t('cust.openingBalance')),
+    [customer, ledger, t]
+  );
   const totalDebit = rows.reduce((a, r) => a + Number(r.debit || 0), 0);
   const totalCredit = rows.reduce((a, r) => a + Number(r.credit || 0), 0);
   const balance = rows.length ? rows[rows.length - 1].running : Number(customer?.balance ?? 0);
@@ -449,21 +475,16 @@ export default function Customers() {
 
   const customer = detail?.customer;
   const ledger = detail?.ledger || [];
-  const ledgerRows = useMemo(() => {
-    const sorted = [...ledger].sort((a, b) =>
-      new Date(a.date || a.created_at) - new Date(b.date || b.created_at));
-    let running = 0;
-    return sorted.map((e) => {
-      running += Number(e.debit || 0) - Number(e.credit || 0);
-      return { ...e, running };
-    });
-  }, [ledger]);
+  const ledgerRows = useMemo(
+    () => reconcileLedger(customer, ledger, t('cust.openingBalance')),
+    [customer, ledger, t]
+  );
   const balance = ledgerRows.length
     ? ledgerRows[ledgerRows.length - 1].running
     : Number(customer?.balance ?? 0);
   const limit = Number(customer?.credit_limit ?? 0);
   const overLimit = limit > 0 && balance > limit;
-  const pct = limit > 0 ? Math.min(100, (balance / limit) * 100) : 0;
+  const pct = limit > 0 ? Math.max(0, Math.min(100, (balance / limit) * 100)) : 0;
 
   const whatsappStatement = () => {
     const lines = [
@@ -715,8 +736,8 @@ export default function Customers() {
             )}
 
             <div className="grid sm:grid-cols-3 gap-3">
-              <StatCard title={t('cust.balance')} value={balance} format={(v) => fmtRs(v)}
-                tone={overLimit ? 'red' : 'amber'} icon={<IconCash className="w-6 h-6" />} />
+              <StatCard title={balance < 0 ? t('cust.advance') : t('cust.balance')} value={balance < 0 ? -balance : balance} format={(v) => fmtRs(v)}
+                tone={overLimit ? 'red' : balance < 0 ? 'green' : 'amber'} icon={<IconCash className="w-6 h-6" />} />
               <StatCard title={t('cust.loyaltyPoints')} value={Number(customer?.loyalty_points ?? customer?.points ?? 0)}
                 format={(v) => fmtNum(Math.round(v))} icon={<IconCheck className="w-6 h-6" />} />
               <div className="card p-5">
