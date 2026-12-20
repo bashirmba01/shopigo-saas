@@ -638,6 +638,12 @@ export default function Settings() {
   // International / Global
   const [countryCode, setCountryCode] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_country_code')) || '');
   const [countryPhoneCode, setCountryPhoneCode] = useState(() => (typeof window !== 'undefined' && localStorage.getItem('shopigo_country_phone_code')) || '92');
+  // Loyalty points (keys consumed by POS + sale engines)
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
+  const [loyaltyRate, setLoyaltyRate] = useState('100');
+  const [loyaltyPointValue, setLoyaltyPointValue] = useState('1');
+  const [loyaltyMinRedeem, setLoyaltyMinRedeem] = useState('0');
+  const [loyaltyExpiryDays, setLoyaltyExpiryDays] = useState('0');
   // Backup
   const [autoBackup, setAutoBackup] = useState(true);
   const [backupCfg, setBackupCfg] = useState(() => autoBackupService.getConfig());
@@ -775,6 +781,11 @@ export default function Settings() {
           localStorage.setItem('shopigo_country_code', String(s.country_code));
         }
         setAutoBackup(s?.auto_backup !== false);
+        setLoyaltyEnabled(s?.loyalty_enabled !== 'false' && s?.loyalty_enabled !== false);
+        setLoyaltyRate(String(s?.loyalty_rate ?? '100'));
+        setLoyaltyPointValue(String(s?.loyalty_point_value ?? '1'));
+        setLoyaltyMinRedeem(String(s?.loyalty_min_redeem ?? '0'));
+        setLoyaltyExpiryDays(String(s?.loyalty_expiry_days ?? '0'));
         const p = normalizeShopigoPack(s?.business_pack || 'grocery');
         setPack(p);
         setPackPick(p);
@@ -889,6 +900,15 @@ export default function Settings() {
 
   const saveBusiness = (e) => {
     e.preventDefault();
+    const lRate = Number(loyaltyRate);
+    const lPointValue = Number(loyaltyPointValue);
+    const lMinRedeem = Number(loyaltyMinRedeem);
+    const lExpiryDays = Number(loyaltyExpiryDays);
+    if (!Number.isFinite(lRate) || lRate < 1 || !Number.isFinite(lPointValue) || lPointValue <= 0
+      || !Number.isFinite(lMinRedeem) || lMinRedeem < 0 || !Number.isFinite(lExpiryDays) || lExpiryDays < 0) {
+      toast.error(lang === 'ur' ? 'لائلٹی ترتیبات درست کریں: شرح کم از کم 1، پوائنٹ قیمت 0 سے زیادہ' : 'Fix loyalty settings: earn rate at least 1, point value above 0, minimums 0 or more');
+      return;
+    }
     const matchedModel = BUSINESS_MODELS.find((m) => m.id === businessModel);
     const targetPack = matchedModel?.pack || pack;
     localStorage.setItem('shopigo_business_model', businessModel);
@@ -920,6 +940,11 @@ export default function Settings() {
       card_surcharge: cardSurcharge.trim(),
       country_code: countryCode,
       country_phone_code: countryPhoneCode.trim() || '92',
+      loyalty_enabled: loyaltyEnabled ? 'true' : 'false',
+      loyalty_rate: Math.floor(lRate),
+      loyalty_point_value: lPointValue,
+      loyalty_min_redeem: Math.floor(lMinRedeem),
+      loyalty_expiry_days: Math.floor(lExpiryDays),
     });
     window.dispatchEvent(new CustomEvent('shopigo_settings_updated'));
     window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: targetPack, suiteId: businessModel } }));
@@ -1194,8 +1219,10 @@ export default function Settings() {
       setRenewOutcome(outcome.kind);
       toast.success(t(
         outcome.kind === 'already-pending' ? 'sub.requestAlreadyPending'
-          : outcome.kind === 'queued' ? 'sub.requestQueued'
-            : 'sub.requestSent'
+          : outcome.kind === 'queued-auth' ? 'sub.requestQueuedAuth'
+            : outcome.kind === 'queued-retry' ? 'sub.requestQueuedRetry'
+              : outcome.kind === 'queued' ? 'sub.requestQueued'
+                : 'sub.requestSent'
       ));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
@@ -2246,6 +2273,68 @@ export default function Settings() {
             </div>
           </div>
 
+          {/* Loyalty Points Settings */}
+          <div className="space-y-4 pb-6 border-b border-line dark:border-white/10">
+            <SectionTitle fontCls={fontCls}>
+              {lang === 'ur' ? 'لائلٹی پوائنٹس ترتیبات' : 'Loyalty Points Settings'}
+            </SectionTitle>
+            <Toggle
+              checked={loyaltyEnabled}
+              onChange={setLoyaltyEnabled}
+              label={lang === 'ur' ? 'لائلٹی پوائنٹس فعال کریں' : 'Enable loyalty points'}
+            />
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label={lang === 'ur' ? 'کمانے کی شرح (روپے فی پوائنٹ)' : 'Earn rate (Rs per point)'} hint={lang === 'ur' ? 'مثلاً 100 = ہر 100 روپے کی فروخت پر 1 پوائنٹ' : 'e.g. 100 = 1 point per Rs 100 sale'}>
+                <Input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={loyaltyRate}
+                  onChange={(e) => setLoyaltyRate(e.target.value)}
+                  disabled={!loyaltyEnabled}
+                  className="font-mono w-32 text-end"
+                  dir="ltr"
+                />
+              </Field>
+              <Field label={lang === 'ur' ? 'پوائنٹ کی قیمت (روپے)' : 'Point value (Rs)'} hint={lang === 'ur' ? 'چھڑانے پر 1 پوائنٹ = اتنے روپے رعایت' : '1 redeemed point = this many Rs discount'}>
+                <Input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={loyaltyPointValue}
+                  onChange={(e) => setLoyaltyPointValue(e.target.value)}
+                  disabled={!loyaltyEnabled}
+                  className="font-mono w-32 text-end"
+                  dir="ltr"
+                />
+              </Field>
+              <Field label={lang === 'ur' ? 'کم از کم چھڑانے کے پوائنٹس' : 'Minimum points to redeem'} hint={lang === 'ur' ? '0 = کوئی کم از کم حد نہیں' : '0 = no minimum'}>
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={loyaltyMinRedeem}
+                  onChange={(e) => setLoyaltyMinRedeem(e.target.value)}
+                  disabled={!loyaltyEnabled}
+                  className="font-mono w-32 text-end"
+                  dir="ltr"
+                />
+              </Field>
+              <Field label={lang === 'ur' ? 'پوائنٹس کی میعاد (دن)' : 'Points expiry (days)'} hint={lang === 'ur' ? '0 = پوائنٹس کبھی ختم نہیں ہوتے' : '0 = points never expire'}>
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={loyaltyExpiryDays}
+                  onChange={(e) => setLoyaltyExpiryDays(e.target.value)}
+                  disabled={!loyaltyEnabled}
+                  className="font-mono w-32 text-end"
+                  dir="ltr"
+                />
+              </Field>
+            </div>
+          </div>
+
           <Button type="submit" disabled={saving} className="!min-h-[48px] !text-base font-bold">
             {saving ? '…' : (lang === 'ur' ? 'تمام کاروباری ترتیبات محفوظ کریں' : t('set.save'))}
           </Button>
@@ -3002,8 +3091,10 @@ export default function Settings() {
             {renewOutcome ? (
               <AlertInline>{t(
                 renewOutcome === 'already-pending' ? 'sub.requestAlreadyPending'
-                  : renewOutcome === 'queued' ? 'sub.requestQueued'
-                    : 'sub.requestSent'
+                  : renewOutcome === 'queued-auth' ? 'sub.requestQueuedAuth'
+                    : renewOutcome === 'queued-retry' ? 'sub.requestQueuedRetry'
+                      : renewOutcome === 'queued' ? 'sub.requestQueued'
+                        : 'sub.requestSent'
               )}</AlertInline>
             ) : (
               <Button onClick={requestRenewal} disabled={subBusy}>
