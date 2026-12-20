@@ -1,5 +1,5 @@
 /* I18N-POS-ADD: {"en": {"pos.postTo": "Post to", "pos.chargeToTable": "Charge to table", "pos.chargeToRoom": "Charge to room", "pos.chargedTable": "Charged to table", "pos.chargedRoom": "Charged to room", "pos.selectTable": "Select table", "pos.selectRoom": "Select room", "pos.noTables": "No tables available", "pos.noRooms": "No occupied rooms"}, "ur": {"pos.postTo": "کھاتے میں ڈالیں", "pos.chargeToTable": "ٹیبل پر چارج", "pos.chargeToRoom": "کمرے پر چارج", "pos.chargedTable": "ٹیبل پر چارج کر دیا گیا", "pos.chargedRoom": "کمرے پر چارج کر دیا گیا", "pos.selectTable": "ٹیبل منتخب کریں", "pos.selectRoom": "کمرہ منتخب کریں", "pos.noTables": "کوئی ٹیبل دستیاب نہیں", "pos.noRooms": "کوئی مصروف کمرہ نہیں"}} */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { useLang } from '../lang';
 import { useToast } from '../toast';
@@ -21,6 +21,7 @@ import {
   IconCash, IconCard, IconSplit, IconCheck, IconBox, IconX, IconReceipt, IconPOS,
 } from '../components/icons';
 import ManagerPinModal from '../components/ManagerPinModal';
+import { useWindowedList } from '../utils/windowing';
 import {
   getProductPack,
   getCategoryPack,
@@ -328,7 +329,9 @@ export function isGroceryScaleProduct(p) {
 }
 
 // ---------------- Product tile ----------------
-function ProductTile({ p, onAdd, pulse }) {
+// Memoized: with a windowed grid of 60+ tiles, cart/search state changes
+// must not re-render every tile on each keystroke.
+const ProductTile = memo(function ProductTile({ p, onAdd, pulse, highlighted }) {
   const status = stockStatus(p);
   const expiredBlocked = isFullyExpired(p);
   const disabled = status === 'out' || expiredBlocked;
@@ -343,8 +346,11 @@ function ProductTile({ p, onAdd, pulse }) {
       className={cx(
         'card neon-card p-3 text-start min-h-[104px] flex gap-3 items-center transition active:scale-[0.97] group relative overflow-hidden',
         disabled ? 'opacity-40 cursor-not-allowed' : 'hover:border-emerald-500 hover:shadow-[0_0_15px_rgba(16,185,129,0.25)] cursor-pointer',
-        pulse && 'tile-pulse'
+        pulse && 'tile-pulse',
+        highlighted && 'ring-2 ring-emerald-500 ring-offset-1 dark:ring-offset-slate-900 border-emerald-500'
       )}
+      aria-current={highlighted || undefined}
+      data-highlighted={highlighted || undefined}
     >
       <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden shrink-0 bg-gray-100 dark:bg-white/5 border border-line dark:border-white/10 flex items-center justify-center text-2xl sm:text-3xl shadow-2xs">
         {p.image_url ? (
@@ -394,7 +400,7 @@ function ProductTile({ p, onAdd, pulse }) {
       </div>
     </button>
   );
-}
+});
 
 // ---------------- Numpad ----------------
 function Numpad({ onKey }) {
@@ -549,6 +555,9 @@ export default function POS() {
 
   const searchRef = useRef(null);
   const discountRef = useRef(null);
+  const customerRef = useRef(null);
+  const gridScrollRef = useRef(null);
+  const [highlightIdx, setHighlightIdx] = useState(0);
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
   // Real-time Counter Slip Queue listener via BroadcastChannel + storage
@@ -882,6 +891,29 @@ export default function POS() {
     });
   }, [products, q, category, currentPackKey, inStockSerials]);
 
+  // Windowed product grid: first 60 tiles render immediately, more load as
+  // the cashier scrolls — a 2,000-SKU catalog stays at a constant DOM size.
+  const {
+    visible: visibleProducts,
+    hasMore: gridHasMore,
+    loadMore: gridLoadMore,
+    sentinelRef: gridSentinelRef,
+    count: gridCount,
+  } = useWindowedList(filtered, { step: 60, resetKey: `${q}|${category}|${currentPackKey}` });
+
+  // Keyboard highlight follows the filtered list; reset to the top result
+  // whenever the search/category changes.
+  useEffect(() => {
+    setHighlightIdx(0);
+  }, [q, category, currentPackKey]);
+
+  // Keep the highlighted tile inside the rendered window + viewport.
+  useEffect(() => {
+    if (highlightIdx >= gridCount && gridHasMore) gridLoadMore();
+    const node = gridScrollRef.current?.querySelector('[data-highlighted="true"]');
+    node?.scrollIntoView({ block: 'nearest' });
+  }, [highlightIdx, gridCount, gridHasMore, gridLoadMore]);
+
   // ---- Cart ops ----
   const applyPriceTierToCart = useCallback(
     (nextTier, sourceProducts = products) => {
@@ -1081,7 +1113,7 @@ export default function POS() {
   };
   const removeLine = (key) => setCart((prev) => prev.filter((l) => l.key !== key));
 
-  const chooseProduct = (p) => {
+  const chooseProduct = useCallback((p) => {
     if (isGroceryScaleProduct(p) || (p.variants || []).length > 0) {
       setGroceryWeightModal(p);
       setSelectedSubVariant(p.variants?.[0] || null);
@@ -1092,7 +1124,7 @@ export default function POS() {
     } else {
       addToCart(p, null);
     }
-  };
+  }, [addToCart]);
 
   // ---- Totals (line discounts -> bill discount -> promo -> tax) ----
   const subtotal = cart.reduce((s, l) => s + l.qty * l.rate, 0);
@@ -1222,7 +1254,23 @@ export default function POS() {
   useEffect(() => {
     const onKey = (e) => {
       if (payOpen || receipt || variantFor || heldOpen) return;
-      if (e.key === 'Enter' && document.activeElement === searchRef.current) {
+      const inSearch = document.activeElement === searchRef.current;
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.altKey) {
+        // Alt+↑/↓ adjusts the last cart line's quantity without leaving
+        // the search box — fast correction after a scan.
+        e.preventDefault();
+        const last = cart[cart.length - 1];
+        if (last) bump(last.key, e.key === 'ArrowUp' ? 1 : -1);
+      } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && inSearch) {
+        e.preventDefault();
+        setHighlightIdx((i) => {
+          const max = Math.max(0, filtered.length - 1);
+          return e.key === 'ArrowDown' ? Math.min(max, i + 1) : Math.max(0, i - 1);
+        });
+      } else if (e.key === 'Escape' && inSearch && q) {
+        e.preventDefault();
+        setQ('');
+      } else if (e.key === 'Enter' && inSearch) {
         const needle = q.trim().toLowerCase();
         if (!needle) return;
 
@@ -1259,11 +1307,19 @@ export default function POS() {
           }
         }
 
-        const first = filtered.find((p) => stockStatus(p) !== 'out');
-        if (first) {
-          chooseProduct(first);
+        // Enter adds the arrow-highlighted result when it is sellable,
+        // otherwise the first in-stock match (previous behaviour).
+        const highlighted = filtered[highlightIdx];
+        const target = highlighted && stockStatus(highlighted) !== 'out'
+          ? highlighted
+          : filtered.find((p) => stockStatus(p) !== 'out');
+        if (target) {
+          chooseProduct(target);
           setQ('');
         }
+      } else if (e.key === 'F6') {
+        e.preventDefault();
+        customerRef.current?.focus();
       } else if (e.key === 'F2') {
         e.preventDefault();
         discountRef.current?.focus();
@@ -1291,7 +1347,8 @@ export default function POS() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payOpen, receipt, variantFor, heldOpen, q, products, filtered, highlightIdx, cart, posStation, addToCart, chooseProduct]);
 
   // ---- Counter Slips (Tokens) ----
   const generateCounterSlip = () => {
@@ -1970,11 +2027,14 @@ export default function POS() {
           <div className="hidden md:flex flex-wrap items-center gap-1.5 shrink-0" aria-label="Keyboard shortcuts">
             {[
               ['F8', lang === 'ur-roman' ? 'Search' : 'Search'],
+              ['↑↓', lang === 'ur-roman' ? 'Select' : 'Select'],
+              ['Enter', lang === 'ur-roman' ? 'Item add' : 'Add item'],
+              ['Alt+↑↓', lang === 'ur-roman' ? 'Qty' : 'Qty'],
+              ['F6', lang === 'ur-roman' ? 'Gahak' : 'Customer'],
               ['F2', lang === 'ur-roman' ? 'Riayat' : 'Discount'],
               ['F3', lang === 'ur-roman' ? 'Hold' : 'Hold'],
               ['F4', lang === 'ur-roman' ? 'Payment' : 'Payment'],
               ['F10', lang === 'ur-roman' ? 'Pending' : 'Pending'],
-              ['Enter', lang === 'ur-roman' ? 'Item add' : 'Add item'],
             ].map(([key, label]) => (
               <span key={key} className="inline-flex items-center gap-1 text-[10px] font-bold text-muted">
                 <kbd className="kbd-badge">{key}</kbd>
@@ -2026,7 +2086,7 @@ export default function POS() {
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pe-1">
+          <div ref={gridScrollRef} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pe-1">
             {loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2.5">
                 {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-[96px]" />)}
@@ -2035,14 +2095,36 @@ export default function POS() {
               <EmptyState
                 icon={<IconBox className="w-7 h-7" />}
                 title={t('prod.noProducts')}
-                message={t('prod.noProductsHint')}
+                message={q ? t('prod.noProductsHint') : t('pos.noProductsYet')}
+                actionLabel={q ? t('pos.clearSearch') : t('pos.addProduct')}
+                onAction={q ? () => setQ('') : undefined}
+                actionTo={q ? undefined : '/products'}
               />
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5">
-                {filtered.map((p) => (
-                  <ProductTile key={p.id} p={p} onAdd={chooseProduct} pulse={pulseKey === `${p.id}::`} />
-                ))}
-              </div>
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5">
+                  {visibleProducts.map((p, i) => (
+                    <ProductTile
+                      key={p.id}
+                      p={p}
+                      onAdd={chooseProduct}
+                      pulse={pulseKey === `${p.id}::`}
+                      highlighted={i === highlightIdx}
+                    />
+                  ))}
+                </div>
+                {gridHasMore && (
+                  <div ref={gridSentinelRef} className="flex justify-center py-3">
+                    <button
+                      type="button"
+                      onClick={gridLoadMore}
+                      className="min-h-[40px] px-4 rounded-[8px] text-xs font-bold text-accent-dark dark:text-accent-strong border border-line dark:border-white/15 hover:bg-accent-light dark:hover:bg-white/5 transition"
+                    >
+                      {t('pos.showMore')} ({visibleProducts.length}/{filtered.length})
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
           <p className="text-xs text-muted hidden lg:block shrink-0 ps-14">{t('pos.kbd')}</p>
@@ -2110,6 +2192,7 @@ export default function POS() {
 
             <div className="relative">
               <select
+                ref={customerRef}
                 value={selectedCustomer ? selectedCustomer.id : (customer ? 'custom' : '')}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -2292,16 +2375,16 @@ export default function POS() {
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
-                      <button onClick={() => bump(l.key, -1)} aria-label="decrease" className="w-10 h-10 shrink-0 grid place-items-center rounded-[8px] bg-white dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent">
+                      <button onClick={() => bump(l.key, -1)} aria-label="decrease" className="w-11 h-11 shrink-0 grid place-items-center rounded-[8px] bg-surface dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent active:scale-95 transition">
                         <IconMinus className="w-4 h-4" />
                       </button>
                       <span className="w-8 text-center font-mono font-bold">{l.qty}</span>
-                      <button onClick={() => bump(l.key, 1)} aria-label="increase" className="w-10 h-10 shrink-0 grid place-items-center rounded-[8px] bg-white dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent">
+                      <button onClick={() => bump(l.key, 1)} aria-label="increase" className="w-11 h-11 shrink-0 grid place-items-center rounded-[8px] bg-surface dark:bg-white/10 border border-line dark:border-white/10 hover:border-accent active:scale-95 transition">
                         <IconPlus className="w-4 h-4" />
                       </button>
                     </div>
                     <div className="w-20 shrink-0 text-end font-mono font-bold text-[15px] truncate">{fmtRs(l.qty * l.rate - (Number(l.lineDisc) || 0))}</div>
-                    <button onClick={() => removeLine(l.key)} aria-label="remove" className="w-10 h-10 shrink-0 grid place-items-center rounded-[8px] text-muted hover:text-danger hover:bg-red-50 dark:hover:bg-red-500/10">
+                    <button onClick={() => removeLine(l.key)} aria-label="remove" className="w-11 h-11 shrink-0 grid place-items-center rounded-[8px] text-muted hover:text-danger hover:bg-red-50 dark:hover:bg-red-500/10">
                       <IconTrash className="w-4 h-4" />
                     </button>
                   </div>
