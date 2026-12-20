@@ -1,19 +1,11 @@
 /**
  * Shared Business Suite / Pack filtering helpers for Shopigo Commercial ERP.
  * Keeps sidebar menus, categories, inventory catalogs, POS tiles, matrix, and reports synchronized.
+ * Pack definitions live in ./packs.js (single registry).
  */
-export const FOREIGN_PACKS = ['hotel', 'pharmacy', 'campus', 'restaurant'];
-export const EXPIRY_ENABLED_PACKS = ['grocery', 'cosmetics', 'distribution', 'all', 'campus', 'pharmacy'];
+import { FOREIGN_PACKS, EXPIRY_ENABLED_PACKS, normalizeShopigoPack, isForeignPack } from './packs.js';
 
-export function normalizeShopigoPack(raw) {
-  const clean = String(raw || '').trim().toLowerCase();
-  if (!clean) return 'grocery';
-  if (['pharmacy', 'restaurant', 'hotel', 'campus', 'academic', 'school', 'madrasa'].includes(clean)) {
-    return 'grocery';
-  }
-  if (clean === 'retail') return 'hardware';
-  return clean;
-}
+export { FOREIGN_PACKS, EXPIRY_ENABLED_PACKS, normalizeShopigoPack, isForeignPack };
 
 export function getActiveShopigoPack() {
   if (typeof window === 'undefined') return 'grocery';
@@ -24,82 +16,73 @@ export function getActiveShopigoPack() {
   }
 }
 
-export function isForeignPack(resolvedPack) {
-  return FOREIGN_PACKS.includes(String(resolvedPack || '').toLowerCase());
+const CATEGORY_PACK_RULES = [
+  ['electronics', ['electronics']],
+  ['hotel', ['hotel', 'room']],
+  ['chakki', ['raw wheat', 'flour bags', 'by-products', 'byproduct', 'milling services', 'flour', 'grain', 'chakki']],
+  ['cosmetics', ['makeup', 'skincare', 'fragrances', 'haircare', 'nail & beauty', 'cosmetics', 'beauty']],
+  ['distribution', ['wholesale cartons', 'distribution', 'fmcg wholesale']],
+  ['grocery', ['pulses & oil', 'rice & flour', 'beverages & snacks', 'household & soaps', 'grocery']],
+  ['garments', ['suits & shirts', 'pants & trousers', 'ladies collection', 'footwear', 'garments']],
+  ['hardware', ['tools & machinery', 'sanitary & pipes', 'paints & chemicals', 'fittings & screws', 'hardware']],
+  ['pharmacy', ['tablets & capsules', 'syrups & suspensions', 'injections', 'surgical & first aid', 'pharmacy', 'medicines']],
+  ['campus', ['books & syllabi', 'school uniforms', 'bags & stationery', 'campus']],
+  ['services', ['salon services', 'workshop services', 'clinic services', 'services']],
+];
+
+const NAME_PACK_RULES = [
+  ['chakki', ['wheat', 'atta', 'chokar', 'maida', 'suji', 'grinding', 'peesai']],
+  ['cosmetics', ['lipstick', 'face wash', 'shampoo', 'foundation', 'perfume', 'attar', 'nail polish', 'lotion', 'serum', 'eyeliner']],
+  ['distribution', ['master carton', 'wholesale bale', 'dsr pack']],
+  ['grocery', ['sugar', 'cooking oil', 'rice', 'tea', 'detergent', 'dishwash', 'tissue']],
+  ['garments', ['shirt', 'pant', 'trouser', 'shoe', 'kurta', 'dress']],
+  ['hardware', ['wrench', 'drill', 'pipe', 'valve', 'screw', 'paint']],
+  ['pharmacy', ['panadol', 'paracetamol', 'amoxil', 'disprin', 'syrup', 'tablet', 'capsule']],
+  ['campus', ['syllabus', 'notebook', 'uniform']],
+];
+
+function classifyByCategory(cat) {
+  for (const [pack, keys] of CATEGORY_PACK_RULES) {
+    if (keys.some((k) => cat.includes(k))) return pack;
+  }
+  return null;
+}
+
+function classifyByName(name) {
+  for (const [pack, keys] of NAME_PACK_RULES) {
+    if (keys.some((k) => name.includes(k))) return pack;
+  }
+  return null;
 }
 
 export function getProductPack(p) {
   if (!p) return 'all';
-  const explicit = String(p.pack || '').toLowerCase();
+  const explicit = String(p.pack || '').trim().toLowerCase();
   const cat = (p.category || '').toLowerCase();
   const name = (p.name || '').toLowerCase();
   const sku = (p.sku || '').toLowerCase();
 
-  // Keep sample/legacy electronics isolated from unrelated suites (Chakki, Cosmetics, Garments)
-  if (explicit === 'electronics' || p.id === 'prd_elc_1' || p.id === 'prd_elc_2' || sku.startsWith('elc-') || cat.includes('electronics')) {
+  // Sample/legacy electronics stay isolated from unrelated suites.
+  if (explicit === 'electronics' || p.id === 'prd_elc_1' || p.id === 'prd_elc_2' || sku.startsWith('elc-')) {
     return 'electronics';
   }
-  if (explicit && explicit !== 'all') return explicit;
-
-  if (cat.includes('hotel') || cat.includes('room') || name.includes('room charge')) return 'hotel';
-  if (
-    ['raw wheat', 'flour bags', 'by-products', 'byproduct', 'milling services', 'flour', 'grain', 'chakki'].some((k) => cat.includes(k)) ||
-    ['wheat', 'atta', 'chokar', 'maida', 'suji', 'grinding', 'peesai'].some((k) => name.includes(k) || cat.includes(k))
-  ) {
-    return 'chakki';
+  // An explicit pack is authoritative — including explicit 'all'.
+  // Keyword reclassification of explicit-'all' products made superstore
+  // items vanish from specific packs (D9); only the user-chosen
+  // category may refine an explicit 'all', never the product name.
+  if (explicit && explicit !== 'all') return explicit === 'retail' ? 'hardware' : explicit;
+  if (explicit === 'all') {
+    return classifyByCategory(cat) || 'all';
   }
-  if (
-    ['makeup', 'skincare', 'fragrances', 'haircare', 'nail & beauty', 'cosmetics', 'beauty'].some((k) => cat.includes(k)) ||
-    ['lipstick', 'face wash', 'shampoo', 'foundation', 'perfume', 'attar', 'nail polish', 'lotion', 'serum', 'eyeliner'].some((k) => name.includes(k))
-  ) {
-    return 'cosmetics';
-  }
-  if (
-    ['wholesale cartons', 'distribution', 'fmcg wholesale'].some((k) => cat.includes(k)) ||
-    ['master carton', 'wholesale bale', 'dsr pack'].some((k) => name.includes(k))
-  ) {
-    return 'distribution';
-  }
-  if (
-    ['pulses & oil', 'rice & flour', 'beverages & snacks', 'household & soaps', 'grocery'].some((k) => cat.includes(k)) ||
-    ['sugar', 'cooking oil', 'rice', 'tea', 'detergent', 'dishwash', 'tissue'].some((k) => name.includes(k))
-  ) {
-    return 'grocery';
-  }
-  if (
-    ['suits & shirts', 'pants & trousers', 'ladies collection', 'footwear', 'garments'].some((k) => cat.includes(k)) ||
-    ['shirt', 'pant', 'trouser', 'shoe', 'kurta', 'dress'].some((k) => name.includes(k))
-  ) {
-    return 'garments';
-  }
-  if (
-    ['tools & machinery', 'sanitary & pipes', 'paints & chemicals', 'fittings & screws', 'hardware'].some((k) => cat.includes(k)) ||
-    ['wrench', 'drill', 'pipe', 'valve', 'screw', 'paint'].some((k) => name.includes(k))
-  ) {
-    return 'hardware';
-  }
-  if (
-    ['tablets & capsules', 'syrups & suspensions', 'injections', 'surgical & first aid', 'pharmacy', 'medicines'].some((k) => cat.includes(k)) ||
-    ['panadol', 'paracetamol', 'amoxil', 'disprin', 'syrup', 'tablet', 'capsule'].some((k) => name.includes(k))
-  ) {
-    return 'pharmacy';
-  }
-  if (
-    ['books & syllabi', 'school uniforms', 'bags & stationery', 'campus'].some((k) => cat.includes(k)) ||
-    ['syllabus', 'notebook', 'uniform'].some((k) => name.includes(k))
-  ) {
-    return 'campus';
-  }
-
-  return p.pack || 'all';
+  // No explicit pack (legacy rows): classify by category, then name.
+  return classifyByCategory(cat) || classifyByName(name) || 'all';
 }
 
 export function getCategoryPack(c) {
   if (!c) return 'all';
-  const raw = String(c.pack || '').toLowerCase();
-  const name = String(c.name || '').toLowerCase();
-  if (raw === 'electronics' || name.includes('electronics')) return 'electronics';
-  if (raw && raw !== 'all') return raw;
+  const raw = String(c.pack || '').trim().toLowerCase();
+  if (raw && raw !== 'all') return raw === 'retail' ? 'hardware' : raw;
+  if (raw === 'all') return classifyByCategory(String(c.name || '').toLowerCase()) || 'all';
   return getProductPack({ name: c.name, category: c.name, pack: c.pack });
 }
 
@@ -108,11 +91,11 @@ export function packMatches(resolvedPack, targetPack) {
   if (isForeignPack(rp)) return false;
   const tp = normalizeShopigoPack(targetPack || 'all');
   if (targetPack === 'all' || tp === 'all') return true;
-  if (tp === 'hardware' || tp === 'retail') {
-    return ['hardware', 'retail', 'all'].includes(rp);
+  if (tp === 'hardware') {
+    return ['hardware', 'all'].includes(rp);
   }
   if (tp === 'distribution') {
-    return ['distribution', 'grocery', 'cosmetics', 'all'].includes(rp);
+    return ['distribution', 'grocery', 'cosmetics', 'electronics', 'all'].includes(rp);
   }
   return rp === tp || rp === 'all';
 }

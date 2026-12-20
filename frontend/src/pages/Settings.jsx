@@ -212,6 +212,8 @@ import CashMemoInvoice, { CASHMEMO_PRESETS } from '../components/CashMemoInvoice
 import Receipt from '../components/Receipt';
 import { submitRenewRequest, subscriptionCardState, hasBillingFields, RENEW_MONTH_OPTIONS } from '../utils/subscriptionRenew.js';
 import { normalizeShopigoPack } from '../utils/packFilter';
+import { PACK_REGISTRY } from '../utils/packs.js';
+import { seedPackCategories } from '../offline/cloudFallback';
 import { clampLogoScale, scaledLogoDims, LOGO_SCALE_STORAGE_KEY } from '../utils/logo.js';
 import {
   normalizeHeaderMode,
@@ -235,82 +237,18 @@ const TABS = [
   { id: 'license', labelKey: 'cfg.tab.license', icon: '🔑', desc: 'Offline HWID Machine Activation' },
 ];
 
-const PACKS = [
-  { id: 'grocery', titleKey: 'cfg.pack.grocery', descKey: 'cfg.pack.groceryD' },
-  { id: 'distribution', titleKey: 'cfg.pack.distribution', descKey: 'cfg.pack.distributionD' },
-  { id: 'garments', titleKey: 'cfg.pack.garments', descKey: 'cfg.pack.garmentsD' },
-  { id: 'hardware', titleKey: 'cfg.pack.hardware', descKey: 'cfg.pack.hardwareD' },
-  { id: 'chakki', titleKey: 'cfg.pack.chakki', descKey: 'cfg.pack.chakkiD' },
-  { id: 'cosmetics', titleKey: 'cfg.pack.cosmetics', descKey: 'cfg.pack.cosmeticsD' },
-  { id: 'electronics', titleKey: 'cfg.pack.electronics', descKey: 'cfg.pack.electronicsD' },
-  { id: 'all', titleKey: 'cfg.pack.all', descKey: 'cfg.pack.allD' },
-];
+// Pack lists derive from the single registry (utils/packs.js).
+const PACKS = PACK_REGISTRY.map((p) => ({
+  id: p.id,
+  titleKey: `cfg.pack.${p.id}`,
+  descKey: `cfg.pack.${p.id}D`,
+  titleEn: p.titleEn,
+  titleUr: p.titleUr,
+  descEn: p.descEn,
+  descUr: p.descUr,
+}));
 
-export const BUSINESS_MODELS = [
-  {
-    id: 'grocery',
-    icon: '🛒',
-    titleEn: 'Supermarket & Grocery',
-    titleUr: 'سپر مارکیٹ و گروسری اسٹور',
-    descEn: 'Fast barcode scanning, digital weighing scale, pack/bulk pricing, expiry dates & batch tracking.',
-    descUr: 'تیز رفتار بارکوڈ، الیکٹرانک وزنی کانٹا، بلک و پرچون ریٹ، اور ایکسپائری و بیچ ٹریکنگ۔',
-    pack: 'grocery',
-  },
-  {
-    id: 'distribution',
-    icon: '🚚',
-    titleEn: 'FMCG Distribution & Wholesale Agency',
-    titleUr: 'ایف ایم سی جی ڈسٹری بیوشن و ہول سیل ایجنسی',
-    descEn: 'Field Order Booker DSR, Route Van Dispatch, Market Khata Ledgers & Delivery Challans.',
-    descUr: 'فیلڈ آرڈر بوکر ایپ، روٹ وین ڈلیوری چالان، کمپنی برانڈز اور دکاندار کھاتہ۔',
-    pack: 'distribution',
-  },
-  {
-    id: 'garments',
-    icon: '👗',
-    titleEn: 'Garments, Cloth & Shoes (Candela Style)',
-    titleUr: 'گارمنٹس، کپڑا و جوتے (کینڈیلا سٹائل)',
-    descEn: 'Candela size/color matrix (S/M/L/XL), cloth cutting, barcode stickers, seasonal clearance.',
-    descUr: 'سائز و رنگ میٹرکس، گز/میٹر کٹنگ، بارکوڈ پرنٹنگ اور فیشن کسٹمر بلنگ۔',
-    pack: 'garments',
-  },
-  {
-    id: 'hardware',
-    icon: '🔧',
-    titleEn: 'Hardware, Sanitary & Building Materials',
-    titleUr: 'ہارڈویئر، سینیٹری و جنرل اسٹور',
-    descEn: 'Multi-unit inventory (Piece, Feet, Bundle, Meter), contractor credit ledger, quotation builder.',
-    descUr: 'ملٹی یونٹ پیمائش (عدد، فٹ، گز، بنڈل)، ٹھیکیدار ادھار کھاتہ، اور سیلز کوٹیشن۔',
-    pack: 'hardware',
-  },
-  {
-    id: 'chakki',
-    icon: '🌾',
-    titleEn: 'Atta Chakki & Flour Mill',
-    titleUr: 'آٹا چکی و غلہ منڈی مینجمنٹ',
-    descEn: 'Wheat procurement, peesai/katai grinding ledger, moisture loss, 5-50kg branded bags.',
-    descUr: 'گندم اسٹاک، پسائی کٹوتی/نقد کاؤنٹر، ملنگ رن کھات نقصان و تھیلا پیکنگ۔',
-    pack: 'chakki',
-  },
-  {
-    id: 'cosmetics',
-    icon: '💄',
-    titleEn: 'Cosmetics & Beauty Store',
-    titleUr: 'کاسمیٹکس، بیوٹی و میک اپ اسٹور',
-    descEn: 'Makeup shades, skincare, perfumes, haircare, beauty cosmetics & batch expiration.',
-    descUr: 'میک اپ شیڈز، سکن کیئر، پرفیومز، بیوٹی کاسمیٹکس اور کیش میمو۔',
-    pack: 'cosmetics',
-  },
-  {
-    id: 'all',
-    icon: '⚡',
-    titleEn: 'General Retail & Superstore',
-    titleUr: 'جنرل ریٹیل و سپر اسٹور (تمام ماڈیولز)',
-    descEn: 'Supermarket, Garments, Hardware, Chakki & Cosmetics modules combined.',
-    descUr: 'گروسری، گارمنٹس، ہارڈویئر، چکی اور کاسمیٹکس کے تمام ماڈیولز ایک ساتھ۔',
-    pack: 'all',
-  },
-];
+export const BUSINESS_MODELS = PACK_REGISTRY.map((p) => ({ ...p, pack: p.id }));
 
 const ROLES = ['admin', 'manager', 'cashier', 'order_booker', 'distributor'];
 
@@ -916,6 +854,7 @@ export default function Settings() {
         business_model: bm.id,
         business_pack: targetPack,
       });
+      seedPackCategories(targetPack).catch(() => {});
       window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: targetPack, suiteId: bm.id } }));
       toast.success(lang === 'ur' ? `${bm.titleUr} فعال ہو گیا ہے` : `${bm.titleEn} activated!`);
     } catch (err) {
@@ -1299,6 +1238,7 @@ export default function Settings() {
       localStorage.setItem('shopigo_business_model', packPick);
       setPack(packPick);
       setBusinessModel(packPick);
+      seedPackCategories(packPick).catch(() => {});
       window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: packPick, suiteId: packPick } }));
       toast.success(t('cfg.packChanged'));
     } catch (err) {
@@ -3221,9 +3161,9 @@ export default function Settings() {
                 )}
               >
                 <span className={cx('font-bold text-[#111418] dark:text-gray-100', fontCls)}>
-                  {t(p.titleKey)}
+                  {lang === 'ur' ? p.titleUr : p.titleEn}
                 </span>
-                <span className={cx('text-sm text-muted', fontCls)}>{t(p.descKey)}</span>
+                <span className={cx('text-sm text-muted', fontCls)}>{lang === 'ur' ? p.descUr : p.descEn}</span>
                 {pack === p.id && <Badge tone="accent" className="ms-auto">{t('cfg.activeSub')}</Badge>}
               </button>
             ))}

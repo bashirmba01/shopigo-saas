@@ -17,6 +17,13 @@ async function bizDate(tid, column = 's.created_at') {
   return businessDateSql(column, await tenantTimezone({ query }, tid));
 }
 
+// ?pack=<id> scopes item-level reports to one business pack ('all' or
+// absent = no filter). Products with pack 'all' count in every scope.
+function packParam(req) {
+  const raw = String(req.query.pack || '').trim().toLowerCase();
+  return (!raw || raw === 'all') ? null : raw;
+}
+
 function range(req) {
   const to = req.query.to || todayKey();
   const from = req.query.from || addDays(to, -6);
@@ -47,15 +54,16 @@ router.get('/daily', async (req, res) => {
 router.get('/product-wise', async (req, res) => {
   const tid = req.user.tenantId;
   const { from, to } = range(req);
+  const pack = packParam(req);
   const r = await query(
     `SELECT p.id AS product_id, p.name AS product_name,
             COALESCE(SUM(si.qty), 0) AS qty, COALESCE(SUM(si.total), 0) AS revenue
      FROM sale_items si
      JOIN sales s ON s.id = si.sale_id AND s.tenant_id = $1
      JOIN products p ON p.id = si.product_id AND p.tenant_id = $1
-     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3
+     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3${pack ? ` AND (p.pack = $4 OR p.pack = 'all')` : ''}
      GROUP BY si.product_id, p.id, p.name ORDER BY revenue DESC`,
-    [tid, from, to]
+    pack ? [tid, from, to, pack] : [tid, from, to]
   );
   res.json({ from, to, data: r.rows });
 });
@@ -82,22 +90,25 @@ router.get('/profit', async (req, res) => {
     `SELECT COALESCE(SUM(s.total), 0) AS revenue FROM sales s WHERE s.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3`,
     [tid, from, to]
   );
+  const pack = packParam(req);
   const cr = await query(
-    `SELECT COALESCE(SUM(si.qty * COALESCE(p.purchase_rate, 0)), 0) AS cogs
+    `SELECT COALESCE(SUM(si.qty * COALESCE(p.purchase_rate, 0)), 0) AS cogs,
+            COALESCE(SUM(si.total), 0) AS item_revenue
      FROM sale_items si
      JOIN sales s ON s.id = si.sale_id AND s.tenant_id = $1
      JOIN products p ON p.id = si.product_id AND p.tenant_id = $1
-     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3`,
-    [tid, from, to]
+     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3${pack ? ` AND (p.pack = $4 OR p.pack = 'all')` : ''}`,
+    pack ? [tid, from, to, pack] : [tid, from, to]
   );
   const er = await query(
     'SELECT COALESCE(SUM(amount), 0) AS expenses FROM expenses WHERE tenant_id = $1 AND date BETWEEN $2 AND $3',
     [tid, from, to]
   );
-  const revenue = Number(sr.rows[0].revenue) || 0;
+  // Pack-scoped profit uses item revenue (sale totals span packs).
+  const revenue = pack ? (Number(cr.rows[0].item_revenue) || 0) : (Number(sr.rows[0].revenue) || 0);
   const cogsVal = Number(cr.rows[0].cogs) || 0;
   const expVal = Number(er.rows[0].expenses) || 0;
-  res.json({ from, to, revenue, cogs: cogsVal, expenses: expVal, net: revenue - cogsVal - expVal });
+  res.json({ from, to, pack: pack || 'all', revenue, cogs: cogsVal, expenses: expVal, net: revenue - cogsVal - expVal });
 });
 
 // GET /api/reports/tax?from&to
@@ -123,12 +134,13 @@ router.get('/tax', async (req, res) => {
 // GET /api/reports/stock
 router.get('/stock', async (req, res) => {
   const tid = req.user.tenantId;
+  const pack = packParam(req);
   const r = await query(
     `SELECT id, name, sku, category, stock_qty, min_stock, purchase_rate, sale_rate, is_active,
             (stock_qty * COALESCE(purchase_rate, 0)) AS stock_value,
             CASE WHEN stock_qty < min_stock THEN 1 ELSE 0 END AS low_stock
-     FROM products WHERE tenant_id = $1 AND is_active = true ORDER BY low_stock DESC, name`,
-    [tid]
+     FROM products WHERE tenant_id = $1 AND is_active = true${pack ? ` AND (pack = $2 OR pack = 'all')` : ''} ORDER BY low_stock DESC, name`,
+    pack ? [tid, pack] : [tid]
   );
   const rows = r.rows.map((row) => ({
     ...row,

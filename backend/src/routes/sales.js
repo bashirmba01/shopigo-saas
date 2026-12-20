@@ -110,9 +110,18 @@ router.post('/:id/void', requirePermission('void'), async (req, res) => {
     // unit_multiplier) — batch rows are not restored (consumed batches
     // stay consumed; restoration is best-effort at product level).
     const ir = await client.query(
-      'SELECT product_id, variant_id, qty, COALESCE(unit_multiplier, 1) AS unit_multiplier FROM sale_items WHERE tenant_id = $1 AND sale_id = $2',
+      'SELECT product_id, variant_id, qty, serial_no, COALESCE(unit_multiplier, 1) AS unit_multiplier FROM sale_items WHERE tenant_id = $1 AND sale_id = $2',
       [tid, id]
     );
+    // Serial units return to stock on void so they can be sold again.
+    for (const it of ir.rows) {
+      if (it.serial_no) {
+        await client.query(
+          "UPDATE imei_serials SET status = 'in_stock', invoice_no = NULL, customer_name = NULL, sold_at = NULL WHERE tenant_id = $1 AND serial_no = $2 AND invoice_no = $3",
+          [tid, it.serial_no, sale.invoice_no]
+        );
+      }
+    }
     for (const it of ir.rows) {
       const baseQty = (Number(it.qty) || 0) * (Number(it.unit_multiplier) || 1);
       if (it.variant_id) {

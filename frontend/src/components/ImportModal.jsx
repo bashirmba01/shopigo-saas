@@ -158,7 +158,27 @@ export function ImportModal({ open, onClose, type, onDone, initialPreview = null
                     downloadTemplate({ template: 'commercial' });
                   }}
                 >
-                  🔧 Hardware / Garments / IMEI (.xlsx)
+                  🔧 Hardware / IMEI (.xlsx)
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="!min-h-[36px] !text-xs font-bold text-rose-700 dark:text-rose-300 border-rose-500/40 bg-rose-500/10"
+                  onClick={() => {
+                    setSampleKey('garments');
+                    downloadTemplate({ template: 'garments' });
+                  }}
+                >
+                  👗 Garments Sizes (.xlsx)
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="!min-h-[36px] !text-xs font-bold text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-500/40 bg-fuchsia-500/10"
+                  onClick={() => {
+                    setSampleKey('cosmetics');
+                    downloadTemplate({ template: 'cosmetics' });
+                  }}
+                >
+                  💄 Cosmetics Shades (.xlsx)
                 </Button>
               </>
             ) : (
@@ -183,7 +203,7 @@ export function ImportModal({ open, onClose, type, onDone, initialPreview = null
                 </div>
                 {type === 'products' && (
                   <div className="flex gap-1">
-                    {['grocery', 'wholesale', 'commercial'].map((k) => (
+                    {['grocery', 'wholesale', 'commercial', 'garments', 'cosmetics'].map((k) => (
                       <button
                         key={k}
                         type="button"
@@ -195,7 +215,7 @@ export function ImportModal({ open, onClose, type, onDone, initialPreview = null
                             : 'bg-white dark:bg-white/5 border-line dark:border-white/10 text-muted hover:text-foreground'
                         )}
                       >
-                        {SHOPIGO_TEMPLATE_SAMPLES[k].icon} {k === 'grocery' ? 'Retail' : k === 'wholesale' ? 'Wholesale' : 'Hardware/IMEI'}
+                        {SHOPIGO_TEMPLATE_SAMPLES[k].icon} {k === 'grocery' ? 'Retail' : k === 'wholesale' ? 'Wholesale' : k === 'commercial' ? 'Hardware/IMEI' : k === 'garments' ? 'Garments' : 'Cosmetics'}
                       </button>
                     ))}
                   </div>

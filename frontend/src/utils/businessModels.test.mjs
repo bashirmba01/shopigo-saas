@@ -171,3 +171,148 @@ describe('seeded catalogs per business model', () => {
     }
   });
 });
+
+import { readFileSync } from 'node:fs';
+import { PACK_IDS, PACK_REGISTRY, normalizeShopigoPack, defaultCategoriesForPack } from './packs.js';
+import { getProductPack, packMatches } from './packFilter.js';
+import { validateSaleSerials, cartSerialIssues } from './serialSale.js';
+
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+describe('pack registry is the single source of truth (Group B)', () => {
+  it('registry holds all 9 canonical packs incl. electronics + services', () => {
+    assert.deepEqual([...PACK_IDS].sort(), ['all', 'chakki', 'cosmetics', 'distribution', 'electronics', 'garments', 'grocery', 'hardware', 'services']);
+  });
+  it('Shell, Settings and Onboarding derive their lists from the registry', () => {
+    assert.match(read('../components/Shell.jsx'), /BUSINESS_SUITES = PACK_REGISTRY\.map/);
+    assert.match(read('../pages/Settings.jsx'), /const PACKS = PACK_REGISTRY\.map/);
+    assert.match(read('../pages/Settings.jsx'), /const BUSINESS_MODELS = PACK_REGISTRY\.map/);
+    assert.match(read('../pages/Onboarding.jsx'), /const PACKS = PACK_REGISTRY\.map/);
+  });
+  it('normalize: retail->hardware, foreign/unknown->grocery, canonical kept', () => {
+    assert.equal(normalizeShopigoPack('retail'), 'hardware');
+    assert.equal(normalizeShopigoPack('pharmacy'), 'grocery');
+    assert.equal(normalizeShopigoPack('nonsense'), 'grocery');
+    assert.equal(normalizeShopigoPack('electronics'), 'electronics');
+    assert.equal(normalizeShopigoPack('services'), 'services');
+  });
+  it('nav: electronics keeps catalog; services has Appointments; all keeps expiry/chakki/matrix', () => {
+    const shell = read('../components/Shell.jsx');
+    assert.match(shell, /to: '\/appointments'[^}]*packs: \['services', 'all'\]/);
+    assert.match(shell, /to: '\/products'[^}]*'electronics'/);
+    assert.match(shell, /to: '\/purchase-orders'[^}]*'electronics'/);
+    assert.match(shell, /to: '\/suppliers'[^}]*'electronics'/);
+    assert.match(shell, /to: '\/expiry'[^}]*'all'/);
+    assert.match(shell, /to: '\/chakki'[^}]*'all'/);
+    assert.match(shell, /to: '\/uniform-matrix'[^}]*'all'/);
+    assert.match(shell, /mode=quotation[^}]*'garments'/);
+  });
+  it('every pack seeds default categories; all = deduped union', () => {
+    for (const id of PACK_IDS) {
+      assert.ok(defaultCategoriesForPack(id).length >= 3, `${id} categories`);
+    }
+    const all = defaultCategoriesForPack('all');
+    assert.equal(new Set(all.map((c) => c.name)).size, all.length);
+    assert.ok(all.some((c) => c.pack === 'services') && all.some((c) => c.pack === 'electronics'));
+  });
+  it('switching type seeds categories (Shell + Settings + Onboarding call seedPackCategories)', () => {
+    assert.match(read('../components/Shell.jsx'), /seedPackCategories\(np\)/);
+    assert.match(read('../pages/Settings.jsx'), /seedPackCategories\(/);
+    assert.match(read('../pages/Onboarding.jsx'), /seedPackCategories\(canonicalPack\)/);
+  });
+});
+
+describe('pack routing does not misroute explicit all (D9)', () => {
+  it('explicit all stays all despite grocery-sounding name', () => {
+    assert.equal(getProductPack({ name: 'Tapal Tea 190g', category: 'General', pack: 'all' }), 'all');
+    assert.equal(getProductPack({ name: 'Surf Excel', category: 'General', pack: 'all' }), 'all');
+  });
+  it('explicit pack wins over name keywords', () => {
+    assert.equal(getProductPack({ name: 'Tea Tree Shampoo', category: 'Haircare', pack: 'cosmetics' }), 'cosmetics');
+    assert.equal(getProductPack({ name: 'Phone Cover', category: 'Accessories', pack: 'electronics' }), 'electronics');
+  });
+  it('missing pack still classifies by category/name', () => {
+    assert.equal(getProductPack({ name: 'X', category: 'Makeup' }), 'cosmetics');
+    assert.equal(getProductPack({ name: 'Tapal Tea', category: '' }), 'grocery');
+  });
+  it('distribution sees electronics (wholesale agency sells phones)', () => {
+    assert.equal(packMatches('electronics', 'distribution'), true);
+    assert.equal(packMatches('grocery', 'distribution'), true);
+    assert.equal(packMatches('garments', 'distribution'), false);
+  });
+});
+
+describe('electronics serial sale validation (Group B)', () => {
+  const phone = { id: 'p1', name: 'Galaxy A15', track_serial: true };
+  const registry = [{ serial_no: 'IMEI-1', product_id: 'p1', status: 'in_stock' }, { serial_no: 'IMEI-2', product_id: 'p1', status: 'sold' }];
+  const byId = { p1: phone };
+  it('valid in-stock serial passes', () => {
+    assert.equal(validateSaleSerials([{ product_id: 'p1', qty: 1, serial_no: 'IMEI-1' }], { serialRegistry: registry, productsById: byId }).ok, true);
+  });
+  it('missing serial blocked for track_serial', () => {
+    const r = validateSaleSerials([{ product_id: 'p1', qty: 1 }], { serialRegistry: registry, productsById: byId });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /required/);
+  });
+  it('qty > 1 on a serial line blocked', () => {
+    assert.equal(validateSaleSerials([{ product_id: 'p1', qty: 2, serial_no: 'IMEI-1' }], { serialRegistry: registry, productsById: byId }).ok, false);
+  });
+  it('already-sold serial blocked (registry + sale history)', () => {
+    assert.equal(validateSaleSerials([{ product_id: 'p1', qty: 1, serial_no: 'IMEI-2' }], { serialRegistry: registry, productsById: byId }).ok, false);
+    assert.equal(validateSaleSerials([{ product_id: 'p1', qty: 1, serial_no: 'IMEI-9' }], { serialRegistry: [], soldSerials: ['IMEI-9'], productsById: byId }).ok, false);
+  });
+  it('duplicate serial within one sale blocked', () => {
+    const r = validateSaleSerials([
+      { product_id: 'p1', qty: 1, serial_no: 'IMEI-1' },
+      { product_id: 'p1', qty: 1, serial_no: 'IMEI-1' },
+    ], { serialRegistry: registry, productsById: byId });
+    assert.equal(r.ok, false);
+  });
+  it('serial of another product blocked', () => {
+    const r = validateSaleSerials([{ product_id: 'p2', qty: 1, serial_no: 'IMEI-1' }], { serialRegistry: registry, productsById: { p2: { id: 'p2', name: 'TV', track_serial: true } } });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /different product/);
+  });
+  it('cart issues flag missing serial lines', () => {
+    assert.equal(cartSerialIssues([{ product_id: 'p1', qty: 1, track_serial: true }]).ok, false);
+    assert.equal(cartSerialIssues([{ product_id: 'p1', qty: 1, track_serial: true, serial_no: 'IMEI-1' }]).ok, true);
+    assert.equal(cartSerialIssues([{ product_id: 'p9', qty: 3 }]).ok, true);
+  });
+});
+
+describe('specialty sample data + templates (Group B)', () => {
+  it('services sample products are service items with services categories', () => {
+    const svc = SAMPLE_PRODUCTS.filter((p) => p.pack === 'services');
+    assert.ok(svc.length >= 3);
+    assert.ok(svc.every((p) => p.is_service === true));
+    assert.ok(SAMPLE_CATEGORIES.some((c) => c.pack === 'services'));
+    assert.ok(SAMPLE_CATEGORIES.some((c) => c.pack === 'electronics' && c.name === 'Accessories'));
+  });
+  it('distribution sample depth >= 4 products', () => {
+    assert.ok(SAMPLE_PRODUCTS.filter((p) => p.pack === 'distribution').length >= 4);
+  });
+  it('cash-memo presets cover electronics + services', () => {
+    const cm = read('../components/CashMemoInvoice.jsx');
+    assert.match(cm, /electronics: \{/);
+    assert.match(cm, /services: \{/);
+  });
+  it('import templates include garments sizes + cosmetics shades', () => {
+    const xl = read('./excelClient.js');
+    assert.match(xl, /garments: \{[\s\S]*?'size', 'color'/);
+    assert.match(xl, /cosmetics: \{[\s\S]*?'shade'/);
+    assert.match(xl, /cosmetics: \{[\s\S]*?'expiry_date'/);
+    // offline import merges variant rows into one product
+    assert.match(xl, /mergeVariants/);
+  });
+  it('reports expose a per-pack scope toggle', () => {
+    const rep = read('../pages/Reports.jsx');
+    assert.match(rep, /scopePack/);
+    assert.match(rep, /params\.set\('pack', activePack\)/);
+  });
+  it('onboarding: settings failure is fatal, cashier password is random, sample checkbox honored', () => {
+    const ob = read('../pages/Onboarding.jsx');
+    assert.match(ob, /getRandomValues/);
+    assert.match(ob, /loadDemoData\(\)/);
+    assert.doesNotMatch(ob, /pin \+ pin/);
+  });
+});

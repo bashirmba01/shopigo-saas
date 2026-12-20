@@ -56,7 +56,7 @@ function VariantsEditor({ variants, setVariants, t, pack, lang }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">{t('prod.variants')}</span>
         <div className="flex items-center gap-1.5 flex-wrap">
-          {['garments', 'school', 'retail', 'campus', 'all'].includes(pack) && (
+          {['garments', 'all'].includes(pack) && (
             <>
               <button
                 type="button"
@@ -1091,6 +1091,7 @@ export default function Products() {
               <option value="chakki">🌾 آٹا چکی و فلور ملز (Atta Chakki)</option>
               <option value="cosmetics">💄 کاسمیٹکس و بیوٹی (Cosmetics)</option>
               <option value="electronics">📱 الیکٹرانکس و سولر (Electronics)</option>
+              <option value="services">💇 سروسز و سیلون (Services)</option>
               <option value="all">🌐 تمام شعبہ جات (All Suites)</option>
             </select>
           </div>

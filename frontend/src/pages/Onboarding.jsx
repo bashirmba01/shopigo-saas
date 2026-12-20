@@ -120,77 +120,22 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, settingsApi } from '../api';
+import { PACK_REGISTRY, normalizeShopigoPack } from '../utils/packs.js';
+import { loadDemoData, seedPackCategories } from '../offline/cloudFallback';
 import { useLang } from '../lang';
 import { useToast } from '../toast';
 import { Button, Input, Field, Select, cx } from '../components/ui';
 import { IconTag, IconBox, IconReceipt, IconClock, IconUser, IconCheck, IconSchool, IconQuran } from '../components/icons';
 
-const PACKS = [
-  {
-    id: 'grocery',
-    titleEn: 'Supermarket & Grocery',
-    titleUr: 'سپر مارکیٹ و گروسری اسٹور',
-    descEn: 'Fast Barcode POS, Digital Scales, Expiry Dates & Kiryana',
-    descUr: 'بارکوڈ اسکینر، وزنی کانٹا، ایکسپائری و ہول سیل ریٹس',
-    emoji: '🛒',
-  },
-  {
-    id: 'distribution',
-    titleEn: 'FMCG Distribution & Agency',
-    titleUr: 'ایف ایم سی جی ڈسٹری بیوشن و ایجنسی',
-    descEn: 'Order Booker App, Route Delivery Challan & Company Packs',
-    descUr: 'آرڈر برکر ایپ، روٹ ڈلیوری چالان و کمپنی برانڈز',
-    emoji: '🚚',
-  },
-  {
-    id: 'garments',
-    titleEn: 'Garments & Footwear',
-    titleUr: 'گارمنٹس، کپڑا و جوتے',
-    descEn: 'Size/Color Matrix, Barcode Printing & Cloth Cutting',
-    descUr: 'سائز و کلر میٹرکس، تھرمل بارکوڈ پرنٹنگ اور میٹر کٹنگ',
-    emoji: '👗',
-  },
-  {
-    id: 'retail',
-    titleEn: 'Hardware & Sanitary',
-    titleUr: 'ہارڈویئر و سینیٹری',
-    descEn: 'Multi-Unit Sales, Tools, Fittings & Contractor Khata',
-    descUr: 'ملٹی یونٹ بلنگ، سینیٹری، اوزار و ٹھیکیدار ادھار کھاتہ',
-    emoji: '🔧',
-  },
-  {
-    id: 'chakki',
-    titleEn: 'Atta Chakki & Flour Mill',
-    titleUr: 'آٹا چکی و غلہ منڈی',
-    descEn: 'Wheat Stock, Peesai Ledger & 5kg-50kg Packing Bags',
-    descUr: 'گندم اسٹاک، پسائی کٹوتی، ملنگ رن اور تھیلا پیکنگ',
-    emoji: '🌾',
-  },
-  {
-    id: 'cosmetics',
-    titleEn: 'Cosmetics & Beauty Store',
-    titleUr: 'کاسمیٹکس، بیوٹی و میک اپ اسٹور',
-    descEn: 'Skincare, Makeup Shades, Perfumes & Beauty Care',
-    descUr: 'میک اپ شیڈز، سکن کیئر، پرفیومز و بیوٹی کیٹلاگ',
-    emoji: '💄',
-  },
-  {
-    id: 'services',
-    titleEn: 'Services & Salon',
-    titleUr: 'سیلون، سروسز و ورکشاپ',
-    descEn: 'Appointments Booking, Staff Commission & Job Cards',
-    descUr: 'اپائنٹمنٹس، کاریگر کمیشن و ورکشاپ سروس بلنگ',
-    emoji: '💇',
-  },
-  {
-    id: 'all',
-    titleEn: 'General Retail & Superstore',
-    titleUr: 'جنرل ریٹیل و سپر اسٹور',
-    descEn: 'All-in-one Commercial POS, Fast Counter Billing & Inventory',
-    descUr: 'تمام کمرشل ماڈیولز، فاسٹ کاؤنٹر بلنگ و انوینٹری کنٹرول',
-    emoji: '⚡',
-  },
-];
+// Business types derive from the single pack registry (utils/packs.js).
+const PACKS = PACK_REGISTRY.map((p) => ({
+  id: p.id,
+  titleEn: p.titleEn,
+  titleUr: p.titleUr,
+  descEn: p.descEn,
+  descUr: p.descUr,
+  emoji: p.icon,
+}));
 
 const STEPS = ['ob.step1', 'ob.step2', 'ob.step3', 'ob.step4'];
 
@@ -229,38 +174,60 @@ export default function Onboarding() {
 
   const finish = async () => {
     setBusy(true);
+    const canonicalPack = normalizeShopigoPack(pack);
     try {
+      // Cashier gets a random password (PIN is the counter login; the
+      // password must never be derivable from the PIN).
+      const randomPassword = () => {
+        const buf = new Uint8Array(12);
+        (window.crypto || globalThis.crypto).getRandomValues(buf);
+        return Array.from(buf, (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[b % 56]).join('');
+      };
+      let cashierWarning = false;
       try {
         await api('/api/users', {
           method: 'POST',
           body: {
             username: cashierName.trim() || 'cashier1',
-            password: `${cashierPin || '1234'}${cashierPin || '1234'}`,
+            password: randomPassword(),
             pin: cashierPin || '1234',
             role: 'cashier',
           },
         });
-      } catch {}
+      } catch {
+        cashierWarning = true;
+      }
 
-      try {
-        await settingsApi.update({
-          business_pack: pack,
-          business_model: pack,
-          store_name: branchName.trim() || 'Shopigo Store',
-          store_address: address.trim(),
-          store_phone: phone.trim(),
-          currency: currency.trim() || 'PKR',
-          onboarded: '1',
-        });
-      } catch {}
+      // Settings save is the core of setup — a failure must surface,
+      // never fake-succeed into a half-configured shop.
+      await settingsApi.update({
+        business_pack: canonicalPack,
+        business_model: canonicalPack,
+        store_name: branchName.trim() || 'Shopigo Store',
+        store_address: address.trim(),
+        store_phone: phone.trim(),
+        currency: currency.trim() || 'PKR',
+        onboarded: '1',
+      });
 
       localStorage.setItem('shopigo_onboarded', '1');
-      localStorage.setItem('shopigo_active_pack', pack);
-      localStorage.setItem('shopigo_business_model', pack);
+      localStorage.setItem('shopigo_active_pack', canonicalPack);
+      localStorage.setItem('shopigo_business_model', canonicalPack);
       if (branchName.trim()) localStorage.setItem('shopigo_store_name', branchName.trim());
       if (currency.trim()) localStorage.setItem('shopigo_currency', currency.trim());
 
-      toast.success(lang === 'ur' ? 'دکان کی ترتیبات مکمل ہو گئیں!' : t('ob.saved'));
+      // Seed this business type's default categories (idempotent).
+      await seedPackCategories(canonicalPack).catch(() => {});
+      // The sample-data checkbox is honored: demo rows load only on opt-in.
+      if (sampleData) {
+        await loadDemoData().catch(() => {});
+      }
+
+      if (cashierWarning) {
+        toast.error(lang === 'ur' ? 'دکان سیٹ ہو گئی، مگر کیشیئر اکاؤنٹ نہیں بنا — Settings → Users سے شامل کریں' : 'Shop set up, but the cashier account could not be created — add it in Settings → Users');
+      } else {
+        toast.success(lang === 'ur' ? 'دکان کی ترتیبات مکمل ہو گئیں!' : t('ob.saved'));
+      }
       window.location.href = '/';
     } catch (err) {
       toast.error(err?.message || t('ob.error'));
@@ -426,7 +393,7 @@ export default function Onboarding() {
 
               <div className="rounded-[12px] border border-[#E5E7EB] dark:border-white/15 divide-y divide-[#E5E7EB] dark:divide-white/10">
                 {[
-                  [t('ob.step1'), t(`ob.${pack === 'hotel' ? 'hotel' : pack}`)],
+                  [t('ob.step1'), (PACKS.find((x) => x.id === pack)?.[lang === 'ur' ? 'titleUr' : 'titleEn']) || pack],
                   [t('ob.step2'), branchName],
                   [t('ob.step3'), cashierName],
                 ].map(([label, value]) => (

@@ -6,6 +6,7 @@
  */
 
 export function validateSaleSerials(items, { serialRegistry = [], soldSerials = new Set(), productsById = {} } = {}) {
+  const soldSet = soldSerials instanceof Set ? soldSerials : new Set(soldSerials || []);
   const seen = new Set();
   for (const it of items || []) {
     const prod = productsById[it.product_id] || it._product || null;
@@ -22,7 +23,7 @@ export function validateSaleSerials(items, { serialRegistry = [], soldSerials = 
     if (serial) {
       if (seen.has(serial)) return { ok: false, error: `Duplicate serial number in this sale: ${serial}` };
       seen.add(serial);
-      if (soldSerials.has(serial)) return { ok: false, error: `Serial number already sold: ${serial}` };
+      if (soldSet.has(serial)) return { ok: false, error: `Serial number already sold: ${serial}` };
       const reg = serialRegistry.find((s) => String(s.serial_no) === serial);
       if (reg && reg.status && reg.status !== 'in_stock') {
         return { ok: false, error: `Serial number already sold: ${serial}` };

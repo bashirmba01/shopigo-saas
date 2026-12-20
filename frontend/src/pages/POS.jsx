@@ -383,12 +383,12 @@ function ProductTile({ p, onAdd, pulse }) {
                   ⚖️ Scale
                 </span>
               )}
-              {expiredBlocked && (
-                <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-black text-[10px] whitespace-nowrap">
-                  EXPIRED — BLOCKED
-                </span>
-              )}
             </div>
+          )}
+          {expiredBlocked && (
+            <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-black text-[10px] whitespace-nowrap self-start">
+              EXPIRED — BLOCKED
+            </span>
           )}
         </div>
       </div>
@@ -2324,16 +2324,20 @@ export default function POS() {
                       <span className="text-[11px] font-bold text-purple-600 dark:text-purple-400 shrink-0">📱 IMEI:</span>
                       <input
                         type="text"
-                        list={`serials-${l.product_id}`}
+                        list={`serials-${l.key}`}
                         value={l.serial_no || ''}
                         onChange={(e) => setCartLineSerial(l.key, e.target.value)}
-                        placeholder="Scan or select IMEI / Serial..."
-                        className="input !min-h-[28px] !py-0.5 flex-1 font-mono !text-[11px]"
+                        placeholder="Scan or select IMEI / Serial... (required)"
+                        aria-required="true"
+                        className={cx('input !min-h-[28px] !py-0.5 flex-1 font-mono !text-[11px]', !l.serial_no && '!border-red-400')}
                       />
-                      <datalist id={`serials-${l.product_id}`}>
-                        {inStockSerials.filter((sr) => sr.product_id === l.product_id).map((sr) => (
-                          <option key={sr.id} value={sr.serial_no} />
-                        ))}
+                      <datalist id={`serials-${l.key}`}>
+                        {inStockSerials
+                          .filter((sr) => sr.product_id === l.product_id)
+                          .filter((sr) => !cart.some((x) => x.key !== l.key && x.serial_no === sr.serial_no))
+                          .map((sr) => (
+                            <option key={sr.id} value={sr.serial_no} />
+                          ))}
                       </datalist>
                     </div>
                   )}
