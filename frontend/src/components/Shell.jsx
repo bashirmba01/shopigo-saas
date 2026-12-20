@@ -11,6 +11,8 @@ import NotificationBell from './NotificationBell';
 import { cx } from './ui';
 import { api, assetUrl } from '../api';
 import { normalizeShopigoPack } from '../utils/packFilter';
+import { PACK_REGISTRY } from '../utils/packs.js';
+import { seedPackCategories } from '../offline/cloudFallback';
 import { clampLogoScale, scaledLogoDims, LOGO_SCALE_STORAGE_KEY } from '../utils/logo.js';
 import {
   IconDashboard, IconPOS, IconBox, IconReceipt, IconGear, IconSearch,
@@ -27,15 +29,9 @@ const OPS = ['admin', 'manager', 'cashier'];
 const MGT = ['admin', 'manager'];
 const DIST = ['admin', 'manager', 'distributor'];
 
-export const BUSINESS_SUITES = [
-  { id: 'grocery', pack: 'grocery', icon: '🛒', titleEn: 'Supermarket & Grocery', titleUr: 'سپر مارکیٹ و گروسری اسٹور', descEn: 'Fast Barcode POS, Digital Scales, Expiry Dates', descUr: 'بارکوڈ، وزنی کانٹا، بلک ریٹ' },
-  { id: 'distribution', pack: 'distribution', icon: '🚚', titleEn: 'FMCG Distribution & Agency', titleUr: 'ایف ایم سی جی ڈسٹری بیوشن و ایجنسی', descEn: 'Order Booker App, Route Delivery, Brand Packs', descUr: 'آرڈر برکر ایپ، روٹ ڈلیوری چالان، کمپنی برانڈز' },
-  { id: 'garments', pack: 'garments', icon: '👗', titleEn: 'Garments & Footwear', titleUr: 'گارمنٹس، کپڑا و جوتے', descEn: 'Size/Color Matrix, Barcode Printing', descUr: 'سائز و کلر میٹرکس، بارکوڈ' },
-  { id: 'hardware', pack: 'hardware', icon: '🔧', titleEn: 'Hardware & Sanitary', titleUr: 'ہارڈویئر و سینیٹری', descEn: 'Multi-Unit Sales, Quotations, Barcode Labels, Contractor Khata', descUr: 'ملٹی یونٹ، کوٹیشن، بارکوڈ و کھاتہ' },
-  { id: 'chakki', pack: 'chakki', icon: '🌾', titleEn: 'Atta Chakki & Flour Mill', titleUr: 'آٹا چکی و غلہ منڈی', descEn: 'Wheat Grinding, Peesai Ledger, 5-50kg Bags', descUr: 'گندم اسٹاک، پسائی کٹوتی' },
-  { id: 'cosmetics', pack: 'cosmetics', icon: '💄', titleEn: 'Cosmetics & Beauty Store', titleUr: 'کاسمیٹکس، بیوٹی و میک اپ اسٹور', descEn: 'Skincare, Makeup Shades, Perfumes, Haircare', descUr: 'میک اپ، سکن کیئر، پرفیومز و کاسمیٹکس' },
-  { id: 'all', pack: 'all', icon: '⚡', titleEn: 'General Retail & Superstore', titleUr: 'جنرل ریٹیل و سپر اسٹور', descEn: 'Grocery, Garments, Hardware, Chakki & Cosmetics', descUr: 'گروسری، گارمنٹس، ہارڈویئر، چکی اور کاسمیٹکس' },
-];
+// Suites derive from the single pack registry (utils/packs.js) so the
+// suite switcher, Settings and Onboarding can never disagree.
+export const BUSINESS_SUITES = PACK_REGISTRY.map((p) => ({ ...p, pack: p.id }));
 
 export const NAV_GROUPS = [
   {
@@ -54,23 +50,25 @@ export const NAV_GROUPS = [
       { to: '/order-booker', icon: IconClipboard, label: 'nav.orderBooker', roles: ALL, packs: ['distribution', 'grocery', 'all'] },
       { to: '/distribution', icon: IconTruck, label: 'nav.distribution', roles: DIST, packs: ['distribution', 'grocery', 'all'] },
       // Grocery, Cosmetics & Distribution Expiry
-      { to: '/expiry', icon: IconClock, label: 'nav.expiry', roles: MGT, packs: ['grocery', 'cosmetics', 'distribution'] },
+      { to: '/expiry', icon: IconClock, label: 'nav.expiry', roles: MGT, packs: ['grocery', 'cosmetics', 'distribution', 'all'] },
       // Garments Size & Color Matrix
-      { to: '/uniform-matrix', icon: IconGrid, label: 'nav.uniformMatrix', roles: ALL, packs: ['garments'] },
-      // Hardware & Garments: Quotations & Barcode Labels
-      { to: '/pos?mode=quotation', icon: IconReceipt, label: 'nav.quotation', labelEn: 'Quotations', labelUr: 'مٹیریل کوٹیشن', roles: OPS, packs: ['hardware', 'all'] },
-      { to: '/products?action=barcodes', icon: IconClipboard, label: 'nav.barcodes', labelEn: 'Barcode Labels', labelUr: 'بارکوڈ لیبلز', roles: MGT, packs: ['hardware', 'garments', 'grocery', 'cosmetics', 'all'] },
+      { to: '/uniform-matrix', icon: IconGrid, label: 'nav.uniformMatrix', roles: ALL, packs: ['garments', 'all'] },
+      // Hardware, Garments & Electronics: Quotations & Barcode Labels
+      { to: '/pos?mode=quotation', icon: IconReceipt, label: 'nav.quotation', labelEn: 'Quotations', labelUr: 'مٹیریل کوٹیشن', roles: OPS, packs: ['hardware', 'garments', 'electronics', 'all'] },
+      { to: '/products?action=barcodes', icon: IconClipboard, label: 'nav.barcodes', labelEn: 'Barcode Labels', labelUr: 'بارکوڈ لیبلز', roles: MGT, packs: ['hardware', 'garments', 'grocery', 'cosmetics', 'distribution', 'chakki', 'electronics', 'services', 'all'] },
       // Atta Chakki & Flour Mill
-      { to: '/chakki', icon: IconBox, label: 'nav.chakki', roles: ALL, packs: ['chakki'] },
+      { to: '/chakki', icon: IconBox, label: 'nav.chakki', roles: ALL, packs: ['chakki', 'all'] },
+      // Services & Salon: Appointments
+      { to: '/appointments', icon: IconCalendar, label: 'nav.appt', labelEn: 'Appointments', labelUr: 'اپائنٹمنٹس', roles: OPS, packs: ['services', 'all'] },
     ],
   },
   {
     titleEn: 'Catalog & Inventory',
     titleUr: 'اسٹاک و انوینٹری',
     items: [
-      { to: '/products', icon: IconBox, label: 'nav.products', roles: MGT, packs: ['retail', 'hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'all'] },
-      { to: '/purchase-orders', icon: IconReceipt, label: 'nav.purchaseOrders', roles: MGT, packs: ['retail', 'hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'all'] },
-      { to: '/suppliers', icon: IconTruck, label: 'nav.suppliers', roles: MGT, packs: ['retail', 'hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'all'] },
+      { to: '/products', icon: IconBox, label: 'nav.products', roles: MGT, packs: ['hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'electronics', 'services', 'all'] },
+      { to: '/purchase-orders', icon: IconReceipt, label: 'nav.purchaseOrders', roles: MGT, packs: ['hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'electronics', 'services', 'all'] },
+      { to: '/suppliers', icon: IconTruck, label: 'nav.suppliers', roles: MGT, packs: ['hardware', 'grocery', 'distribution', 'garments', 'chakki', 'cosmetics', 'electronics', 'services', 'all'] },
     ],
   },
   {
@@ -281,6 +279,9 @@ export default function Shell() {
         body: { business_pack: np, business_model: suite.id },
       });
     } catch {}
+    // Switching suites seeds the new pack's default categories
+    // (idempotent upsert — existing data is never removed).
+    seedPackCategories(np).catch(() => {});
     window.dispatchEvent(new CustomEvent('shopigo_pack_changed', { detail: { pack: np, suiteId: suite.id } }));
     setShowSuiteMenu(false);
 
@@ -291,6 +292,7 @@ export default function Shell() {
       '/expiry': ['grocery', 'cosmetics', 'distribution', 'all'],
       '/order-booker': ['distribution', 'grocery', 'all'],
       '/distribution': ['distribution', 'grocery', 'all'],
+      '/appointments': ['services', 'all'],
     };
     const allowed = routePackRules[pathname];
     if (allowed && !allowed.includes(np)) {
