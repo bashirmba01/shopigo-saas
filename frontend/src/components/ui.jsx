@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { assetUrl, uploadsApi } from '../api';
 import { IconAlert, IconImage } from './icons';
 
@@ -11,7 +12,7 @@ export function Button({ variant = 'primary', className, ...props }) {
     primary:
       'bg-accent hover:bg-accent-dark text-white font-bold shadow-sm',
     secondary:
-      'border border-[#E5E7EB] dark:border-white/15 bg-white dark:bg-white/5 text-[#111418] dark:text-gray-100 hover:bg-gray-50 dark:hover:bg-white/10 font-semibold',
+      'border border-line dark:border-white/15 bg-surface dark:bg-white/5 text-ink hover:bg-gray-50 dark:hover:bg-white/10 font-semibold',
     danger: 'bg-danger hover:bg-red-700 text-white font-bold',
     ghost:
       'text-muted dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 font-semibold',
@@ -80,13 +81,13 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
         role="dialog"
         aria-modal="true"
         className={cx(
-          'relative my-auto w-full max-w-[95vw] bg-white dark:bg-[#151b22] rounded-[12px] border border-[#E5E7EB] dark:border-white/10 shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden',
+          'relative my-auto w-full max-w-[95vw] bg-surface rounded-[12px] border border-line dark:border-white/10 shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden',
           wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'
         )}
       >
         {title && (
-          <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#E5E7EB] dark:border-white/10">
-            <h2 className="min-w-0 text-base sm:text-lg font-bold text-[#111418] dark:text-gray-100 break-words">{title}</h2>
+          <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-line dark:border-white/10">
+            <h2 className="min-w-0 text-base sm:text-lg font-bold text-ink break-words">{title}</h2>
             <button
               onClick={onClose}
               aria-label="Close"
@@ -101,7 +102,7 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
         )}
         <div className="px-4 sm:px-6 py-4 sm:py-5 overflow-y-auto overscroll-contain flex-1 min-h-0">{children}</div>
         {footer && (
-          <div className="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-t border-[#E5E7EB] dark:border-white/10 flex flex-wrap justify-end gap-2.5 sm:gap-3 bg-white dark:bg-[#151b22] [&>*]:flex-1 sm:[&>*]:flex-none">
+          <div className="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-t border-line dark:border-white/10 flex flex-wrap justify-end gap-2.5 sm:gap-3 bg-surface [&>*]:flex-1 sm:[&>*]:flex-none">
             {footer}
           </div>
         )}
@@ -148,19 +149,49 @@ export function CardSkeleton({ className }) {
   );
 }
 
-export function EmptyState({ icon, title, message, actionLabel, onAction }) {
+export function EmptyState({ icon, title, message, actionLabel, onAction, actionTo, action }) {
   return (
     <div className="card p-10 flex flex-col items-center text-center gap-3">
-      <div className="w-14 h-14 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent">
+      <div className="w-14 h-14 rounded-full bg-accent-light dark:bg-accent/15 grid place-items-center text-accent-dark dark:text-accent-strong">
         {icon}
       </div>
-      <h3 className="text-lg font-bold text-[#111418] dark:text-gray-100">{title}</h3>
+      <h3 className="text-lg font-bold text-ink">{title}</h3>
       <p className="text-sm text-muted max-w-sm">{message}</p>
-      {actionLabel && (
+      {actionLabel && actionTo && (
+        <Link
+          to={actionTo}
+          className="mt-2 inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-[8px] bg-accent hover:bg-accent-dark text-white font-bold shadow-sm transition active:scale-[0.97] text-[15px]"
+        >
+          {actionLabel}
+        </Link>
+      )}
+      {actionLabel && !actionTo && onAction && (
         <Button className="mt-2" onClick={onAction}>
           {actionLabel}
         </Button>
       )}
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  );
+}
+
+// Table-shaped placeholder for list pages (keeps column rhythm while data
+// loads instead of a spinner or blank card).
+export function TableSkeleton({ rows = 6, cols = 5, className }) {
+  return (
+    <div className={cx('card p-4 space-y-3', className)} aria-busy="true" aria-label="Loading">
+      <div className="flex gap-3">
+        {Array.from({ length: cols }).map((_, i) => (
+          <Skeleton key={i} className="h-3.5 flex-1" />
+        ))}
+      </div>
+      {Array.from({ length: rows }).map((_, r) => (
+        <div key={r} className="flex gap-3">
+          {Array.from({ length: cols }).map((_, c) => (
+            <Skeleton key={c} className={cx('h-4 flex-1', c === 0 && 'max-w-[28%]')} />
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -174,7 +205,7 @@ export function AnimatedCounter({ value, format }) {
 // ---------- Stat card ----------
 export function StatCard({ title, value, format, sub, icon, tone = 'accent' }) {
   const tones = {
-    accent: 'bg-accent-light dark:bg-accent/15 text-accent',
+    accent: 'bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent-strong',
     blue: 'bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400',
     amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400',
     red: 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400',
@@ -183,7 +214,7 @@ export function StatCard({ title, value, format, sub, icon, tone = 'accent' }) {
     <div className="card lift p-4 sm:p-5 flex items-start justify-between gap-3 sm:gap-4 min-w-0">
       <div className="min-w-0">
         <p className="text-sm font-medium text-muted truncate">{title}</p>
-        <p className="text-[22px] sm:text-[32px] leading-tight font-extrabold font-mono text-[#111418] dark:text-gray-100 mt-1 truncate">
+        <p className="text-[22px] sm:text-[32px] leading-tight font-extrabold font-mono text-ink mt-1 truncate">
           <AnimatedCounter value={value} format={format} />
         </p>
         {sub && <p className="text-xs text-muted mt-1">{sub}</p>}
@@ -202,12 +233,12 @@ export function ChartTooltip({ active, payload, label, format, labelFormat }) {
   return (
     <div className="rounded-[8px] border border-line dark:border-white/10 bg-white dark:bg-[#1a212b] px-3 py-2 shadow-lg text-sm min-w-[120px]">
       {labelText !== null && labelText !== '' && (
-        <div className="font-bold text-[#111418] dark:text-gray-100 mb-1">{labelText}</div>
+        <div className="font-bold text-ink mb-1">{labelText}</div>
       )}
       {payload.map((p, i) => (
         <div key={i} className="flex items-center gap-2 text-muted">
           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color || p.payload?.fill || '#0E9F6E' }} />
-          <span className="font-mono font-bold text-[#111418] dark:text-gray-100">
+          <span className="font-mono font-bold text-ink">
             {format ? format(p.value) : p.value}
           </span>
           {p.name && p.name !== label && p.name !== labelText && (
@@ -291,7 +322,7 @@ export function Badge({ tone = 'gray', children, className }) {
     green: 'bg-green-50 dark:bg-green-500/10 text-green-700 dark:text-green-400',
     amber: 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400',
     red: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400',
-    accent: 'bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent',
+    accent: 'bg-accent-light dark:bg-accent/15 text-accent-dark dark:text-accent-strong',
   };
   return (
     <span className={cx('inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold', tones[tone], className)}>
