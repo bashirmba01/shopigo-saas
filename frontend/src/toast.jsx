@@ -67,7 +67,7 @@ export function ToastProvider({ children }) {
     <ToastCtx.Provider value={api}>
       {children}
       <div
-        className="fixed top-20 end-4 sm:end-6 z-[300] flex flex-col gap-2 max-w-[min(92vw,380px)] pointer-events-none [&>*]:pointer-events-auto"
+        className="fixed bottom-36 inset-x-4 sm:bottom-auto sm:inset-x-auto sm:top-20 sm:end-6 z-[300] flex flex-col gap-2 max-w-[min(92vw,380px)] sm:ms-auto pointer-events-none [&>*]:pointer-events-auto"
         role="status"
         aria-live="polite"
       >
