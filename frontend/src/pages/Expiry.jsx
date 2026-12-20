@@ -158,6 +158,8 @@ export default function Expiry() {
         message={lang === 'ur'
           ? 'ایکسپائری ٹریکنگ گروسری، کاسمیٹکس اور ڈسٹری بیوشن موڈز کے لیے دستیاب ہے۔'
           : 'Expiry tracking is available in Grocery, Cosmetics, FMCG Distribution, and All-in-One modes.'}
+        actionLabel={t('nav.settings')}
+        actionTo="/settings"
       />
     );
   }
@@ -255,6 +257,8 @@ export default function Expiry() {
           icon={<IconCheck className="w-7 h-7" />}
           title={t('expiry.empty')}
           message={`No batches expiring in the next ${daysWindow} days.`}
+          actionLabel={t('prod.title')}
+          actionTo="/products"
         />
       ) : (
         <>
