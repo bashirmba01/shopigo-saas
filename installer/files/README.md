@@ -20,10 +20,14 @@ frontend itself, so everything runs on **http://localhost:4000**.
 
 2. **Configure**: copy `backend/.env.example` → `backend/.env` and fill in:
    - `DATABASE_URL` — e.g. `postgresql://shopigo:choose-a-strong-password@localhost:5432/shopigo`
-   - `JWT_SECRET` — generate one:
+   - `JWT_SECRET` — optional here: in installer mode the server
+     generates a unique per-box secret into `backend/.env` on first
+     start. To set your own instead:
      ```
      node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-   ```
+     ```
+     (Cloud/SaaS deployments must always set a real value in the host
+     environment — auto-generation is installer-only.)
 
 3. **Start**:
    - Windows: double-click **`start-windows.bat`**
