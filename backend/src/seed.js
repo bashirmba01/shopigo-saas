@@ -217,10 +217,17 @@ for (const p of products) {
     if (Number(vc.rows[0].c) === 0) {
       for (const v of p.variants) {
         await query(
-          'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, stock_qty) VALUES ($1, $2, $3, $4, $5)',
-          [tenantId, pid, v.variant_name, v.price ?? null, v.stock_qty ?? 0]
+          'INSERT INTO product_variants (tenant_id, product_id, variant_name, price, wholesale_price, stock_qty) VALUES ($1, $2, $3, $4, $5, $6)',
+          [tenantId, pid, v.variant_name, v.price ?? null, v.wholesale_price ?? null, v.stock_qty ?? 0]
         );
       }
+      // Variant products: product stock = sum of variant stocks.
+      await query(
+        `UPDATE products SET stock_qty = (
+           SELECT COALESCE(SUM(stock_qty), 0) FROM product_variants WHERE tenant_id = $1 AND product_id = $2
+         ) WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, pid]
+      );
     }
   }
 }
