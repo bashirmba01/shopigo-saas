@@ -50,7 +50,7 @@ test('POS: 2-col product grid, cart below, sticky mobile checkout bar', () => {
   assert.match(pos, /fixed inset-x-0 z-40 md:hidden bottom-\[calc\(3\.5rem\+env\(safe-area-inset-bottom\)\)\]/, 'bar sits above bottom nav');
   assert.match(pos, /onClick=\{\(\) => openPay\('cash'\)\}/, 'bar checkout opens payment');
   assert.match(pos, /h-\[58dvh\] min-h-\[340px\]/, 'products pane sized for phone viewport');
-  assert.match(pos, /w-10 h-10 shrink-0 grid place-items-center/, 'qty steppers are 40px targets');
+  assert.match(pos, /w-11 h-11 shrink-0 grid place-items-center/, 'qty steppers are 44px targets');
 });
 
 test('KPI grids wrap fully at 390px (no fixed 4/6-col base)', () => {

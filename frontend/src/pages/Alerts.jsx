@@ -180,6 +180,8 @@ export default function Alerts() {
               icon={<IconBell className="w-7 h-7" />}
               title={t('alerts.empty')}
               message={t('alerts.emptyHint')}
+              actionLabel={t('prod.title')}
+              actionTo="/products"
             />
           </div>
         ) : (

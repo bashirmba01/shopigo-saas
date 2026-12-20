@@ -46,6 +46,8 @@ function PackGate({ children }) {
         icon={<IconCheck className="w-7 h-7" />}
         title={t('appt.title')}
         message={t('appt.enablePack')}
+        actionLabel={t('nav.settings')}
+        actionTo="/settings"
       />
     );
   }

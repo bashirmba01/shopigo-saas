@@ -6,7 +6,7 @@ import Receipt from '../components/Receipt';
 import { db } from '../offline/db';
 import { useOffline } from '../offline/useOffline';
 import {
-  Button, Modal, Input, Field, Select, Skeleton, EmptyState, Badge, cx,
+  Button, Modal, Input, Field, Select, Skeleton, TableSkeleton, EmptyState, Badge, cx,
 } from '../components/ui';
 import { IconReceipt, IconPrint, IconChevronLeft, IconSearch, IconCheck } from '../components/icons';
 import { returnLineFromSaleItem, variantDisplayName } from '../utils/variants';
@@ -363,15 +363,15 @@ export default function Sales() {
 
           <div className="card overflow-hidden">
             {loading ? (
-              <div className="p-4 space-y-3">
-                {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-12" />)}
-              </div>
+              <TableSkeleton rows={6} cols={6} className="border-0 shadow-none" />
             ) : visibleRows.length === 0 ? (
               <div className="p-6">
                 <EmptyState
                   icon={<IconReceipt className="w-7 h-7" />}
                   title={t('sales.noSales')}
                   message={t('sales.noSalesHint')}
+                  actionLabel={t('pos.newSale')}
+                  actionTo="/pos"
                 />
               </div>
             ) : (

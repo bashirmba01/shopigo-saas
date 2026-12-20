@@ -51,3 +51,31 @@ export const CONTRAST_PAIRS = [
 ];
 
 export const WCAG_AA_NORMAL = 4.5;
+
+// Theme token triplets mirrored from index.css (--c-* per [data-theme]).
+// The pairs asserted in tests are the text-on-surface combinations the UI
+// actually renders: body ink, muted secondary text, accent-colored text
+// (accent-dark on light themes, accent-strong on dark themes) and white
+// labels on accent buttons.
+export const THEME_TOKENS = {
+  light: { bg: '#f8fafc', surface: '#ffffff', ink: '#0f172a', muted: '#475569', accent: '#047857', accentText: '#065f46' },
+  warm: { bg: '#faf7f2', surface: '#ffffff', ink: '#292524', muted: '#645c56', accent: '#047857', accentText: '#065f46' },
+  dark: { bg: '#020617', surface: '#0f172a', ink: '#f8fafc', muted: '#94a3b8', accent: '#0b7a56', accentText: '#34d399' },
+  navy: { bg: '#060e22', surface: '#0f1d3d', ink: '#ffffff', muted: '#a5beeb', accent: '#0b7a56', accentText: '#34d399' },
+  emerald: { bg: '#021a14', surface: '#06261e', ink: '#ffffff', muted: '#8cdcbe', accent: '#0b7a56', accentText: '#6ee7b7' },
+  awais: { bg: '#0b0f0e', surface: '#111815', ink: '#f4f7f5', muted: '#9cafa6', accent: '#0b7a56', accentText: '#34d399' },
+};
+
+export function themeContrastPairs() {
+  const pairs = [];
+  for (const [theme, t] of Object.entries(THEME_TOKENS)) {
+    pairs.push(
+      { name: `${theme} ink/surface`, fg: t.ink, bg: t.surface },
+      { name: `${theme} muted/surface`, fg: t.muted, bg: t.surface },
+      { name: `${theme} muted/bg`, fg: t.muted, bg: t.bg },
+      { name: `${theme} accentText/surface`, fg: t.accentText, bg: t.surface },
+      { name: `${theme} white/accent button`, fg: '#ffffff', bg: t.accent },
+    );
+  }
+  return pairs;
+}

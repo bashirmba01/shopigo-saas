@@ -135,7 +135,7 @@ export default function Receipt({ sale, store, format, configOverride }) {
 
       <div className="receipt-sep" />
 
-      <div className="text-[13px] space-y-0.5">
+      <div className="receipt-total text-[13px] space-y-0.5">
         <div className="flex justify-between">
           <span>Subtotal</span>
           <span className="font-mono">{fmtRs(s.subtotal)}</span>
@@ -217,11 +217,11 @@ export default function Receipt({ sale, store, format, configOverride }) {
 
       <div className="receipt-sep" />
       {saved > 0 && (
-        <div className="text-center font-extrabold text-sm mt-1">
+        <div className="receipt-footer text-center font-extrabold text-sm mt-1">
           🎉 You saved {fmtRs(saved)}
         </div>
       )}
-      <div className="text-center text-xs opacity-85">
+      <div className="receipt-footer text-center text-xs opacity-85">
         {store?.receipt_footer ? (
           <div className="whitespace-pre-line font-medium">{store.receipt_footer}</div>
         ) : (

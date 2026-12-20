@@ -97,9 +97,10 @@ import { api, fmtRs, fmtNum, fmtDate, fmtDateTime, importApi, uploadsApi, proofS
 import { useLang } from '../lang';
 import { useToast } from '../toast';
 import {
-  Button, Input, Field, Modal, ConfirmModal, Skeleton,
+  Button, Input, Field, Modal, ConfirmModal, Skeleton, TableSkeleton,
   EmptyState, Badge, StatCard, AlertInline, cx,
 } from '../components/ui';
+import { useWindowedList } from '../utils/windowing';
 import { IconPlus, IconSearch, IconUser, IconCash, IconPrint, IconCheck } from '../components/icons';
 import { ImportModal } from '../components/ImportModal';
 import { toWaNumber, waLink } from '../utils/waUtils';
@@ -224,11 +225,18 @@ export default function Customers() {
   };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const visible = customers.filter((c) => {
+  const visible = useMemo(() => customers.filter((c) => {
     if (!debounced) return true;
     return (c.name || '').toLowerCase().includes(debounced) ||
       (c.phone || '').includes(debounced);
-  });
+  }), [customers, debounced]);
+
+  const {
+    visible: windowedCustomers,
+    hasMore: customersHasMore,
+    loadMore: loadMoreCustomers,
+    sentinelRef: customersSentinelRef,
+  } = useWindowedList(visible, { step: 50, resetKey: debounced });
 
   const sendUdharReminders = async () => {
     const ids = Object.keys(selected).filter((k) => selected[k]);
@@ -539,9 +547,7 @@ export default function Customers() {
 
       <div className="card overflow-hidden">
         {loading ? (
-          <div className="p-4 space-y-3">
-            {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-12" />)}
-          </div>
+          <TableSkeleton rows={6} cols={5} className="border-0 shadow-none" />
         ) : visible.length === 0 ? (
           <div className="p-6">
             <EmptyState
@@ -574,7 +580,7 @@ export default function Customers() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line dark:divide-white/10">
-                {visible.map((c) => {
+                {windowedCustomers.map((c) => {
                   const bal = Number(c.balance ?? 0);
                   const lim = Number(c.credit_limit ?? 0);
                   const over = lim > 0 && bal > lim;
@@ -642,6 +648,13 @@ export default function Customers() {
                 })}
               </tbody>
             </table>
+            {customersHasMore && (
+              <div ref={customersSentinelRef} className="flex justify-center py-3 border-t border-line dark:border-white/10">
+                <Button variant="secondary" className="!min-h-[40px]" onClick={loadMoreCustomers}>
+                  {t('pos.showMore')} ({windowedCustomers.length}/{visible.length})
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
