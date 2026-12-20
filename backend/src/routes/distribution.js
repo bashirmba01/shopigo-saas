@@ -11,6 +11,32 @@ import { notify } from '../notify.js';
 const router = newRouter();
 router.use(requireAuth, requireTenant);
 
+// Server-side distribution money recompute (exported for tests): line
+// totals derive from units × trade price × (1 − discount%), order
+// discounts are capped at the subtotal, total never goes negative.
+export function computeDistributionTotals(items, b = {}) {
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const normItems = (Array.isArray(items) ? items : []).map((item) => {
+    const packSize = Math.max(1, Number(item.pack_size) || 1);
+    const cartons = Math.max(0, Number(item.qty_cartons) || 0);
+    const pieces = Math.max(0, Number(item.qty_pieces) || 0);
+    const units = item.total_units !== undefined && item.total_units !== null
+      ? Math.max(0, Number(item.total_units) || 0)
+      : cartons * packSize + pieces;
+    const unitTp = Math.max(0, Number(item.unit_tp) || 0);
+    const discPct = Math.min(100, Math.max(0, Number(item.discount_percent) || 0));
+    const freeUnits = Math.max(0, Number(item.scheme_free_units) || 0);
+    const lineTotal = round2(units * unitTp * (1 - discPct / 100));
+    return { item, packSize, cartons, pieces, units, unitTp, discPct, freeUnits, lineTotal };
+  });
+  const subtotal = round2(normItems.reduce((s, n) => s + n.lineTotal, 0));
+  const discount = Math.min(subtotal, Math.max(0, Number(b.discount) || 0));
+  const schemeDiscount = Math.min(subtotal - discount, Math.max(0, Number(b.scheme_discount) || 0));
+  const tax = Math.max(0, Number(b.tax) || 0);
+  const total = round2(Math.max(0, subtotal - discount - schemeDiscount + tax));
+  return { normItems, subtotal, discount, schemeDiscount, tax, total };
+}
+
 // Helper to generate next sequential Order Number
 async function getNextOrderNo(tid) {
   const currentYear = new Date().getFullYear();
@@ -269,11 +295,12 @@ router.post('/orders', async (req, res) => {
     await client.query('BEGIN');
 
     const orderNo = await getNextOrderNo(tid);
-    const subtotal = Number(b.subtotal) || 0;
-    const discount = Number(b.discount) || 0;
-    const schemeDiscount = Number(b.scheme_discount) || 0;
-    const tax = Number(b.tax) || 0;
-    const total = Number(b.total) || Math.max(0, subtotal - discount - schemeDiscount + tax);
+    // Server-side money recompute: never trust client totals.
+    const { normItems, subtotal, discount, schemeDiscount, tax, total } = computeDistributionTotals(items, b);
+    if (visitType === 'order' && normItems.some((n) => n.units <= 0)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Each order item needs a positive quantity' });
+    }
 
     // Auto-resolve or create customer record if needed
     let customerId = b.customer_id ? Number(b.customer_id) : null;
@@ -356,7 +383,8 @@ router.post('/orders', async (req, res) => {
 
     const orderId = orderInsertRes.rows[0].id;
 
-    for (const item of items) {
+    for (const n of normItems) {
+      const item = n.item;
       await client.query(
         `INSERT INTO distribution_order_items (
            tenant_id, order_id, product_id, product_name, product_name_ur, company_brand,
@@ -371,19 +399,19 @@ router.post('/orders', async (req, res) => {
           tid,
           orderId,
           item.product_id ? Number(item.product_id) : null,
-          String(item.product_name).trim(),
+          String(item.product_name || '').trim(),
           item.product_name_ur || null,
           item.company_brand || null,
           item.pack_type || 'carton',
-          Number(item.pack_size) || 1,
-          Number(item.qty_cartons) || 0,
-          Number(item.qty_pieces) || 0,
-          Number(item.total_units) || 1,
-          Number(item.unit_tp) || 0,
+          n.packSize,
+          n.cartons,
+          n.pieces,
+          n.units,
+          n.unitTp,
           item.mrp ? Number(item.mrp) : null,
-          Number(item.discount_percent) || 0,
-          Number(item.scheme_free_units) || 0,
-          Number(item.line_total) || 0,
+          n.discPct,
+          n.freeUnits,
+          n.lineTotal,
           item.notes || null
         ]
       );
@@ -416,7 +444,7 @@ router.post('/orders', async (req, res) => {
     }
 
     await client.query('COMMIT');
-    res.status(201).json({ ok: true, id: orderId, order_no: orderNo });
+    res.status(201).json({ ok: true, id: orderId, order_no: orderNo, subtotal, discount, scheme_discount: schemeDiscount, tax, total });
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch {}
     console.error('Error creating distribution order:', err);
@@ -435,6 +463,24 @@ router.put('/orders/:id/status', async (req, res) => {
   const validStatuses = ['booked', 'approved', 'packed', 'dispatched', 'delivered', 'cancelled'];
   if (!validStatuses.includes(status)) {
     return res.status(400).json({ error: `Invalid status. Must be one of: ${validStatuses.join(', ')}` });
+  }
+  if (status === 'delivered') {
+    return res.status(400).json({ error: 'Use the deliver endpoint to mark an order delivered (stock + khata settlement)' });
+  }
+  const cur = await query('SELECT status FROM distribution_orders WHERE tenant_id = $1 AND id = $2', [tid, id]);
+  if (!cur.rows[0]) return res.status(404).json({ error: 'Order not found' });
+  const from = cur.rows[0].status;
+  const transitions = {
+    booked: ['approved', 'packed', 'cancelled'],
+    approved: ['packed', 'cancelled'],
+    packed: ['dispatched', 'cancelled'],
+    dispatched: [],
+    delivered: [],
+    cancelled: [],
+    visit_recorded: [],
+  };
+  if (from !== status && !(transitions[from] || []).includes(status)) {
+    return res.status(409).json({ error: `Cannot move order from '${from}' to '${status}'` });
   }
 
   const sets = ['status = $1'];
@@ -464,9 +510,12 @@ router.post('/orders/:id/dispatch', async (req, res) => {
   const id = Number(req.params.id);
   const { distributor_id, delivery_van, vehicle_no, vehicle_type, driver_name, driver_phone } = req.body || {};
 
-  const orderRes = await query(`SELECT id, order_no, challan_no FROM distribution_orders WHERE tenant_id = $1 AND id = $2`, [tid, id]);
+  const orderRes = await query(`SELECT id, order_no, challan_no, status FROM distribution_orders WHERE tenant_id = $1 AND id = $2`, [tid, id]);
   const order = orderRes.rows[0];
   if (!order) return res.status(404).json({ error: 'Order not found' });
+  if (!['booked', 'approved', 'packed'].includes(order.status)) {
+    return res.status(409).json({ error: `Order in status '${order.status}' cannot be dispatched` });
+  }
 
   const challanNo = order.challan_no || await getNextChallanNo(tid);
 
@@ -524,8 +573,30 @@ router.post('/orders/:id/deliver', async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Order is already marked delivered' });
     }
-
+    if (!['booked', 'approved', 'packed', 'dispatched'].includes(order.status)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: `Order in status '${order.status}' cannot be delivered` });
+    }
+    if (paid_amount !== undefined && (!Number.isFinite(Number(paid_amount)) || Number(paid_amount) < 0)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'paid_amount must be a non-negative number' });
+    }
     const paid = paid_amount !== undefined ? Number(paid_amount) || 0 : Number(order.total) || 0;
+
+    // Stock availability (paid units + scheme free units both leave stock)
+    const itemsRes0 = await client.query(
+      `SELECT product_id, total_units, scheme_free_units FROM distribution_order_items WHERE tenant_id = $1 AND order_id = $2`,
+      [tid, id]
+    );
+    for (const it of itemsRes0.rows) {
+      if (!it.product_id) continue;
+      const need = (Number(it.total_units) || 0) + (Number(it.scheme_free_units) || 0);
+      const pr = await client.query('SELECT name, stock_qty FROM products WHERE tenant_id = $1 AND id = $2', [tid, it.product_id]);
+      if (pr.rows[0] && (Number(pr.rows[0].stock_qty) || 0) < need) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: `Insufficient stock for ${pr.rows[0].name}: need ${need}, have ${Number(pr.rows[0].stock_qty) || 0}` });
+      }
+    }
 
     await client.query(
       `UPDATE distribution_orders SET
@@ -562,43 +633,41 @@ router.post('/orders/:id/deliver', async (req, res) => {
       );
     }
 
-    // Stock deduction for products
-    const itemsRes = await client.query(
-      `SELECT product_id, total_units FROM distribution_order_items WHERE tenant_id = $1 AND order_id = $2`,
-      [tid, id]
-    );
-    for (const it of itemsRes.rows) {
+    // Stock deduction for products (paid + scheme free units)
+    for (const it of itemsRes0.rows) {
       if (it.product_id) {
-        await client.query(
-          `UPDATE products SET stock_qty = stock_qty - $1 WHERE tenant_id = $2 AND id = $3`,
-          [Number(it.total_units) || 1, tid, it.product_id]
-        );
+        const need = (Number(it.total_units) || 0) + (Number(it.scheme_free_units) || 0);
+        if (need > 0) {
+          await client.query(
+            `UPDATE products SET stock_qty = stock_qty - $1 WHERE tenant_id = $2 AND id = $3`,
+            [need, tid, it.product_id]
+          );
+        }
       }
     }
 
-    // Customer ledger & balance update if on credit
+    // Customer ledger & balance: always record debit=total, credit=paid
+    // (overpayment becomes advance credit, balance goes negative).
     if (order.customer_id) {
-      const remainingBalance = (Number(order.total) || 0) - paid;
-      if (remainingBalance > 0) {
-        await client.query(
-          `UPDATE customers SET balance = balance + $1 WHERE tenant_id = $2 AND id = $3`,
-          [remainingBalance, tid, order.customer_id]
-        );
-        await client.query(
-          `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [
-            tid,
-            order.customer_id,
-            todayKey(),
-            order.challan_no || order.order_no,
-            Number(order.total) || 0,
-            paid,
-            `Field Distribution Delivery (${order.shop_name})`,
-            nowIso()
-          ]
-        );
-      }
+      const remainingBalance = Math.round(((Number(order.total) || 0) - paid) * 100) / 100;
+      await client.query(
+        `UPDATE customers SET balance = balance + $1 WHERE tenant_id = $2 AND id = $3`,
+        [remainingBalance, tid, order.customer_id]
+      );
+      await client.query(
+        `INSERT INTO customer_ledger (tenant_id, customer_id, date, ref, debit, credit, note, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          tid,
+          order.customer_id,
+          todayKey(),
+          order.challan_no || order.order_no,
+          Number(order.total) || 0,
+          paid,
+          `Field Distribution Delivery (${order.shop_name})`,
+          nowIso()
+        ]
+      );
     }
 
     try {
