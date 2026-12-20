@@ -52,6 +52,44 @@ function deriveIsActive(status, expiry) {
   return expiryIsFuture(expiry) !== false;
 }
 
+// Matches the backend gate (backend/src/subscription.js GRACE_DAYS): the
+// app stays usable for 7 days past expiry, then the expired screen gates.
+export const SUBSCRIPTION_GRACE_DAYS = 7;
+
+// Date-aware subscription gate decision for the app shell. Input is a
+// subscriptionCardState() result ({status, expiry}).
+//
+// The previous gate compared the settings status string to 'active' only,
+// so every TRIAL tenant (status 'trial', expiry in the future) was bounced
+// to /subscription-expired — which then displayed the future expiry date
+// under "Expired on". The date is the authority here:
+//   - revoked/suspended gate immediately, whatever the date says;
+//   - past expiry + grace gates, whatever the status string says;
+//   - a future expiry never gates, even if a stale mirrored status string
+//     still says 'expired' (renewals update the date first);
+//   - inside the grace window the app stays open (renew banner territory);
+//   - with no usable date, the status string decides.
+export function subscriptionGateState(card, now = Date.now()) {
+  const status = String(card?.status || '').toLowerCase();
+  const expiry = card?.expiry || '';
+  if (status === 'revoked' || status === 'suspended') {
+    return { gated: true, reason: status };
+  }
+  if (String(expiry).toLowerCase() === 'lifetime') {
+    return { gated: false, reason: 'lifetime' };
+  }
+  const t = expiry ? new Date(expiry).getTime() : NaN;
+  if (!Number.isNaN(t)) {
+    if (now > t + SUBSCRIPTION_GRACE_DAYS * 86400000) {
+      return { gated: true, reason: 'expired' };
+    }
+    if (now > t) return { gated: false, reason: 'grace' };
+    return { gated: false, reason: status === 'trial' ? 'trial' : 'active' };
+  }
+  if (status === 'expired') return { gated: true, reason: 'expired' };
+  return { gated: false, reason: status || 'active' };
+}
+
 // Derives the Settings subscription card state from the billing status API
 // (the source of truth), falling back to legacy settings keys only when the
 // billing endpoint is unavailable (e.g. installer/offline mode).
