@@ -31,7 +31,7 @@ import {
 import { cartSerialIssues } from '../utils/serialSale.js';
 import { cartVariantQty, effectiveStock } from '../utils/variantStock';
 import { productBatches, isExpired } from '../utils/fefo';
-import { round2, computeCartTotals, computeTender } from '../utils/saleMath.mjs';
+import { round2, computeCartTotals, computeTender, isLoyaltyEnabledSetting } from '../utils/saleMath.mjs';
 export { getProductPack };
 
 /** Sellable (non-expired) stock; falls back to plain stock when the
@@ -691,11 +691,23 @@ export default function POS() {
     };
     window.addEventListener('shopigo_sync_completed', onSyncCompleted);
     window.addEventListener('shopigo_products_updated', onSyncCompleted);
+    // Settings saved in the Settings tab (e.g. loyalty on/off) must reach
+    // POS without a remount: re-read Dexie on the settings event and
+    // whenever the cashier returns to this tab/window.
+    window.addEventListener('shopigo_settings_updated', onSyncCompleted);
+    window.addEventListener('focus', onSyncCompleted);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') readLocal();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
       alive = false;
       window.removeEventListener('shopigo_sync_completed', onSyncCompleted);
       window.removeEventListener('shopigo_products_updated', onSyncCompleted);
+      window.removeEventListener('shopigo_settings_updated', onSyncCompleted);
+      window.removeEventListener('focus', onSyncCompleted);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1246,7 +1258,7 @@ export default function POS() {
 
   // Loyalty redemption state (settings-driven: point value, min redeem, on/off)
   const [redeemLoyalty, setRedeemLoyalty] = useState(false);
-  const loyaltyEnabled = store?.loyalty_enabled !== 'false';
+  const loyaltyEnabled = isLoyaltyEnabledSetting(store?.loyalty_enabled);
   const loyaltyPointValue = Number(store?.loyalty_point_value || 1) || 1;
   const loyaltyMinRedeem = Number(store?.loyalty_min_redeem || 0) || 0;
   const loyaltyRate = Number(store?.loyalty_rate || 100) || 100;
@@ -1262,14 +1274,21 @@ export default function POS() {
     taxRate,
   });
   const promoAmt = totals.promoAmt;
-  const loyaltyDisc = totals.loyaltyDisc;
-  const loyaltyPointsUsed = totals.loyaltyPointsUsed;
-  const redeemablePoints = totals.redeemablePoints;
-  const maxLoyaltyDisc = totals.maxLoyaltyDisc;
+  // Loyalty OFF is absolute: never carry a redemption into totals or the
+  // sale payload, even if redeem state was set before the toggle flipped.
+  const loyaltyDisc = loyaltyEnabled ? totals.loyaltyDisc : 0;
+  const loyaltyPointsUsed = loyaltyEnabled ? totals.loyaltyPointsUsed : 0;
+  const redeemablePoints = loyaltyEnabled ? totals.redeemablePoints : 0;
+  const maxLoyaltyDisc = loyaltyEnabled ? totals.maxLoyaltyDisc : 0;
   const taxBase = totals.taxBase;
   const tax = totals.tax;
   const total = totals.total;
   const saved = totals.saved;
+
+  // Clear any applied redemption the moment loyalty is switched off.
+  useEffect(() => {
+    if (!loyaltyEnabled && redeemLoyalty) setRedeemLoyalty(false);
+  }, [loyaltyEnabled, redeemLoyalty]);
 
   const setLineDisc = (key, v) => {
     setCart((prev) =>
@@ -2299,21 +2318,22 @@ export default function POS() {
                     </span>
                   </div>
                 </div>
-                {custLoyaltyPoints > 0 && (
+                {loyaltyEnabled && custLoyaltyPoints > 0 && (
                   <div className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 flex items-center justify-between text-xs">
                     <div className="flex items-center gap-1.5">
                       <span className="text-sm">🪙</span>
                       <div>
                         <span className="font-bold text-amber-900 dark:text-amber-200 text-[11px]">
-                          {`${custLoyaltyPoints} ${lang === 'ur' ? 'پوائنٹس' : 'Points'} (${fmtRs(custLoyaltyPoints)})`}
+                          {`${custLoyaltyPoints} ${lang === 'ur' ? 'پوائنٹس' : 'Points'} (${fmtRs(maxLoyaltyDisc)})`}
                         </span>
                       </div>
                     </div>
                     <button
                       type="button"
+                      disabled={redeemablePoints === 0 && !redeemLoyalty}
                       onClick={() => setRedeemLoyalty(!redeemLoyalty)}
                       className={cx(
-                        'px-2 py-0.5 rounded text-[10px] font-extrabold transition cursor-pointer',
+                        'px-2 py-0.5 rounded text-[10px] font-extrabold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
                         redeemLoyalty
                           ? 'bg-emerald-600 text-white shadow-sm'
                           : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
