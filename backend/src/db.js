@@ -175,6 +175,26 @@ export async function initSchema() {
     ALTER TABLE products ADD COLUMN IF NOT EXISTS rack_location TEXT;
     ALTER TABLE products ADD COLUMN IF NOT EXISTS pack TEXT DEFAULT 'all';
     ALTER TABLE products ADD COLUMN IF NOT EXISTS attributes JSONB;
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS track_serial BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS warranty_months INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS is_service BOOLEAN NOT NULL DEFAULT false;
+
+    CREATE TABLE IF NOT EXISTS imei_serials (
+      id SERIAL PRIMARY KEY,
+      tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+      product_id INTEGER REFERENCES products(id) ON DELETE CASCADE,
+      serial_no TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'in_stock',
+      warranty_months INTEGER NOT NULL DEFAULT 0,
+      warehouse_id TEXT,
+      invoice_no TEXT,
+      customer_name TEXT,
+      sold_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE(tenant_id, serial_no)
+    );
+    CREATE INDEX IF NOT EXISTS idx_imei_serials_tenant ON imei_serials(tenant_id);
+    CREATE INDEX IF NOT EXISTS idx_imei_serials_product ON imei_serials(product_id);
 
     CREATE TABLE IF NOT EXISTS categories (
       id SERIAL PRIMARY KEY,
