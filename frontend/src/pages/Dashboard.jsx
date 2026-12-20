@@ -436,7 +436,7 @@ export default function Dashboard() {
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-emerald-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide leading-tight line-clamp-2 min-h-[2.2em]">
               {t('dash.kpiSales')}
             </span>
             <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-500 dark:text-emerald-400 group-hover:scale-110 transition-transform shrink-0">
@@ -466,7 +466,7 @@ export default function Dashboard() {
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-cyan-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide leading-tight line-clamp-2 min-h-[2.2em]">
               {t('dash.kpiProfit')}
             </span>
             <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-500 dark:text-cyan-400 group-hover:scale-110 transition-transform shrink-0">
@@ -504,7 +504,7 @@ export default function Dashboard() {
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-blue-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide leading-tight line-clamp-2 min-h-[2.2em]">
               {t('dash.kpiStock')}
             </span>
             <div className="p-2 rounded-xl bg-blue-500/10 text-blue-500 dark:text-blue-400 group-hover:scale-110 transition-transform shrink-0">
@@ -531,7 +531,7 @@ export default function Dashboard() {
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-amber-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide leading-tight line-clamp-2 min-h-[2.2em]">
               {t('dash.kpiKhataIn')}
             </span>
             <div className="p-2 rounded-xl bg-amber-500/10 text-amber-500 dark:text-amber-400 group-hover:scale-110 transition-transform shrink-0">
@@ -555,7 +555,7 @@ export default function Dashboard() {
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-rose-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide leading-tight line-clamp-2 min-h-[2.2em]">
               {t('dash.kpiKhataOut')}
             </span>
             <div className="p-2 rounded-xl bg-rose-500/10 text-rose-500 dark:text-rose-400 group-hover:scale-110 transition-transform shrink-0">
@@ -579,7 +579,7 @@ export default function Dashboard() {
         >
           <div className="absolute -end-4 -bottom-4 w-20 h-20 bg-purple-500/10 rounded-full blur-xl group-hover:scale-150 transition-transform pointer-events-none" />
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+            <span className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide leading-tight line-clamp-2 min-h-[2.2em]">
               {t('dash.kpiCash')}
             </span>
             <div className="p-2 rounded-xl bg-purple-500/10 text-purple-500 dark:text-purple-400 group-hover:scale-110 transition-transform shrink-0">
@@ -624,13 +624,13 @@ export default function Dashboard() {
           <div className="flex items-center gap-2 flex-wrap">
             <Link
               to="/pos"
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 text-xs font-black transition shadow-sm flex items-center gap-1.5 whitespace-nowrap"
+              className="px-3.5 py-2.5 min-h-[40px] rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 text-xs font-black transition shadow-sm flex items-center gap-1.5 whitespace-nowrap"
             >
               <span>⚡</span><span>{lang === 'ur' ? 'نیا بل بنائیں (POS)' : '+ New Sale (POS)'}</span>
             </Link>
             <Link
               to="/products"
-              className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+              className="px-3 py-2.5 min-h-[40px] rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
             >
               <span>📦</span><span>{lang === 'ur' ? 'آئٹم شامل کریں' : '+ Add Item'}</span>
             </Link>
@@ -638,13 +638,13 @@ export default function Dashboard() {
               <>
                 <Link
                   to="/order-booker"
-                  className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+                  className="px-3 py-2.5 min-h-[40px] rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
                 >
                   <span>📋</span><span>{lang === 'ur' ? 'آرڈر بوکر' : lang === 'ur-roman' ? 'Order Booker DSR' : 'Order Booker'}</span>
                 </Link>
                 <Link
                   to="/distribution"
-                  className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+                  className="px-3 py-2.5 min-h-[40px] rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
                 >
                   <span>🚚</span><span>{lang === 'ur' ? 'وین ڈسپچ' : 'Fleet Dispatch'}</span>
                 </Link>
@@ -653,7 +653,7 @@ export default function Dashboard() {
             {(pack === 'garments' || pack === 'all') && (
               <Link
                 to="/uniform-matrix"
-                className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+                className="px-3 py-2.5 min-h-[40px] rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
               >
                 <span>👗</span><span>{lang === 'ur' ? 'سائز و کلر میٹرکس' : 'Size/Color Matrix'}</span>
               </Link>
@@ -661,14 +661,14 @@ export default function Dashboard() {
             {(pack === 'grocery' || pack === 'cosmetics' || pack === 'distribution' || pack === 'all') && (
               <Link
                 to="/expiry"
-                className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+                className="px-3 py-2.5 min-h-[40px] rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
               >
                 <span>⏰</span><span>{lang === 'ur' ? 'ایکسپائری الرٹس' : 'Expiry Tracker'}</span>
               </Link>
             )}
             <Link
               to={pack === 'chakki' ? '/chakki' : '/reports'}
-              className="px-3.5 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+              className="px-3.5 py-2.5 min-h-[40px] rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
             >
               <span>📊</span>
               <span>
@@ -683,7 +683,7 @@ export default function Dashboard() {
             </Link>
               <Link
                 to="/day-close"
-                className="px-3 py-1.5 rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
+                className="px-3 py-2.5 min-h-[40px] rounded-xl bg-surface dark:bg-white/10 hover:bg-gray-100 dark:hover:bg-white/15 text-xs font-bold transition border border-line dark:border-white/10 flex items-center gap-1.5"
               >
                 <span>📋</span><span>{lang === 'ur' ? 'ڈے کلوز' : 'Day Close'}</span>
               </Link>
@@ -708,7 +708,7 @@ export default function Dashboard() {
                 <div className="flex items-center gap-2">
                   <Link
                     to="/chakki"
-                    className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow-sm flex items-center gap-1.5"
+                    className="px-3.5 py-2.5 min-h-[40px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shadow-sm flex items-center gap-1.5"
                   >
                     <span>⚙️</span><span>{lang === 'ur' ? 'چکی مینجر کھولیں ←' : 'Open Chakki Operations →'}</span>
                   </Link>
@@ -1420,7 +1420,7 @@ export default function Dashboard() {
                     <p className="text-xs text-muted">
                       {lang === 'ur-roman' ? 'Abhi koi sale nahi — sab se zyada bikne wale items pehli sales ke baad yahan ayenge' : 'No sales yet — top sellers appear here after the first sales'}
                     </p>
-                    <Link to="/pos" className="inline-block mt-3 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-black hover:bg-emerald-500 transition">
+                    <Link to="/pos" className="inline-flex items-center mt-3 px-3.5 py-2.5 min-h-[40px] rounded-xl bg-emerald-600 text-white text-xs font-black hover:bg-emerald-500 transition">
                       {t('dash.makeFirstSale')}
                     </Link>
                   </div>
