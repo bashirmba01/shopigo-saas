@@ -483,6 +483,8 @@ function AlertsTab({ t, toast, fontCls, isAdmin }) {
           provider: cfg.provider,
           wa_phone_number_id: cfg.wa_phone_number_id || '',
           wa_display_name: cfg.wa_display_name || '',
+          wa_template_name: cfg.wa_template_name || '',
+          wa_template_lang: cfg.wa_template_lang || 'en_US',
           sms_url: cfg.sms_url || '',
           sms_method: cfg.sms_method || 'GET',
           owner_phone: cfg.owner_phone || '',
@@ -555,6 +557,14 @@ function AlertsTab({ t, toast, fontCls, isAdmin }) {
             <Field label={t('alerts.waDisplayName')}>
               <Input value={cfg.wa_display_name || ''} onChange={setC('wa_display_name')}
                 disabled={!isAdmin} placeholder="My Shop" />
+            </Field>
+            <Field label={t('alerts.waTemplateName')} hint={t('alerts.waTemplateNameHint')}>
+              <Input value={cfg.wa_template_name || ''} onChange={setC('wa_template_name')}
+                className="font-mono" dir="ltr" disabled={!isAdmin} placeholder="hello_world" />
+            </Field>
+            <Field label={t('alerts.waTemplateLang')} hint={t('alerts.waTemplateLangHint')}>
+              <Input value={cfg.wa_template_lang || 'en_US'} onChange={setC('wa_template_lang')}
+                className="font-mono" dir="ltr" disabled={!isAdmin} placeholder="en_US" />
             </Field>
             <div className="sm:col-span-2">
               <Field label={t('alerts.waAccessToken')} hint={t('alerts.waAccessTokenHint')}>
