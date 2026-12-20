@@ -46,6 +46,54 @@ export function fail(status, message) {
   throw Object.assign(new Error(message), { status });
 }
 
+// ---- Variant pricing + stock invariant helpers ------------------------------
+// Price tiers mirror the POS model: retail | wholesale | distributor, plus
+// 'auto' (wholesale once the line qty reaches products.wholesale_min_qty).
+export const PRICE_TIERS = ['retail', 'wholesale', 'distributor', 'auto'];
+
+export function normalizePriceTier(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+  const t = String(raw).trim().toLowerCase();
+  return PRICE_TIERS.includes(t) ? t : null;
+}
+
+// Catalog (list) price for one sale line. A variant's own price overrides
+// the product sale_rate; wholesale tier uses the variant wholesale_price
+// (falling back to the product wholesale_rate); distributor uses the
+// product distributor_rate, then wholesale. Falls back to retail whenever
+// a tier price is not configured, exactly like the POS resolver.
+export function resolveCatalogPrice(product, variant, tier, baseQty = 1) {
+  const saleRate = Number(product?.sale_rate) || 0;
+  const retail = variant && variant.price !== null && variant.price !== undefined
+    ? Number(variant.price) || 0
+    : saleRate;
+  const wsRaw = variant && variant.wholesale_price !== null && variant.wholesale_price !== undefined
+    ? Number(variant.wholesale_price)
+    : Number(product?.wholesale_rate);
+  const ws = Number.isFinite(wsRaw) && wsRaw > 0 ? wsRaw : null;
+  const dstRaw = Number(product?.distributor_rate);
+  const dst = Number.isFinite(dstRaw) && dstRaw > 0 ? dstRaw : null;
+  const minWsQty = Number(product?.wholesale_min_qty) || 0;
+  if (tier === 'distributor') return dst ?? ws ?? retail;
+  if (tier === 'wholesale') return ws ?? retail;
+  if (tier === 'auto' && ws !== null && minWsQty > 0 && Number(baseQty) >= minWsQty) return ws;
+  return retail;
+}
+
+// Stock invariant for variant products: products.stock_qty always equals
+// SUM(product_variants.stock_qty). Every flow that moves variant stock
+// (sale, void/return, product edit) re-syncs through here so pre-existing
+// drift heals instead of compounding.
+export async function syncProductStockFromVariants(client, tenantId, productId) {
+  await client.query(
+    `UPDATE products SET stock_qty = (
+       SELECT COALESCE(SUM(stock_qty), 0) FROM product_variants
+       WHERE tenant_id = $1 AND product_id = $2
+     ) WHERE tenant_id = $1 AND id = $2`,
+    [tenantId, productId]
+  );
+}
+
 function dayStamp(businessDate) {
   // YYYYMMDD from a YYYY-MM-DD business date (tenant timezone).
   return String(businessDate).replace(/-/g, '');
@@ -123,13 +171,43 @@ export async function prepareSale(client, tenantId, input = {}) {
   const lastClose = await getSetting(client, tenantId, 'last_close_date', '');
   if (lastClose && lastClose >= today) fail(400, 'Day already closed');
 
+  // Customer: fetched up front — the customer's price_tier drives tier
+  // pricing for the lines below. The credit-limit block still runs after
+  // totals exist (further down).
+  let customer = null;
+  if (customerId) {
+    const cr = await client.query(
+      'SELECT id, name, credit_limit, balance, loyalty_points, is_active, price_tier FROM customers WHERE tenant_id = $1 AND id = $2',
+      [tenantId, customerId]
+    );
+    customer = cr.rows[0];
+    if (!customer || !customer.is_active) fail(400, `Customer #${customerId} not found or inactive`);
+  }
+  // Price tier: explicit sale tier wins, then the customer's tier, then
+  // 'auto' (wholesale by qty threshold), matching the POS default.
+  let priceTier = normalizePriceTier(input.price_tier);
+  if (input.price_tier !== undefined && input.price_tier !== null && String(input.price_tier).trim() !== '' && !priceTier) {
+    fail(400, `price_tier must be one of: ${PRICE_TIERS.join(', ')}`);
+  }
+  if (!priceTier) priceTier = normalizePriceTier(customer?.price_tier) || 'auto';
+
   const validated = [];
   const seenSerials = new Set();
+  // Cumulative base-qty demand per variant / per product across ALL lines,
+  // so two lines that each fit individually cannot oversell together.
+  const variantDemand = new Map();
+  const productDemand = new Map();
+  const batchAvailCache = new Map();
+  let discountAllowed = null; // lazily resolved 'discount' permission
   for (const it of items) {
     const productId = Number(it.product_id);
     const qty = Number(it.qty);
-    const rate = Number(it.rate);
-    if (!productId || !qty || qty <= 0 || !(rate >= 0)) {
+    // rate is optional: when omitted the catalog price (variant price /
+    // tier price) prices the line. When sent it must be >= 0 and is
+    // floor-checked against the catalog price below.
+    const rateProvided = it.rate !== undefined && it.rate !== null && it.rate !== '';
+    const rate = rateProvided ? Number(it.rate) : null;
+    if (!productId || !qty || qty <= 0 || (rateProvided && !(rate >= 0))) {
       fail(400, 'Each item needs product_id, qty > 0 and rate >= 0');
     }
     // Stock is kept in base units; a sold unit may consume several
@@ -153,54 +231,82 @@ export async function prepareSale(client, tenantId, input = {}) {
     }
 
     const pr = await client.query(
-      'SELECT id, name, stock_qty, sale_rate, is_active FROM products WHERE tenant_id = $1 AND id = $2',
+      'SELECT id, name, stock_qty, sale_rate, wholesale_rate, distributor_rate, wholesale_min_qty, min_stock, is_active FROM products WHERE tenant_id = $1 AND id = $2',
       [tenantId, productId]
     );
     const product = pr.rows[0];
     if (!product || !product.is_active) fail(400, `Product #${productId} not found or inactive`);
 
-    // Rate floor: selling below the product's sale_rate is a discount and
-    // needs the 'discount' permission or a verified manager approval.
-    const saleRate = Number(product.sale_rate) || 0;
-    if (saleRate > 0 && rate < saleRate && !input.manager_approved) {
-      const role = input.actor_role || '';
-      if (!(await hasPermission(role, 'discount', tenantId))) {
-        fail(403, `Rate below sale rate for "${product.name}" requires discount permission or manager approval`);
-      }
-    }
-
     let variant = null;
     if (it.variant_id) {
       const vr = await client.query(
-        'SELECT id, product_id, variant_name, stock_qty FROM product_variants WHERE tenant_id = $1 AND id = $2',
+        'SELECT id, product_id, variant_name, stock_qty, price, wholesale_price FROM product_variants WHERE tenant_id = $1 AND id = $2',
         [tenantId, Number(it.variant_id)]
       );
       variant = vr.rows[0];
       if (!variant || variant.product_id !== productId) {
         fail(400, `Variant #${it.variant_id} does not belong to product #${productId}`);
       }
-      if (baseQty > (Number(variant.stock_qty) || 0)) {
-        fail(400, `Insufficient stock for "${product.name} (${variant.variant_name})": requested ${baseQty}, available ${variant.stock_qty}`);
+      // Oversell guard is per-variant AND cumulative across lines: qty
+      // above THIS variant's stock is rejected even when the product's
+      // total stock would cover it.
+      const demand = (variantDemand.get(variant.id) || 0) + baseQty;
+      variantDemand.set(variant.id, demand);
+      if (demand > (Number(variant.stock_qty) || 0)) {
+        fail(400, `Insufficient stock for "${product.name} (${variant.variant_name})": requested ${demand}, available ${variant.stock_qty}`);
       }
     } else {
-      const bcr = await client.query(
-        'SELECT COUNT(*) AS c FROM product_batches WHERE tenant_id = $1 AND product_id = $2',
+      // A variant-managed product must be sold by variant: a variantless
+      // line would deduct product stock without touching any variant and
+      // break stock_qty = SUM(variant stock).
+      const vcr = await client.query(
+        'SELECT COUNT(*) AS c FROM product_variants WHERE tenant_id = $1 AND product_id = $2',
         [tenantId, productId]
       );
-      const batchCount = Number(bcr.rows[0].c);
-      if (batchCount > 0) {
-        // Batch-managed product: feasibility comes from unexpired batches only.
-        const ar = await client.query(
-          `SELECT COALESCE(SUM(qty), 0) AS q FROM product_batches
-           WHERE tenant_id = $1 AND product_id = $2 AND (expiry_date IS NULL OR expiry_date >= $3)`,
-          [tenantId, productId, today]
+      if ((Number(vcr.rows[0]?.c) || 0) > 0) {
+        fail(400, `Product "${product.name}" has variants — select a variant to sell`);
+      }
+      const demand = (productDemand.get(productId) || 0) + baseQty;
+      productDemand.set(productId, demand);
+      if (!batchAvailCache.has(productId)) {
+        const bcr = await client.query(
+          'SELECT COUNT(*) AS c FROM product_batches WHERE tenant_id = $1 AND product_id = $2',
+          [tenantId, productId]
         );
-        const avail = ar.rows[0].q;
-        if (baseQty > Number(avail)) {
-          fail(400, `Insufficient unexpired batch stock for "${product.name}": requested ${baseQty}, available ${avail}`);
+        const batchCount = Number(bcr.rows[0]?.c) || 0;
+        if (batchCount > 0) {
+          // Batch-managed product: feasibility comes from unexpired batches only.
+          const ar = await client.query(
+            `SELECT COALESCE(SUM(qty), 0) AS q FROM product_batches
+             WHERE tenant_id = $1 AND product_id = $2 AND (expiry_date IS NULL OR expiry_date >= $3)`,
+            [tenantId, productId, today]
+          );
+          batchAvailCache.set(productId, { batch: true, avail: Number(ar.rows[0]?.q) || 0 });
+        } else {
+          batchAvailCache.set(productId, { batch: false, avail: Number(product.stock_qty) || 0 });
         }
-      } else if (baseQty > (Number(product.stock_qty) || 0)) {
-        fail(400, `Insufficient stock for "${product.name}": requested ${baseQty}, available ${product.stock_qty}`);
+      }
+      const { batch, avail } = batchAvailCache.get(productId);
+      if (demand > avail) {
+        fail(400, batch
+          ? `Insufficient unexpired batch stock for "${product.name}": requested ${demand}, available ${avail}`
+          : `Insufficient stock for "${product.name}": requested ${demand}, available ${product.stock_qty}`);
+      }
+    }
+
+    // Catalog pricing: the variant price (or tier price) is the line's
+    // list price. A client-sent rate below it is a discount and needs the
+    // 'discount' permission or a verified manager approval; with no rate
+    // sent, the catalog price prices the line.
+    const catalogPrice = resolveCatalogPrice(product, variant, priceTier, baseQty);
+    const effectiveRate = rateProvided ? rate : catalogPrice;
+    if (catalogPrice > 0 && effectiveRate < catalogPrice && !input.manager_approved) {
+      if (discountAllowed === null) {
+        discountAllowed = await hasPermission(input.actor_role || '', 'discount', tenantId);
+      }
+      if (!discountAllowed) {
+        const label = variant ? `${product.name} (${variant.variant_name})` : product.name;
+        fail(403, `Rate below ${variant ? 'variant price' : 'sale rate'} for "${label}" requires discount permission or manager approval`);
       }
     }
     validated.push({
@@ -208,13 +314,14 @@ export async function prepareSale(client, tenantId, input = {}) {
       product_name: product.name,
       variant_id: variant ? variant.id : null,
       variant_name: variant ? variant.variant_name : null,
-      qty, rate,
+      qty, rate: effectiveRate,
+      catalog_price: catalogPrice,
       unit_multiplier: unitMultiplier,
       base_qty: baseQty,
       serial_no: serialNo,
       // Per-line discount (Rs off this line). Capped at the line total.
-      line_discount: Math.min(Math.max(Number(it.line_discount) || 0, 0), qty * rate),
-      total: qty * rate,
+      line_discount: Math.min(Math.max(Number(it.line_discount) || 0, 0), qty * effectiveRate),
+      total: qty * effectiveRate,
     });
   }
 
@@ -242,18 +349,10 @@ export async function prepareSale(client, tenantId, input = {}) {
     promoAmount = v.discount_amount;
   }
 
-  // Customer: existence check only here. The credit-limit block runs
-  // AFTER totals/paid/due are computed below (it previously read
-  // dueAmount before its declaration and crashed every customer sale).
-  let customer = null;
-  if (customerId) {
-    const cr = await client.query(
-      'SELECT id, name, credit_limit, balance, loyalty_points, is_active FROM customers WHERE tenant_id = $1 AND id = $2',
-      [tenantId, customerId]
-    );
-    customer = cr.rows[0];
-    if (!customer || !customer.is_active) fail(400, `Customer #${customerId} not found or inactive`);
-  }
+  // (Customer was fetched before the item loop for tier pricing; the
+  // credit-limit block runs AFTER totals/paid/due are computed below —
+  // it previously read dueAmount before its declaration and crashed
+  // every customer sale.)
 
   // Loyalty points redemption
   let loyaltyPointsRedeemed = Math.max(0, Number(input.loyalty_points_redeemed) || 0);
@@ -309,7 +408,7 @@ export async function prepareSale(client, tenantId, input = {}) {
   }
 
   return {
-    tenantId, branchId,
+    tenantId, branchId, priceTier,
     validated, subtotal, lineDiscountTotal, discount, promoId, promoAmount,
     loyaltyPointsRedeemed, loyaltyDiscount,
     tax, total, paymentMethod,
@@ -337,6 +436,21 @@ export async function insertSaleTx(client, prep, opts = {}) {
         [need0, tenantId, it.variant_id]
       );
       if (!upd.rowCount) fail(400, `Insufficient stock for "${it.product_name} (${it.variant_name})"`);
+      // Keep products.stock_qty = SUM(variant stock) after the deduction.
+      await syncProductStockFromVariants(client, tenantId, it.product_id);
+      // Per-variant low-stock alert: fire when THIS variant's stock
+      // crosses the product's min_stock (not only product-level totals).
+      const pr = await client.query('SELECT min_stock, name FROM products WHERE tenant_id = $1 AND id = $2', [tenantId, it.product_id]);
+      const minStock = Number(pr.rows[0]?.min_stock) || 0;
+      const before = Number(v.stock_qty) || 0;
+      const after = before - need0;
+      if (minStock > 0 && before > minStock && after <= minStock) {
+        lowStockAlerts.push({
+          name: `${pr.rows[0]?.name || it.product_name} (${it.variant_name})`,
+          qty: after,
+          min: minStock,
+        });
+      }
     } else {
       const bcr = await client.query('SELECT COUNT(*) AS c FROM product_batches WHERE tenant_id = $1 AND product_id = $2', [tenantId, it.product_id]);
       const hasBatches = Number(bcr.rows[0].c) > 0;
@@ -492,6 +606,7 @@ export async function insertSaleTx(client, prep, opts = {}) {
     tax: prep.tax,
     total: prep.total,
     payment_method: prep.paymentMethod,
+    price_tier: prep.priceTier || 'retail',
     tendered: prep.tendered,
     change: prep.change,
     paid_amount: prep.paidAmount,

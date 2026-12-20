@@ -5,11 +5,17 @@ import { useLang } from '../lang';
 import { useToast } from '../toast';
 import {
   Button, Input, Field, Select, Modal, ConfirmModal, Skeleton,
-  EmptyState, Badge, StockDot, stockStatus, ProductImage, ImageUpload, cx,
+  EmptyState, Badge, StockDot, ProductImage, ImageUpload, cx,
 } from '../components/ui';
 import { ImportModal } from '../components/ImportModal';
 import { IconPlus, IconSearch, IconBox, IconTrash, IconImage } from '../components/icons';
 import { getProductPack, getCategoryPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
+import {
+  composeVariantName, variantSizeColor, variantStockTotal, effectiveStock,
+  effectiveStockStatus, variantPriceRange, normalizeVariantInput,
+  findDuplicateVariantNames, buildSizeColorVariants,
+} from '../utils/variants';
+import { code128Svg } from '../utils/code128';
 
 const EMPTY_FORM = {
   name: '', name_ur: '', sku: '', barcode: '', category: '',
@@ -28,9 +34,22 @@ function VariantsEditor({ variants, setVariants, t, pack, lang }) {
     setVariants((vs) => vs.map((v, j) => (j === i ? { ...v, ...patch } : v)));
 
   const addPreset = (names) => {
-    const newItems = names.map((n) => ({ variant_name: n, price: '', stock_qty: '0' }));
+    const newItems = names.map((n) => ({ variant_name: n, size: '', color: '', price: '', wholesale_price: '', stock_qty: '0' }));
     setVariants((vs) => [...vs, ...newItems]);
   };
+  const addSizePreset = (sizes) => {
+    const newItems = sizes.map((s) => ({ variant_name: '', size: s, color: '', price: '', wholesale_price: '', stock_qty: '0' }));
+    setVariants((vs) => [...vs, ...newItems]);
+  };
+  const addColorPreset = (colors) => {
+    const newItems = colors.map((c) => ({ variant_name: '', size: '', color: c, price: '', wholesale_price: '', stock_qty: '0' }));
+    setVariants((vs) => [...vs, ...newItems]);
+  };
+  const addMatrixPreset = () => {
+    setVariants((vs) => [...vs, ...buildSizeColorVariants(['S', 'M', 'L', 'XL'], ['Black', 'White', 'Navy Blue', 'Grey'], vs)]);
+  };
+  const dupNames = findDuplicateVariantNames(variants);
+  const totalStock = variantStockTotal(variants);
 
   return (
     <div className="space-y-2">
@@ -41,24 +60,38 @@ function VariantsEditor({ variants, setVariants, t, pack, lang }) {
             <>
               <button
                 type="button"
-                onClick={() => addPreset(['S', 'M', 'L', 'XL', 'XXL'])}
+                onClick={() => addSizePreset(['S', 'M', 'L', 'XL', '2XL'])}
                 className="text-[11px] px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-bold hover:bg-blue-100"
               >
-                + Sizes (S-XXL)
+                + Sizes (S-2XL)
               </button>
               <button
                 type="button"
-                onClick={() => addPreset(['30', '32', '34', '36', '38'])}
+                onClick={() => addSizePreset(['30', '32', '34', '36', '38'])}
                 className="text-[11px] px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-bold hover:bg-indigo-100"
               >
                 + Sizes (30-38)
               </button>
               <button
                 type="button"
-                onClick={() => addPreset(['Black', 'White', 'Navy Blue', 'Maroon', 'Grey'])}
+                onClick={() => addSizePreset(['38', '39', '40', '41', '42', '43', '44', '45'])}
+                className="text-[11px] px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-bold hover:bg-amber-100"
+              >
+                + Footwear (38-45)
+              </button>
+              <button
+                type="button"
+                onClick={() => addColorPreset(['Black', 'White', 'Navy Blue', 'Maroon', 'Grey'])}
                 className="text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold hover:bg-slate-200"
               >
                 + Colors
+              </button>
+              <button
+                type="button"
+                onClick={addMatrixPreset}
+                className="text-[11px] px-2 py-0.5 rounded bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 font-bold hover:bg-violet-100"
+              >
+                + Sizes × Colors
               </button>
             </>
           )}
@@ -91,7 +124,7 @@ function VariantsEditor({ variants, setVariants, t, pack, lang }) {
           )}
           <button
             type="button"
-            onClick={() => setVariants((vs) => [...vs, { variant_name: '', price: '', stock_qty: '' }])}
+            onClick={() => setVariants((vs) => [...vs, { variant_name: '', size: '', color: '', price: '', wholesale_price: '', stock_qty: '' }])}
             className="text-xs font-bold text-accent-strong hover:underline"
           >
             + {t('prod.addVariant')}
@@ -99,32 +132,65 @@ function VariantsEditor({ variants, setVariants, t, pack, lang }) {
         </div>
       </div>
       {variants.map((v, i) => (
-        <div key={i} className="grid grid-cols-[1fr_90px_80px_36px] gap-2 items-center">
-          <Input
-            value={v.variant_name}
-            onChange={(e) => update(i, { variant_name: e.target.value })}
-            placeholder={t('prod.variantName')}
-          />
-          <Input
-            type="number" min="0" value={v.price}
-            onChange={(e) => update(i, { price: e.target.value })}
-            placeholder={t('prod.price')} className="font-mono"
-          />
-          <Input
-            type="number" min="0" value={v.stock_qty}
-            onChange={(e) => update(i, { stock_qty: e.target.value })}
-            placeholder={t('prod.stock')} className="font-mono"
-          />
-          <button
-            type="button"
-            onClick={() => setVariants((vs) => vs.filter((_, j) => j !== i))}
-            aria-label="Remove variant"
-            className="w-9 h-9 grid place-items-center rounded-[8px] text-muted hover:text-danger hover:bg-red-50 dark:hover:bg-red-500/10"
-          >
-            <IconTrash className="w-4 h-4" />
-          </button>
+        <div key={i} className="rounded-xl border border-line dark:border-white/10 p-2.5 space-y-2">
+          <div className="grid grid-cols-[1fr_36px] gap-2 items-center">
+            <Input
+              value={v.variant_name}
+              onChange={(e) => update(i, { variant_name: e.target.value })}
+              placeholder={composeVariantName(v) || t('prod.variantName')}
+            />
+            <button
+              type="button"
+              onClick={() => setVariants((vs) => vs.filter((_, j) => j !== i))}
+              aria-label="Remove variant"
+              className="w-9 h-9 grid place-items-center rounded-[8px] text-muted hover:text-danger hover:bg-red-50 dark:hover:bg-red-500/10"
+            >
+              <IconTrash className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <Input
+              value={v.size || ''}
+              onChange={(e) => update(i, { size: e.target.value })}
+              placeholder={lang === 'ur' ? 'سائز (M / 42 / 1kg)' : 'Size (M / 42 / 1kg)'}
+            />
+            <Input
+              value={v.color || ''}
+              onChange={(e) => update(i, { color: e.target.value })}
+              placeholder={lang === 'ur' ? 'رنگ (Black)' : 'Color (Black)'}
+            />
+            <Input
+              type="number" min="0" value={v.price}
+              onChange={(e) => update(i, { price: e.target.value })}
+              placeholder={t('prod.price')} className="font-mono"
+            />
+            <Input
+              type="number" min="0" value={v.wholesale_price ?? ''}
+              onChange={(e) => update(i, { wholesale_price: e.target.value })}
+              placeholder={lang === 'ur' ? 'ہول سیل' : 'Wholesale'} className="font-mono"
+            />
+            <Input
+              type="number" min="0" value={v.stock_qty}
+              onChange={(e) => update(i, { stock_qty: e.target.value })}
+              placeholder={t('prod.stock')} className="font-mono"
+            />
+          </div>
         </div>
       ))}
+      {variants.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-bold text-muted">
+            {lang === 'ur' ? 'کل ویرینٹ اسٹاک:' : 'Total variant stock:'}{' '}
+            <span className="font-mono text-foreground">{totalStock}</span>
+            {' '}({lang === 'ur' ? 'پروڈکٹ اسٹاک یہی مجموعہ ہوگا' : 'product stock will be this sum'})
+          </span>
+          {dupNames.length > 0 && (
+            <span className="font-bold text-danger">
+              ⚠️ {lang === 'ur' ? 'دہرائے گئے ویرینٹ:' : 'Duplicate variants:'} {dupNames.join(', ')}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -292,11 +358,14 @@ export default function Products() {
       if (rp === 'hotel' || rp === 'pharmacy' || rp === 'campus' || rp === 'restaurant') return false;
       if (storeScope === 'current' && !packMatches(rp, pack)) return false;
       if (category && p.category !== category) return false;
-      if (needle && ![p.name, p.name_ur, p.sku, p.barcode, p.category, p.brand].filter(Boolean).some((v) => String(v).toLowerCase().includes(needle))) {
+      if (needle && ![
+        p.name, p.name_ur, p.sku, p.barcode, p.category, p.brand,
+        ...(p.variants || []).flatMap((v) => [v.variant_name, v.size, v.color, v.barcode]),
+      ].filter(Boolean).some((v) => String(v).toLowerCase().includes(needle))) {
         return false;
       }
-      if (stockFilter === 'low') return stockStatus(p) === 'low';
-      if (stockFilter === 'out') return stockStatus(p) === 'out';
+      if (stockFilter === 'low') return effectiveStockStatus(p) === 'low';
+      if (stockFilter === 'out') return effectiveStockStatus(p) === 'out';
       return true;
     });
   }, [products, storeScope, pack, stockFilter, category, debounced, search]);
@@ -345,9 +414,14 @@ export default function Products() {
       track_serial: Boolean(p.track_serial),
       warranty_months: p.warranty_months ?? '12',
     });
-    setVariants((p.variants || []).map((v) => ({
-      id: v.id, variant_name: v.variant_name || '', price: v.price ?? '', stock_qty: v.stock_qty ?? '',
-    })));
+    setVariants((p.variants || []).map((v) => {
+      const { size, color } = variantSizeColor(v);
+      return {
+        id: v.id, variant_name: v.variant_name || '', size, color,
+        price: v.price ?? '', wholesale_price: v.wholesale_price ?? '',
+        stock_qty: v.stock_qty ?? '', barcode: v.barcode || '',
+      };
+    }));
     setFormOpen(true);
   };
 
@@ -435,6 +509,11 @@ export default function Products() {
 
   const save = async (e) => {
     e.preventDefault();
+    const dupNames = findDuplicateVariantNames(variants);
+    if (dupNames.length > 0) {
+      toast.error(lang === 'ur' ? `دہرائے گئے ویرینٹ درست کریں: ${dupNames.join(', ')}` : `Fix duplicate variants: ${dupNames.join(', ')}`);
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -457,16 +536,15 @@ export default function Products() {
         track_serial: Boolean(form.track_serial),
         warranty_months: Number(form.warranty_months) || 0,
         mrp: Number(form.mrp) || 0,
-        stock_qty: Number(form.stock_qty) || 0,
+        // With variants, product stock is the sum of variant stocks (POS
+        // decrements variants only, so a hand-typed total would drift).
+        stock_qty: variants.some((v) => composeVariantName(v))
+          ? variantStockTotal(variants)
+          : Number(form.stock_qty) || 0,
         min_stock: Number(form.min_stock) || 0,
         variants: variants
-          .filter((v) => v.variant_name.trim())
-          .map((v) => ({
-            ...(v.id ? { id: v.id } : {}),
-            variant_name: v.variant_name.trim(),
-            price: Number(v.price) || 0,
-            stock_qty: Number(v.stock_qty) || 0,
-          })),
+          .filter((v) => composeVariantName(v))
+          .map((v) => normalizeVariantInput(v)),
       };
       if (editing) await productsApi.update(editing.id, payload);
       else await productsApi.create(payload);
@@ -509,24 +587,21 @@ export default function Products() {
           <Button
             variant={isBarcodeAction ? 'primary' : 'secondary'}
             onClick={() => {
-              const makeBarsSvg = (code) => {
-                const s = String(code || 'ITEM');
-                let bars = '';
-                let x = 2;
-                for (let i = 0; i < s.length; i++) {
-                  const c = s.charCodeAt(i);
-                  for (let b = 0; b < 4; b++) {
-                    const w = ((c >> b) & 1) ? 2.5 : 1.2;
-                    bars += `<rect x="${x}" y="0" width="${w}" height="24" fill="#000"/>`;
-                    x += w + 1.5;
-                  }
-                }
-                return `<svg viewBox="0 0 ${Math.max(40, Math.ceil(x + 2))} 24" width="130" height="24" style="display:block;margin:4px auto">${bars}</svg>`;
-              };
               const esc = (v) => String(v || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-              const labels = visible.slice(0, 60).map((p) => {
-                const code = p.barcode || p.sku || `SKU-${p.id}`;
-                return `<div style="border:1px dashed #666;padding:8px;text-align:center;width:168px;border-radius:6px;background:#fff;color:#000"><div style="font-weight:800;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.name)}</div>${makeBarsSvg(code)}<div style="font-family:monospace;font-size:10px;letter-spacing:1.2px">${esc(code)}</div><div style="font-weight:800;font-size:12px;margin-top:2px">${esc(fmtRs(p.sale_rate))}</div></div>`;
+              // Real Code128 labels; variant products get one label per
+              // variant (its own barcode/SKU + price) so size/color stickers
+              // scan straight to the right variant at POS.
+              const labelDiv = (title, code, price) => `<div style="border:1px dashed #666;padding:8px;text-align:center;width:168px;border-radius:6px;background:#fff;color:#000"><div style="font-weight:800;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title)}</div>${code128Svg(code)}<div style="font-family:monospace;font-size:10px;letter-spacing:1.2px">${esc(code)}</div><div style="font-weight:800;font-size:12px;margin-top:2px">${esc(fmtRs(price))}</div></div>`;
+              const labels = visible.slice(0, 60).flatMap((p) => {
+                const vars = Array.isArray(p.variants) ? p.variants.filter((v) => v && (v.barcode || v.sku || v.variant_name)) : [];
+                if (vars.length > 0) {
+                  return vars.map((v) => labelDiv(
+                    `${p.name} — ${v.variant_name || [v.size, v.color].filter(Boolean).join(' ')}`,
+                    v.barcode || v.sku || `${p.sku || p.id}-${v.size || ''}${v.color ? `-${String(v.color).slice(0, 3).toUpperCase()}` : ''}`,
+                    Number(v.price) || p.sale_rate,
+                  ));
+                }
+                return [labelDiv(p.name, p.barcode || p.sku || `SKU-${p.id}`, p.sale_rate)];
               }).join('');
               const iframe = document.createElement('iframe');
               iframe.style.position = 'fixed';
@@ -670,7 +745,7 @@ export default function Products() {
         <div className="space-y-4">
           <div className="grid sm:grid-cols-3 gap-3">
             {warehouses.map((w) => {
-              const totalQty = scopeProducts.reduce((s, p) => s + Number(p.warehouse_stocks?.[w.id] ?? (w.id === 'wh_shop' ? p.stock_qty : 0)), 0);
+              const totalQty = scopeProducts.reduce((s, p) => s + Number(p.warehouse_stocks?.[w.id] ?? (w.id === 'wh_shop' ? effectiveStock(p) : 0)), 0);
               return (
                 <div key={w.id} className="card p-4">
                   <div className="text-xs font-bold text-muted uppercase">{w.type}</div>
@@ -879,7 +954,10 @@ export default function Products() {
               </thead>
               <tbody className="divide-y divide-line dark:divide-white/10">
                 {visible.map((p) => {
-                  const st = stockStatus(p);
+                  const st = effectiveStockStatus(p);
+                  const effStock = effectiveStock(p);
+                  const priceRange = variantPriceRange(p);
+                  const outVariants = (p.variants || []).filter((v) => !(Number(v.stock_qty) > 0)).length;
                   return (
                     <tr key={p.id} className="hover:bg-gray-50/70 dark:hover:bg-white/5 transition">
                       <td className="td">
@@ -894,6 +972,9 @@ export default function Products() {
                             <div className="flex flex-wrap items-center gap-1.5 mt-1">
                               {(p.variants || []).length > 0 && (
                                 <Badge tone="accent">{p.variants.length} variants</Badge>
+                              )}
+                              {outVariants > 0 && (
+                                <Badge tone="red">{outVariants} {lang === 'ur' ? 'ویرینٹ ختم' : 'variant out'}</Badge>
                               )}
                               {(p.batch_no || p.expiry_date) && (
                                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-muted">
@@ -936,12 +1017,16 @@ export default function Products() {
                       </td>
                       <td className="td text-sm text-muted font-mono">{p.sku || p.barcode || '—'}</td>
                       <td className="td"><Badge>{p.category || '—'}</Badge></td>
-                      <td className="td text-end font-mono font-bold">{fmtRs(p.sale_rate)}</td>
+                      <td className="td text-end font-mono font-bold">
+                        {priceRange && priceRange.min !== priceRange.max
+                          ? `${fmtRs(priceRange.min)} – ${fmtRs(priceRange.max)}`
+                          : fmtRs(priceRange ? priceRange.min : p.sale_rate)}
+                      </td>
                       <td className="td text-end">
                         <span className="inline-flex items-center gap-2 font-mono font-bold">
-                          <StockDot product={p} />
+                          <StockDot product={{ ...p, stock_qty: effStock }} />
                           <span className={st === 'out' ? 'text-danger' : st === 'low' ? 'text-warn' : ''}>
-                            {p.stock_qty}
+                            {effStock}
                           </span>
                         </span>
                       </td>
@@ -1069,7 +1154,16 @@ export default function Products() {
             <Input type="number" min="0" value={form.mrp} onChange={set('mrp')} className="font-mono" />
           </Field>
           <Field label={t('prod.stockQty')}>
-            <Input type="number" min="0" value={form.stock_qty} onChange={set('stock_qty')} className="font-mono" />
+            {variants.some((v) => composeVariantName(v)) ? (
+              <>
+                <Input type="number" value={variantStockTotal(variants)} readOnly className="font-mono opacity-70" />
+                <p className="text-[11px] text-muted mt-1">
+                  {lang === 'ur' ? 'ویرینٹ اسٹاک کا مجموعہ (خودکار)' : 'Sum of variant stocks (automatic)'}
+                </p>
+              </>
+            ) : (
+              <Input type="number" min="0" value={form.stock_qty} onChange={set('stock_qty')} className="font-mono" />
+            )}
           </Field>
           <div className="sm:col-span-2">
             <Field label={t('prod.minStock')}>

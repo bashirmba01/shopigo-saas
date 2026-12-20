@@ -33,16 +33,18 @@ router.get('/stats', async (req, res) => {
   const transactions = Number(today.transactions) || 0;
   const avgBill = transactions > 0 ? todaySales / transactions : 0;
 
-  // Low-stock count: products where stock < min_stock (including variant stock)
+  // Low-stock count: stock at or below min_stock (min_stock > 0), counted
+  // per product and per variant so one empty size/weight variant alerts
+  // even when the product total looks healthy.
   const lpr = await query(
-    'SELECT COUNT(*) AS c FROM products WHERE tenant_id = $1 AND is_active = true AND stock_qty < min_stock',
+    'SELECT COUNT(*) AS c FROM products WHERE tenant_id = $1 AND is_active = true AND min_stock > 0 AND stock_qty <= min_stock',
     [tid]
   );
   const lowProducts = Number(lpr.rows[0].c) || 0;
   const lvr = await query(
     `SELECT COUNT(*) AS c FROM product_variants v
      JOIN products p ON p.id = v.product_id AND p.tenant_id = $1
-     WHERE v.tenant_id = $1 AND p.is_active = true AND v.stock_qty < p.min_stock`,
+     WHERE v.tenant_id = $1 AND p.is_active = true AND p.min_stock > 0 AND v.stock_qty <= p.min_stock`,
     [tid]
   );
   const lowVariants = Number(lvr.rows[0].c) || 0;

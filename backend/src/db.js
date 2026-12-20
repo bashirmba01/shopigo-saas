@@ -200,6 +200,16 @@ export async function initSchema() {
       stock_qty NUMERIC(12,2) DEFAULT 0
     );
     ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS barcode TEXT;
+    -- Per-variant wholesale price (wholesale/distributor tiers price variants
+    -- from this, falling back to products.wholesale_rate).
+    ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS wholesale_price NUMERIC(12,2);
+    -- Product-level tier pricing (mirrors the POS tier model): wholesale and
+    -- distributor rates, plus the qty at which the 'auto' tier switches to
+    -- wholesale. products.stock_qty for variant products is maintained as
+    -- SUM(product_variants.stock_qty) by the sale/void/product flows.
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_rate NUMERIC(12,2);
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS distributor_rate NUMERIC(12,2);
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS wholesale_min_qty NUMERIC(12,2) DEFAULT 0;
     CREATE INDEX IF NOT EXISTS idx_product_variants_tenant ON product_variants(tenant_id);
 
     CREATE TABLE IF NOT EXISTS sales (
@@ -360,6 +370,9 @@ export async function initSchema() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS idx_customers_tenant ON customers(tenant_id);
+    -- Customer price tier: retail | wholesale | distributor (drives tier
+    -- pricing when a sale does not carry an explicit price_tier).
+    ALTER TABLE customers ADD COLUMN IF NOT EXISTS price_tier TEXT DEFAULT 'retail';
 
     CREATE TABLE IF NOT EXISTS customer_ledger (
       id SERIAL PRIMARY KEY,

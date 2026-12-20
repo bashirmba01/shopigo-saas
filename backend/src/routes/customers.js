@@ -17,15 +17,24 @@ router.get('/', async (req, res) => {
   res.json(r.rows.map(flags01));
 });
 
-// POST /api/customers {name, phone, address, credit_limit}
+const PRICE_TIERS = ['retail', 'wholesale', 'distributor'];
+function validTier(v) {
+  const t = String(v || '').trim().toLowerCase();
+  return PRICE_TIERS.includes(t) ? t : null;
+}
+
+// POST /api/customers {name, phone, address, credit_limit, price_tier}
 router.post('/', async (req, res) => {
   const tid = req.user.tenantId;
-  const { name, phone, address, credit_limit } = req.body || {};
+  const { name, phone, address, credit_limit, price_tier } = req.body || {};
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
+  if (price_tier !== undefined && price_tier !== null && price_tier !== '' && !validTier(price_tier)) {
+    return res.status(400).json({ error: `price_tier must be one of: ${PRICE_TIERS.join(', ')}` });
+  }
   const ir = await query(
-    `INSERT INTO customers (tenant_id, name, phone, address, credit_limit, balance, loyalty_points, is_active, created_at)
-     VALUES ($1, $2, $3, $4, $5, 0, 0, true, $6) RETURNING id`,
-    [tid, String(name).trim(), phone || null, address || null, Number(credit_limit) || 0, nowIso()]
+    `INSERT INTO customers (tenant_id, name, phone, address, credit_limit, price_tier, balance, loyalty_points, is_active, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, 0, 0, true, $7) RETURNING id`,
+    [tid, String(name).trim(), phone || null, address || null, Number(credit_limit) || 0, validTier(price_tier) || 'retail', nowIso()]
   );
   const newId = ir.rows[0].id;
   try { await logAudit(req.user.id, 'customer.create', 'customers', newId, { name: String(name).trim() }, tid); } catch {}
@@ -54,13 +63,17 @@ router.put('/:id', async (req, res) => {
   const tid = req.user.tenantId;
   const cr = await query('SELECT id FROM customers WHERE tenant_id = $1 AND id = $2', [tid, id]);
   if (!cr.rows[0]) return res.status(404).json({ error: 'Customer not found' });
-  const { name, phone, address, credit_limit, is_active } = req.body || {};
+  const { name, phone, address, credit_limit, is_active, price_tier } = req.body || {};
+  if (price_tier !== undefined && price_tier !== null && price_tier !== '' && !validTier(price_tier)) {
+    return res.status(400).json({ error: `price_tier must be one of: ${PRICE_TIERS.join(', ')}` });
+  }
   const sets = [];
   const vals = [];
   if (name !== undefined) { sets.push(`name = $${vals.length + 1}`); vals.push(String(name).trim()); }
   if (phone !== undefined) { sets.push(`phone = $${vals.length + 1}`); vals.push(phone || null); }
   if (address !== undefined) { sets.push(`address = $${vals.length + 1}`); vals.push(address || null); }
   if (credit_limit !== undefined) { sets.push(`credit_limit = $${vals.length + 1}`); vals.push(Number(credit_limit) || 0); }
+  if (price_tier !== undefined) { sets.push(`price_tier = $${vals.length + 1}`); vals.push(validTier(price_tier) || 'retail'); }
   if (is_active !== undefined) { sets.push(`is_active = $${vals.length + 1}`); vals.push(!!is_active); }
   if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
   vals.push(tid, id);

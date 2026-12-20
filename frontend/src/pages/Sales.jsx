@@ -9,6 +9,7 @@ import {
   Button, Modal, Input, Field, Select, Skeleton, EmptyState, Badge, cx,
 } from '../components/ui';
 import { IconReceipt, IconPrint, IconChevronLeft, IconSearch, IconCheck } from '../components/icons';
+import { returnLineFromSaleItem, variantDisplayName } from '../utils/variants';
 
 const PAGE_SIZE = 15;
 
@@ -47,6 +48,7 @@ export default function Sales() {
   const [returnReason, setReturnReason] = useState('Customer Return / Exchange');
   const [returningBusy, setReturningBusy] = useState(false);
   const [returnSlip, setReturnSlip] = useState(null);
+  const [returnVariantOptions, setReturnVariantOptions] = useState({});
 
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
 
@@ -238,34 +240,32 @@ export default function Sales() {
         full = await salesApi.get(saleRow.id);
       } catch {}
     }
-    const items = (full?.items || full?.sale_items || []).map((it, idx) => {
-      const soldQty = Number(it.qty || 0);
-      const alreadyReturned = Number(it.returned_qty || 0);
-      const maxReturn = Math.max(0, soldQty - alreadyReturned);
-      return {
-        line_index: idx,
-        product_id: it.product_id,
-        variant_id: it.variant_id || null,
-        name: it.name || it.product_name || 'Item',
-        sold_qty: soldQty,
-        returned_qty: alreadyReturned,
-        max_qty: maxReturn,
-        qty: maxReturn > 0 ? 1 : 0,
-        rate: Number(it.rate || 0),
-        serial_no: it.serial_no || '',
-        condition: 'good',
-      };
-    });
+    const items = (full?.items || full?.sale_items || []).map((it, idx) => returnLineFromSaleItem(it, idx));
     setReturnLines(items);
+    // Variant choices per product: lets the user confirm which variant is
+    // being returned (legacy lines without variant_id) and pick an
+    // exchange replacement variant.
+    const productIds = [...new Set(items.map((l) => l.product_id).filter(Boolean))];
+    const options = {};
+    await Promise.all(productIds.map(async (pid) => {
+      try {
+        const p = await api(`/api/products/${pid}`);
+        if (Array.isArray(p?.variants) && p.variants.length > 0) options[pid] = p.variants;
+      } catch {}
+    }));
+    setReturnVariantOptions(options);
     setRefundMethod(full?.customer_id && ['khata', 'credit'].includes(String(full?.payment_method || '').toLowerCase()) ? 'khata_credit' : 'cash');
     setReturnReason('Customer Return / Exchange');
     setReturnModal(full);
   };
 
   const refundTotal = useMemo(
-    () => returnLines.reduce((s, l) => s + Number(l.qty || 0) * Number(l.rate || 0), 0),
+    () => returnLines.reduce((s, l) => s + Number(l.qty || 0) * Number(l.refund_rate ?? l.rate ?? 0), 0),
     [returnLines]
   );
+
+  const updateReturnLine = (idx, patch) =>
+    setReturnLines((prev) => prev.map((x, j) => (j === idx ? { ...x, ...patch } : x)));
 
   const submitReturn = async (e) => {
     e?.preventDefault?.();
@@ -273,7 +273,25 @@ export default function Sales() {
     setReturningBusy(true);
     try {
       const payload = {
-        items: returnLines.filter((l) => Number(l.qty) > 0),
+        items: returnLines
+          .filter((l) => Number(l.qty) > 0)
+          .map((l) => {
+            const opts = returnVariantOptions[l.product_id] || [];
+            const picked = opts.find((v) => String(v.id) === String(l.picked_variant_id));
+            const exchange = opts.find((v) => String(v.id) === String(l.exchange_variant_id));
+            return {
+              product_id: l.product_id,
+              variant_id: l.picked_variant_id || l.variant_id || null,
+              variant_name: picked ? variantDisplayName(picked) : l.variant_name || '',
+              qty: Number(l.qty),
+              rate: Number(l.refund_rate ?? l.rate) || 0,
+              condition: l.condition,
+              serial_no: l.serial_no || '',
+              ...(exchange
+                ? { exchange_variant_id: exchange.id, exchange_variant_name: variantDisplayName(exchange) }
+                : {}),
+            };
+          }),
         refund_method: refundMethod,
         reason: returnReason.trim() || 'Customer Return',
       };
@@ -497,7 +515,7 @@ export default function Sales() {
                         <td className="td font-mono text-xs">{r.invoice_no}</td>
                         <td className="td font-semibold">{r.customer_name || 'Walk-in'}</td>
                         <td className="td text-xs">
-                          {(r.items || []).map((x) => `${x.name} ×${x.qty} (${x.condition})`).join(', ')}
+                          {(r.items || []).map((x) => `${x.name}${x.variant_name ? ` (${x.variant_name})` : ''} ×${x.qty} (${x.condition})`).join(', ')}
                         </td>
                         <td className="td">
                           <Badge tone={r.refund_method === 'khata_credit' ? 'accent' : 'amber'}>
@@ -636,8 +654,50 @@ export default function Sales() {
                   <tr key={idx}>
                     <td className="td">
                       <div className="font-bold">{l.name}</div>
+                      {l.variant_name && (
+                        <div className="mt-0.5"><Badge tone="accent">{l.variant_name}</Badge></div>
+                      )}
                       {l.serial_no && <div className="text-[10px] font-mono text-purple-600 dark:text-purple-400">IMEI: {l.serial_no}</div>}
-                      <div className="text-xs text-muted font-mono">{fmtRs(l.rate)} each</div>
+                      <div className="text-xs text-muted font-mono">
+                        {fmtRs(l.refund_rate ?? l.rate)} each
+                        {Number(l.refund_rate) !== Number(l.rate) && (
+                          <span> ({lang === 'ur' ? 'ڈسکاؤنٹ کے بعد' : 'after discount'}; {fmtRs(l.rate)})</span>
+                        )}
+                      </div>
+                      {(returnVariantOptions[l.product_id] || []).length > 0 && (
+                        <div className="mt-2 space-y-1.5">
+                          {!l.variant_id && (
+                            <Select
+                              value={l.picked_variant_id || ''}
+                              onChange={(e) => updateReturnLine(idx, { picked_variant_id: e.target.value })}
+                              className="!min-h-[36px] text-xs"
+                              aria-label="Variant being returned"
+                            >
+                              <option value="">{lang === 'ur' ? 'ویرینٹ منتخب کریں (واپس ہونے والا)' : 'Pick returned variant…'}</option>
+                              {(returnVariantOptions[l.product_id] || []).map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {variantDisplayName(v)} (stock {v.stock_qty ?? 0})
+                                </option>
+                              ))}
+                            </Select>
+                          )}
+                          <Select
+                            value={l.exchange_variant_id || ''}
+                            onChange={(e) => updateReturnLine(idx, { exchange_variant_id: e.target.value })}
+                            className="!min-h-[36px] text-xs"
+                            aria-label="Exchange replacement variant"
+                          >
+                            <option value="">{lang === 'ur' ? 'تبادلہ نہیں (صرف واپسی)' : 'No exchange (return only)'}</option>
+                            {(returnVariantOptions[l.product_id] || [])
+                              .filter((v) => String(v.id) !== String(l.picked_variant_id || l.variant_id || ''))
+                              .map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {lang === 'ur' ? 'تبادلہ:' : 'Exchange for:'} {variantDisplayName(v)} (stock {v.stock_qty ?? 0})
+                                </option>
+                              ))}
+                          </Select>
+                        </div>
+                      )}
                     </td>
                     <td className="td text-end font-mono">
                       {l.sold_qty} {l.returned_qty > 0 ? <span className="text-xs text-rose-500">(-{l.returned_qty})</span> : ''}
@@ -667,7 +727,7 @@ export default function Sales() {
                       </Select>
                     </td>
                     <td className="td text-end font-mono font-bold text-rose-600 dark:text-rose-400">
-                      {fmtRs(Number(l.qty || 0) * Number(l.rate || 0))}
+                      {fmtRs(Number(l.qty || 0) * Number(l.refund_rate ?? l.rate ?? 0))}
                     </td>
                   </tr>
                 ))}
@@ -721,7 +781,7 @@ export default function Sales() {
               <tbody>
                 {(returnSlip.items || []).map((it, i) => (
                   <tr key={i} className="border-b border-black/10">
-                    <td className="py-1">{it.name} ({it.condition})</td>
+                    <td className="py-1">{it.name}{it.variant_name ? ` (${it.variant_name})` : ''} ({it.condition})</td>
                     <td className="text-center py-1">{it.qty}</td>
                     <td className="text-end py-1">{fmtRs(it.amount)}</td>
                   </tr>

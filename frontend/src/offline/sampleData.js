@@ -25,10 +25,10 @@ export const SAMPLE_PRODUCTS = [
     stock_qty: 350, min_stock: 40, warehouse_stocks: { wh_shop: 150, wh_godown: 200, wh_van: 0 },
     is_active: true, created_at: daysAgoISO(12),
     variants: [
-      { id: 'var_dal_1', variant_name: 'Daal Chana (دال چنا)', price: 260, wholesale_price: 242, stock_qty: 80 },
-      { id: 'var_dal_2', variant_name: 'Daal Moong Dhali (دال مونگ دھلی)', price: 320, wholesale_price: 298, stock_qty: 60 },
-      { id: 'var_dal_3', variant_name: 'Daal Masoor (دال مسور)', price: 290, wholesale_price: 272, stock_qty: 50 },
-      { id: 'var_dal_4', variant_name: 'Daal Maash Dhali (دال ماش دھلی)', price: 420, wholesale_price: 395, stock_qty: 40 },
+      { id: 'var_dal_1', variant_name: 'Daal Chana (دال چنا)', sku: 'GRO-DAL-00-1', barcode: '8900000000501', price: 260, wholesale_price: 242, stock_qty: 120 },
+      { id: 'var_dal_2', variant_name: 'Daal Moong Dhali (دال مونگ دھلی)', sku: 'GRO-DAL-00-2', barcode: '8900000000502', price: 320, wholesale_price: 298, stock_qty: 90 },
+      { id: 'var_dal_3', variant_name: 'Daal Masoor (دال مسور)', sku: 'GRO-DAL-00-3', barcode: '8900000000503', price: 290, wholesale_price: 272, stock_qty: 80 },
+      { id: 'var_dal_4', variant_name: 'Daal Maash Dhali (دال ماش دھلی)', sku: 'GRO-DAL-00-4', barcode: '8900000000504', price: 420, wholesale_price: 395, stock_qty: 60 },
     ],
   },
   {
@@ -126,10 +126,10 @@ export const SAMPLE_PRODUCTS = [
     stock_qty: 40, min_stock: 5, warehouse_stocks: { wh_shop: 40, wh_godown: 0, wh_van: 0 },
     is_active: true, created_at: daysAgoISO(8),
     variants: [
-      { id: 'var_lip_01', variant_name: 'Shade #01 — Ruby Red', size: '01', color: 'Ruby Red', price: 650, wholesale_price: 560, stock_qty: 12 },
-      { id: 'var_lip_02', variant_name: 'Shade #02 — Nude Pink', size: '02', color: 'Nude Pink', price: 650, wholesale_price: 560, stock_qty: 10 },
-      { id: 'var_lip_03', variant_name: 'Shade #03 — Berry Plum', size: '03', color: 'Berry Plum', price: 650, wholesale_price: 560, stock_qty: 10 },
-      { id: 'var_lip_04', variant_name: 'Shade #04 — Coral Rose', size: '04', color: 'Coral Rose', price: 650, wholesale_price: 560, stock_qty: 8 },
+      { id: 'var_lip_01', sku: 'COS-004-01', barcode: '8900000000091', variant_name: 'Shade #01 — Ruby Red', size: '01', color: 'Ruby Red', price: 650, wholesale_price: 560, stock_qty: 12 },
+      { id: 'var_lip_02', sku: 'COS-004-02', barcode: '8900000000092', variant_name: 'Shade #02 — Nude Pink', size: '02', color: 'Nude Pink', price: 650, wholesale_price: 560, stock_qty: 10 },
+      { id: 'var_lip_03', sku: 'COS-004-03', barcode: '8900000000093', variant_name: 'Shade #03 — Berry Plum', size: '03', color: 'Berry Plum', price: 650, wholesale_price: 560, stock_qty: 10 },
+      { id: 'var_lip_04', sku: 'COS-004-04', barcode: '8900000000094', variant_name: 'Shade #04 — Coral Rose', size: '04', color: 'Coral Rose', price: 650, wholesale_price: 560, stock_qty: 8 },
     ],
   },
   {
@@ -148,9 +148,9 @@ export const SAMPLE_PRODUCTS = [
     stock_qty: 30, min_stock: 5, warehouse_stocks: { wh_shop: 18, wh_godown: 12, wh_van: 0 },
     is_active: true, created_at: daysAgoISO(12),
     variants: [
-      { id: 'var_gar_s', variant_name: 'Small (White)', price: 3200, wholesale_price: 2750, stock_qty: 8 },
-      { id: 'var_gar_m', variant_name: 'Medium (Black)', price: 3200, wholesale_price: 2750, stock_qty: 12 },
-      { id: 'var_gar_l', variant_name: 'Large (Navy Blue)', price: 3200, wholesale_price: 2750, stock_qty: 10 },
+      { id: 'var_gar_s', variant_name: 'S (White)', size: 'S', color: 'White', sku: 'GAR-001-S-WHT', barcode: '8900000000411', price: 3200, wholesale_price: 2750, stock_qty: 8 },
+      { id: 'var_gar_m', variant_name: 'M (Black)', size: 'M', color: 'Black', sku: 'GAR-001-M-BLK', barcode: '8900000000412', price: 3200, wholesale_price: 2750, stock_qty: 12 },
+      { id: 'var_gar_l', variant_name: 'L (Navy Blue)', size: 'L', color: 'Navy Blue', sku: 'GAR-001-L-NVY', barcode: '8900000000413', price: 3200, wholesale_price: 2750, stock_qty: 10 },
     ],
   },
   {
@@ -159,6 +159,12 @@ export const SAMPLE_PRODUCTS = [
     purchase_rate: 1400, sale_rate: 2100, wholesale_rate: 1750, distributor_rate: 1620, wholesale_min_qty: 6, mrp: 2300,
     stock_qty: 25, min_stock: 6, warehouse_stocks: { wh_shop: 15, wh_godown: 10, wh_van: 0 },
     is_active: true, created_at: daysAgoISO(10),
+    variants: [
+      { id: 'var_jean_32', variant_name: '32 (Blue)', size: '32', color: 'Blue', sku: 'GAR-002-32', barcode: '8900000000421', price: 2100, wholesale_price: 1750, stock_qty: 5 },
+      { id: 'var_jean_34', variant_name: '34 (Blue)', size: '34', color: 'Blue', sku: 'GAR-002-34', barcode: '8900000000422', price: 2100, wholesale_price: 1750, stock_qty: 8 },
+      { id: 'var_jean_36', variant_name: '36 (Black)', size: '36', color: 'Black', sku: 'GAR-002-36', barcode: '8900000000423', price: 2100, wholesale_price: 1750, stock_qty: 7 },
+      { id: 'var_jean_38', variant_name: '38 (Black)', size: '38', color: 'Black', sku: 'GAR-002-38', barcode: '8900000000424', price: 2100, wholesale_price: 1750, stock_qty: 5 },
+    ],
   },
   {
     id: 'prd_gar_3', name: 'Casual Leather Loafers / Shoes', name_ur: 'چمڑے کے کیژول جوتے', sku: 'GAR-003', barcode: '890000000043',
@@ -166,6 +172,14 @@ export const SAMPLE_PRODUCTS = [
     purchase_rate: 2800, sale_rate: 3900, wholesale_rate: 3400, distributor_rate: 3150, wholesale_min_qty: 6, mrp: 4200,
     stock_qty: 20, min_stock: 4, warehouse_stocks: { wh_shop: 12, wh_godown: 8, wh_van: 0 },
     is_active: true, created_at: daysAgoISO(9),
+    variants: [
+      { id: 'var_shoe_40', variant_name: '40 (Brown)', size: '40', color: 'Brown', sku: 'GAR-003-40', barcode: '8900000000431', price: 3900, wholesale_price: 3400, stock_qty: 2 },
+      { id: 'var_shoe_41', variant_name: '41 (Brown)', size: '41', color: 'Brown', sku: 'GAR-003-41', barcode: '8900000000432', price: 3900, wholesale_price: 3400, stock_qty: 3 },
+      { id: 'var_shoe_42', variant_name: '42 (Black)', size: '42', color: 'Black', sku: 'GAR-003-42', barcode: '8900000000433', price: 3900, wholesale_price: 3400, stock_qty: 6 },
+      { id: 'var_shoe_43', variant_name: '43 (Black)', size: '43', color: 'Black', sku: 'GAR-003-43', barcode: '8900000000434', price: 3900, wholesale_price: 3400, stock_qty: 5 },
+      { id: 'var_shoe_44', variant_name: '44 (Black)', size: '44', color: 'Black', sku: 'GAR-003-44', barcode: '8900000000435', price: 3900, wholesale_price: 3400, stock_qty: 3 },
+      { id: 'var_shoe_45', variant_name: '45 (Black)', size: '45', color: 'Black', sku: 'GAR-003-45', barcode: '8900000000436', price: 3900, wholesale_price: 3400, stock_qty: 1 },
+    ],
   },
 
   // Hardware & Sanitary (Canonical pack: 'hardware')
