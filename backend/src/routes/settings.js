@@ -19,7 +19,9 @@ const PROTECTED_KEYS = new Set(['subscription_status', 'subscription_expiry', 's
 // them here would reset trials, fake a license, or bypass matrix
 // validation.
 export function isBlockedSettingKey(key) {
-  return PROTECTED_KEYS.has(key) || isReservedSettingKey(key) || key === 'permissions';
+  // cloud_sync_* keys are owned by /api/cloud-sync (the license key must
+  // never be writable through generic settings).
+  return PROTECTED_KEYS.has(key) || isReservedSettingKey(key) || key === 'permissions' || String(key || '').startsWith('cloud_sync_');
 }
 
 const MAX_LOGO_CHARS = 5_000_000; // data-URL logos: generous for large PNGs, bounded for the DB
