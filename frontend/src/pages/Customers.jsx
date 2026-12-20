@@ -585,13 +585,15 @@ export default function Customers() {
               <thead className="bg-gray-50 dark:bg-white/5 border-b border-line dark:border-white/10">
                 <tr>
                   <th className="th w-10">
-                    <input
-                      type="checkbox"
-                      checked={allChecked}
-                      onChange={toggleAll}
-                      aria-label={t('alerts.selectHint')}
-                      className="w-4 h-4 accent-[#0ea5e9]"
-                    />
+                    <label className="inline-flex p-2.5 -m-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allChecked}
+                        onChange={toggleAll}
+                        aria-label={t('alerts.selectHint')}
+                        className="w-6 h-6 accent-[#0ea5e9] cursor-pointer"
+                      />
+                    </label>
                   </th>
                   <th className="th">{t('cust.name')}</th>
                   <th className="th">{t('cust.phone')}</th>
@@ -608,15 +610,17 @@ export default function Customers() {
                   return (
                     <tr key={c.id} onClick={() => openDetail(c.id)}
                       className="hover:bg-gray-50/70 dark:hover:bg-white/5 transition cursor-pointer">
-                      <td className="td" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={!!selected[c.id]}
-                          disabled={bal <= 0}
-                          onChange={() => toggleOne(c.id)}
-                          aria-label={c.name}
-                          className="w-4 h-4 accent-[#0ea5e9] disabled:opacity-30"
-                        />
+                      <td className="td !py-3" onClick={(e) => e.stopPropagation()}>
+                        <label className="inline-flex p-2.5 -m-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={!!selected[c.id]}
+                            disabled={bal <= 0}
+                            onChange={() => toggleOne(c.id)}
+                            aria-label={c.name}
+                            className="w-6 h-6 accent-[#0ea5e9] disabled:opacity-30 cursor-pointer"
+                          />
+                        </label>
                       </td>
                       <td className="td">
                         <div className="font-bold text-[#111418] dark:text-gray-100">{c.name}</div>
