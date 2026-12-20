@@ -40,7 +40,7 @@ function renderRichText(text) {
 }
 
 export default function AIAssistantWidget() {
-  const { lang, setLang } = useLang();
+  const { lang, cycleLang } = useLang();
   const isUrdu = lang === 'ur';
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -1874,11 +1874,11 @@ export default function AIAssistantWidget() {
                   🎙️ {speechLangLabel}
                 </button>
                 <button
-                  onClick={() => setLang(isUrdu ? 'en' : 'ur')}
+                  onClick={cycleLang}
                   className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-bold border border-neutral-700 transition cursor-pointer"
-                  title="Toggle Language"
+                  title="Language: English / Roman Urdu / اردو"
                 >
-                  {isUrdu ? 'EN' : 'اردو'}
+                  {lang === 'en' ? 'EN' : lang === 'ur-roman' ? 'Roman' : 'اردو'}
                 </button>
                 <button
                   onClick={() => {
