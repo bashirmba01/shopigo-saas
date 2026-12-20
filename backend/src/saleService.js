@@ -33,6 +33,7 @@ import { hasPermission } from './permissions.js';
 import { notify } from './notify.js';
 import { enqueueAlert } from './alerts/index.js';
 import { loyaltyEarnPoints, loyaltyRedeem } from './advancedAnalytics.js';
+import { isLoyaltyEnabledSetting } from './settingsUtil.js';
 
 // Re-exported so existing importers of saleService keep working.
 export { todayKey };
@@ -605,7 +606,7 @@ export async function prepareSale(client, tenantId, input = {}) {
   // points only, so consumed points always match the discount given.
   let loyaltyPointsRedeemed = Math.max(0, Math.floor(Number(input.loyalty_points_redeemed) || 0));
   let loyaltyDiscount = 0;
-  const loyaltyEnabled = (await getSetting(client, tenantId, 'loyalty_enabled', 'true')) !== 'false';
+  const loyaltyEnabled = isLoyaltyEnabledSetting(await getSetting(client, tenantId, 'loyalty_enabled', 'true'));
   if (loyaltyPointsRedeemed > 0 && customer && loyaltyEnabled) {
     const pointValue = Number(await getSetting(client, tenantId, 'loyalty_point_value', '1')) || 1;
     const minRedeem = Number(await getSetting(client, tenantId, 'loyalty_min_redeem', '0')) || 0;
@@ -820,7 +821,7 @@ export async function insertSaleTx(client, prep, opts = {}) {
   // Loyalty ledger: redeem + earn recorded with running balance (audit).
   let loyaltyEarned = 0;
   if (prep.customerId) {
-    const enabled = (await getSetting(client, tenantId, 'loyalty_enabled', 'true')) !== 'false';
+    const enabled = isLoyaltyEnabledSetting(await getSetting(client, tenantId, 'loyalty_enabled', 'true'));
     if (enabled) {
       const balR = await client.query('SELECT loyalty_points FROM customers WHERE tenant_id = $1 AND id = $2', [tenantId, prep.customerId]);
       let bal = Math.max(0, Number(balR.rows[0]?.loyalty_points) || 0);
