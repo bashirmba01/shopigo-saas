@@ -71,7 +71,7 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
 
   if (!open) return null;
   const content = (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-4 overflow-y-auto modal-pop">
+    <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto modal-pop">
       <div
         className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
         onClick={onClose}
@@ -81,7 +81,7 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
         role="dialog"
         aria-modal="true"
         className={cx(
-          'relative my-auto w-full max-w-[95vw] bg-surface rounded-[12px] border border-line dark:border-white/10 shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden',
+          'relative mt-auto sm:my-auto w-full max-w-[100vw] sm:max-w-[95vw] bg-surface rounded-t-[16px] sm:rounded-[12px] border border-line dark:border-white/10 shadow-2xl max-h-[94dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden',
           wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'
         )}
       >
@@ -91,7 +91,7 @@ export function Modal({ open, onClose, title, children, wide = false, footer }) 
             <button
               onClick={onClose}
               aria-label="Close"
-              className="w-10 h-10 shrink-0 grid place-items-center rounded-[8px] text-muted hover:bg-gray-100 dark:hover:bg-white/10"
+              className="w-11 h-11 shrink-0 grid place-items-center rounded-[8px] text-muted hover:bg-gray-100 dark:hover:bg-white/10"
             >
               <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 <line x1="18" y1="6" x2="6" y2="18" />
