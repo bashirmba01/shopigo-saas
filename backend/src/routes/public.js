@@ -593,6 +593,7 @@ router.post('/restaurant/rider/deliver', async (req, res) => {
       if (!saleId && items.length > 0 && kot.order_type !== 'room_service') {
         const saleItems = items.map(it => ({
           product_id: it.product_id,
+          variant_id: it.variant_id,
           qty: it.qty,
           rate: it.rate,
           line_discount: 0
