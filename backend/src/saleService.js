@@ -231,11 +231,35 @@ export async function prepareSale(client, tenantId, input = {}) {
     }
 
     const pr = await client.query(
-      'SELECT id, name, stock_qty, sale_rate, wholesale_rate, distributor_rate, wholesale_min_qty, min_stock, is_active FROM products WHERE tenant_id = $1 AND id = $2',
+      'SELECT id, name, stock_qty, sale_rate, wholesale_rate, distributor_rate, wholesale_min_qty, min_stock, is_active, track_serial, warranty_months FROM products WHERE tenant_id = $1 AND id = $2',
       [tenantId, productId]
     );
     const product = pr.rows[0];
     if (!product || !product.is_active) fail(400, `Product #${productId} not found or inactive`);
+
+    // Serial-tracked units (electronics IMEI): exactly one unit per line
+    // and a serial is mandatory; a registered unit must be in stock and
+    // belong to this product.
+    if (product.track_serial) {
+      if (!serialNo) fail(400, `Serial / IMEI required for "${product.name}"`);
+      if (baseQty !== 1) fail(400, `Serial-tracked item "${product.name}" must be sold one unit per line`);
+    }
+    if (serialNo) {
+      const reg = await client.query(
+        'SELECT id, product_id, status FROM imei_serials WHERE tenant_id = $1 AND serial_no = $2',
+        [tenantId, serialNo]
+      );
+      if (reg.rows[0]) {
+        if (reg.rows[0].product_id !== productId) fail(400, `Serial ${serialNo} belongs to a different product`);
+        if (reg.rows[0].status !== 'in_stock') fail(400, `Serial number already sold: ${serialNo}`);
+      }
+    }
+
+    // Rate floor lives at catalog pricing below: a client-sent rate under
+    // the resolved catalog (tier/variant) price is a discount and needs the
+    // 'discount' permission or manager approval. (Group B's sale_rate floor
+    // was subsumed by that gate; a raw sale_rate floor would wrongly block
+    // legitimate wholesale/distributor tier prices.)
 
     let variant = null;
     if (it.variant_id) {
@@ -319,6 +343,7 @@ export async function prepareSale(client, tenantId, input = {}) {
       unit_multiplier: unitMultiplier,
       base_qty: baseQty,
       serial_no: serialNo,
+      warranty_months: Number(product.warranty_months) || 0,
       // Per-line discount (Rs off this line). Capped at the line total.
       line_discount: Math.min(Math.max(Number(it.line_discount) || 0, 0), qty * effectiveRate),
       total: qty * effectiveRate,
@@ -512,6 +537,18 @@ export async function insertSaleTx(client, prep, opts = {}) {
       'INSERT INTO sale_items (tenant_id, sale_id, product_id, variant_id, qty, rate, line_discount, total, unit_multiplier, serial_no) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
       [tenantId, saleId, it.product_id, it.variant_id, it.qty, it.rate, it.line_discount, it.total - it.line_discount, it.unit_multiplier ?? 1, it.serial_no ?? null]
     );
+    if (it.serial_no) {
+      // Registry: mark sold (register on the fly for unregistered units so
+      // warranty lookup works for every serial sale).
+      await client.query(
+        `INSERT INTO imei_serials (tenant_id, product_id, serial_no, status, warranty_months, invoice_no, customer_name, sold_at)
+         VALUES ($1, $2, $3, 'sold', $4, $5, $6, $7)
+         ON CONFLICT (tenant_id, serial_no) DO UPDATE
+           SET status = 'sold', invoice_no = excluded.invoice_no,
+               customer_name = excluded.customer_name, sold_at = excluded.sold_at`,
+        [tenantId, it.product_id, it.serial_no, it.warranty_months ?? 0, invoiceNo, prep.customerName || null, created]
+      );
+    }
   }
 
   // Tender breakdown (split payments, khata credit portion) — day-close
