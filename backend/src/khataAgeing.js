@@ -14,6 +14,8 @@
 //
 // Legacy row shapes are tolerated: debit/credit columns, or
 // type+amount pairs, with the date in created_at or date.
+import { businessToday, calendarDaysBetween, DEFAULT_TIMEZONE } from './businessDate.js';
+
 function rowDebit(r) {
   if (r.debit !== undefined && r.debit !== null) return Number(r.debit) || 0;
   const amt = Number(r.amount) || 0;
@@ -29,7 +31,7 @@ function rowTime(r) {
   return Number.isFinite(t) && t > 0 ? t : null;
 }
 
-export function computeKhataAgeing(rows, nowMs = Date.now(), customers = []) {
+export function computeKhataAgeing(rows, nowMs = Date.now(), customers = [], timezone = DEFAULT_TIMEZONE) {
   const buckets = [
     { bucket: '0-7', label: '0–7 din', amount: 0, customers: 0 },
     { bucket: '8-30', label: '8–30 din', amount: 0, customers: 0 },
@@ -86,7 +88,13 @@ export function computeKhataAgeing(rows, nowMs = Date.now(), customers = []) {
       }
     }
     if (outstanding <= 0.005 || oldestAt === null) continue;
-    const ageDays = Math.max(0, Math.floor((nowMs - oldestAt) / 86400000));
+    // Calendar days in the shop timezone ("din"), not 24h wall-clock
+    // spans: a debit at 23:00 PKT is 7 din old on the 7th following
+    // calendar day even before 23:00 that day.
+    const ageDays = Math.max(0, calendarDaysBetween(
+      businessToday(timezone, new Date(oldestAt)),
+      businessToday(timezone, new Date(nowMs))
+    ));
     const idx = ageDays <= 7 ? 0 : ageDays <= 30 ? 1 : ageDays <= 60 ? 2 : 3;
     buckets[idx].amount += Math.round(outstanding * 100) / 100;
     buckets[idx].customers += 1;
