@@ -2289,7 +2289,7 @@ export default function POS() {
               <button
                 type="button"
                 onClick={() => setNewCustomerModal(true)}
-                className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer min-h-[40px] px-2 -my-2"
               >
                 <span>+</span>
                 <span>{t('pos.newCustomer')}</span>
@@ -2431,22 +2431,22 @@ export default function POS() {
                   {/* Industry workflow quick jump shortcuts */}
                   <div className="mt-4 flex flex-wrap gap-1.5 justify-center">
                     {(currentPackKey === 'chakki' || currentPackKey === 'all') && (
-                      <Link to="/chakki" className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
+                      <Link to="/chakki" className="px-2.5 py-2 min-h-[40px] inline-flex items-center rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
                         🌾 {lang === 'ur' ? 'آٹا چکی پسائی و اسٹاک' : lang === 'ur-roman' ? 'Chakki Peesai aur Stock' : 'Chakki Operations'}
                       </Link>
                     )}
                     {(currentPackKey === 'cosmetics' || currentPackKey === 'all') && (
-                      <Link to="/products" className="px-2.5 py-1 rounded-lg bg-pink-500/10 hover:bg-pink-500/20 text-pink-600 dark:text-pink-400 text-xs font-bold transition">
+                      <Link to="/products" className="px-2.5 py-2 min-h-[40px] inline-flex items-center rounded-lg bg-pink-500/10 hover:bg-pink-500/20 text-pink-600 dark:text-pink-400 text-xs font-bold transition">
                         💄 {lang === 'ur' ? 'کاسمیٹکس پروڈکٹس' : lang === 'ur-roman' ? 'Cosmetics Products (Samaan)' : 'Cosmetics Products'}
                       </Link>
                     )}
                     {(currentPackKey === 'garments' || currentPackKey === 'all') && (
-                      <Link to="/uniform-matrix" className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
+                      <Link to="/uniform-matrix" className="px-2.5 py-2 min-h-[40px] inline-flex items-center rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
                         👗 {lang === 'ur' ? 'سائز میٹرکس' : lang === 'ur-roman' ? 'Size / Rang Matrix' : 'Size Matrix'}
                       </Link>
                     )}
                     {(currentPackKey === 'grocery' || currentPackKey === 'pharmacy' || currentPackKey === 'all') && (
-                      <Link to="/expiry" className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
+                      <Link to="/expiry" className="px-2.5 py-2 min-h-[40px] inline-flex items-center rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition">
                         ⏳ {lang === 'ur' ? 'ایکسپائری چیک' : lang === 'ur-roman' ? 'Expiry Check (Muddat)' : 'Expiry Check'}
                       </Link>
                     )}
@@ -2804,7 +2804,18 @@ export default function POS() {
       </Modal>
 
       {/* ===== Payment modal ===== */}
-      <Modal open={payOpen} onClose={() => setPayOpen(false)} title={t('pos.payment')} wide>
+      <Modal
+        open={payOpen}
+        onClose={() => setPayOpen(false)}
+        title={t('pos.payment')}
+        wide
+        footer={
+          <Button className="w-full !min-h-[56px] !text-lg" onClick={completeSale} disabled={!canComplete}>
+            <IconCheck className="w-5 h-5" />
+            {placing ? '…' : t('pos.complete')}
+          </Button>
+        }
+      >
         <div className="grid sm:grid-cols-2 gap-6">
           <div>
             <div className="flex items-center justify-between mb-2">
@@ -3167,10 +3178,6 @@ export default function POS() {
 
           <div className="flex flex-col gap-3">
             {payMethod !== 'split' && <Numpad onKey={numKey} />}
-            <Button className="w-full !min-h-[56px] !text-lg mt-auto" onClick={completeSale} disabled={!canComplete}>
-              <IconCheck className="w-5 h-5" />
-              {placing ? '…' : t('pos.complete')}
-            </Button>
           </div>
         </div>
       </Modal>
@@ -3286,13 +3293,13 @@ export default function POS() {
       >
         <div className="space-y-3">
           {/* Format Switcher Pills */}
-          <div className="flex items-center justify-between pb-2 border-b border-line dark:border-white/10">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-line dark:border-white/10">
             <div className="flex items-center gap-1.5 p-1 bg-slate-200 dark:bg-slate-800 rounded-xl">
               <button
                 type="button"
                 onClick={() => setReceiptFormat('80mm')}
                 className={cx(
-                  'px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer',
+                  'px-3 py-2 min-h-[40px] text-[11px] sm:text-xs font-bold rounded-lg transition cursor-pointer whitespace-nowrap',
                   receiptFormat === '80mm'
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                     : 'text-muted hover:text-slate-900 dark:hover:text-white'
@@ -3304,7 +3311,7 @@ export default function POS() {
                 type="button"
                 onClick={() => setReceiptFormat('A4')}
                 className={cx(
-                  'px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer',
+                  'px-3 py-2 min-h-[40px] text-[11px] sm:text-xs font-bold rounded-lg transition cursor-pointer whitespace-nowrap',
                   receiptFormat === 'A4'
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
                     : 'text-muted hover:text-slate-900 dark:hover:text-white'
@@ -3313,7 +3320,7 @@ export default function POS() {
                 📄 Cash Memo / A4
               </button>
             </div>
-            <span className="text-[11px] font-mono text-muted">
+            <span className="text-[11px] font-mono text-muted shrink-0 ms-auto">
               #{receipt?.invoice_no}
             </span>
           </div>
@@ -3780,7 +3787,7 @@ export default function POS() {
                             type="button"
                             onClick={() => setSelectedSubVariant(v)}
                             className={cx(
-                              'px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+                              'px-3 py-2.5 min-h-[44px] rounded-xl border text-xs font-bold transition cursor-pointer',
                               isSel
                                 ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md font-black'
                                 : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-white/15 text-slate-800 dark:text-slate-100 hover:bg-amber-50 dark:hover:bg-slate-700'
@@ -3799,7 +3806,7 @@ export default function POS() {
                     <div className="flex flex-wrap gap-1.5 pt-1 border-t border-amber-500/20">
                       <button
                         type="button"
-                        className="px-2.5 py-1 rounded-lg border text-xs font-bold bg-amber-600 text-white border-amber-500 shadow-xs"
+                        className="px-3 py-2.5 min-h-[44px] rounded-lg border text-xs font-bold bg-amber-600 text-white border-amber-500 shadow-xs"
                       >
                         ✓ {groceryWeightModal.name}
                       </button>
@@ -3811,7 +3818,7 @@ export default function POS() {
                             setGroceryWeightModal(rd);
                             setSelectedSubVariant(rd.variants?.[0] || null);
                           }}
-                          className="px-2.5 py-1 rounded-lg border border-line dark:border-white/15 hover:border-amber-500 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold transition cursor-pointer"
+                          className="px-3 py-2.5 min-h-[44px] rounded-lg border border-line dark:border-white/15 hover:border-amber-500 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold transition cursor-pointer"
                         >
                           <span>{getProductEmoji(rd)}</span>
                           <span className="ms-1">{rd.name}</span>
@@ -3962,7 +3969,7 @@ export default function POS() {
               )}
 
               {/* Real-time Financial Breakdown & Add Button */}
-              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+              <div className="sticky bottom-0 z-10 p-4 rounded-2xl bg-emerald-50 dark:bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-4 shadow-lg">
                 <div>
                   <div className="text-xs text-slate-400">
                     {isScaleItem ? 'Selected Product & Weight:' : 'Selected Product & Variant:'}
