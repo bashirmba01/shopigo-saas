@@ -5,6 +5,10 @@ import { Button, Select, Input, Modal, cx } from '../components/ui';
 import { IconBox, IconSearch, IconReceipt, IconPrint, IconPlus } from '../components/icons';
 import { QRCodeSVG } from 'qrcode.react';
 import { getProductPack, isForeignPack } from '../utils/packFilter';
+import {
+  matrixKey, parseMatrixKey, matrixRowsToMap, variantsToMatrixCells,
+  buildMatrixSaveCells, matrixTotal, effectiveStock, normalizeSize, normalizeColor,
+} from '../utils/variants';
 
 const PRESETS = {
   apparel: {
@@ -62,7 +66,9 @@ export default function UniformMatrix() {
         const rp = getProductPack(p);
         if (isForeignPack(rp)) return false;
         if (rp === 'garments') return true;
-        return activePack === 'all' && Array.isArray(p.variants) && p.variants.length > 0 && !['grocery', 'chakki'].includes(rp);
+        // Products saved with pack 'all' (or a variant-bearing retail item)
+        // still belong in the size x colour matrix.
+        return Array.isArray(p.variants) && p.variants.length > 0 && !['grocery', 'chakki', 'cosmetics'].includes(rp);
       });
       const list = garmentItems.length > 0 ? garmentItems : rawList.filter((p) => !isForeignPack(getProductPack(p)));
       setProducts(list);
@@ -81,29 +87,37 @@ export default function UniformMatrix() {
     if (!selectedProduct) return;
     try {
       setLoading(true);
-      const res = await api(`/api/school/matrix/${selectedProduct}`);
-      const map = {};
-      const SIZE_CANON = { SMALL: 'S', MEDIUM: 'M', LARGE: 'L', 'EXTRA LARGE': 'XL', XXL: '2XL', XXXL: '3XL' };
-      const normSz = (s) => SIZE_CANON[String(s || '').trim().toUpperCase()] || String(s || '').trim();
-      const foundSizes = new Set(sizes.map(normSz));
-      const foundColors = new Set(colors);
-
-      (res.matrix || []).forEach((row) => {
-        const cs = normSz(row.size);
-        const key = `${cs}_${row.color}`;
-        const prev = map[key];
-        map[key] = {
-          stock_qty: Number(prev?.stock_qty || 0) + Number(row.stock_qty || 0),
-          additional_price: row.additional_price ?? prev?.additional_price ?? 0,
-          barcode: row.barcode || prev?.barcode || '',
-          sku: row.sku || prev?.sku || '',
-        };
-        foundSizes.add(cs);
-        foundColors.add(row.color);
+      let matrixRows = [];
+      try {
+        const res = await api(`/api/school/matrix/${selectedProduct}`);
+        matrixRows = res.matrix || [];
+      } catch {
+        matrixRows = [];
+      }
+      const { map, sizes: foundSizes, colors: foundColors } = matrixRowsToMap(matrixRows);
+      // Products created in the Products screen have "Size / Colour"
+      // variants but no matrix rows yet — seed those cells so their stock
+      // is visible (and editable) here instead of an empty grid.
+      const prod = products.find((p) => String(p.id) === String(selectedProduct));
+      variantsToMatrixCells(prod).forEach((cell) => {
+        const key = matrixKey(cell.size, cell.color);
+        if (!map[key]) {
+          map[key] = {
+            stock_qty: cell.stock_qty,
+            additional_price: cell.additional_price,
+            barcode: cell.barcode,
+            sku: cell.sku,
+          };
+          if (!foundSizes.includes(cell.size)) foundSizes.push(cell.size);
+          if (!foundColors.includes(cell.color)) foundColors.push(cell.color);
+        }
       });
       setMatrixData(map);
-      setSizes(Array.from(foundSizes));
-      setColors(Array.from(foundColors));
+      // Axes come from this product's own data only; a product with no
+      // matrix data keeps the current preset axes instead of inheriting
+      // the previous product's sizes/colours.
+      if (foundSizes.length > 0) setSizes(foundSizes);
+      if (foundColors.length > 0) setColors(foundColors);
     } catch (err) {
       toast.error(err.message || 'Failed to load matrix');
     } finally {
@@ -120,12 +134,13 @@ export default function UniformMatrix() {
   }, [selectedProduct]);
 
   const updateCell = (size, color, field, val) => {
-    const key = `${size}_${color}`;
+    const key = matrixKey(size, color);
+    const clean = (field === 'stock_qty' || field === 'additional_price') && Number(val) < 0 ? '0' : val;
     setMatrixData((prev) => ({
       ...prev,
       [key]: {
         ...(prev[key] || { stock_qty: 0, additional_price: 0, barcode: '', sku: '' }),
-        [field]: val,
+        [field]: clean,
       },
     }));
   };
@@ -138,11 +153,9 @@ export default function UniformMatrix() {
     const activeColors = new Set(p.colors);
     Object.entries(matrixData).forEach(([k, cell]) => {
       if (Number(cell?.stock_qty || 0) > 0) {
-        const idx = k.indexOf('_');
-        if (idx > 0) {
-          activeSizes.add(k.slice(0, idx));
-          activeColors.add(k.slice(idx + 1));
-        }
+        const { size, color } = parseMatrixKey(k);
+        if (size) activeSizes.add(size);
+        if (color) activeColors.add(color);
       }
     });
     setSizes(Array.from(activeSizes));
@@ -152,7 +165,7 @@ export default function UniformMatrix() {
 
   const handleAddSize = (e) => {
     e.preventDefault();
-    const s = newSize.trim().toUpperCase();
+    const s = normalizeSize(newSize);
     if (!s) return;
     if (sizes.includes(s)) {
       toast.error('Size already exists');
@@ -162,13 +175,28 @@ export default function UniformMatrix() {
     setNewSize('');
   };
 
+  // Removing an axis zeroes its cells (kept in matrixData) so Save persists
+  // the zeroing instead of the old stock silently surviving on the server.
+  const zeroAxis = (match) => {
+    setMatrixData((prev) => {
+      const next = { ...prev };
+      Object.keys(next).forEach((k) => {
+        const { size, color } = parseMatrixKey(k);
+        if (match(size, color)) next[k] = { ...next[k], stock_qty: 0 };
+      });
+      return next;
+    });
+  };
+
   const handleRemoveSize = (s) => {
+    zeroAxis((size) => size === s);
     setSizes(sizes.filter((x) => x !== s));
+    toast.success(`Size ${s} removed — its stock is zeroed on Save`);
   };
 
   const handleAddColor = (e) => {
     e.preventDefault();
-    const c = newColor.trim();
+    const c = normalizeColor(newColor);
     if (!c) return;
     if (colors.some((x) => x.toLowerCase() === c.toLowerCase())) {
       toast.error('Color already exists');
@@ -179,30 +207,21 @@ export default function UniformMatrix() {
   };
 
   const handleRemoveColor = (c) => {
+    zeroAxis((size, color) => color === c);
     setColors(colors.filter((x) => x !== c));
+    toast.success(`Color ${c} removed — its stock is zeroed on Save`);
   };
 
   const handleSaveMatrix = async () => {
     try {
       setSaving(true);
-      const cells = [];
-      colors.forEach((c) => {
-        sizes.forEach((s) => {
-          const key = `${s}_${c}`;
-          const item = matrixData[key];
-          if (item && (Number(item.stock_qty) > 0 || item.barcode || Number(item.additional_price) > 0)) {
-            cells.push({
-              size: s,
-              color: c,
-              stock_qty: Number(item.stock_qty) || 0,
-              additional_price: Number(item.additional_price) || 0,
-              barcode: item.barcode || `${selectedProduct}-${s}-${c.slice(0, 3).toUpperCase()}`,
-              sku: item.sku || `SKU-${s}-${c.slice(0, 3)}`,
-            });
-          }
-        });
-      });
-
+      // All known cells are sent, including explicit zeros, so clearing a
+      // cell or removing an axis actually persists on the server.
+      const cells = buildMatrixSaveCells(matrixData, selectedProduct);
+      if (cells.length === 0) {
+        toast.error('Enter stock in at least one cell before saving');
+        return;
+      }
       await api('/api/school/matrix', {
         method: 'POST',
         body: {
@@ -211,6 +230,7 @@ export default function UniformMatrix() {
         },
       });
       toast.success('Apparel & Cloth matrix inventory saved successfully');
+      await loadProducts();
       loadMatrix();
     } catch (err) {
       toast.error(err.message || 'Failed to save matrix');
@@ -223,16 +243,19 @@ export default function UniformMatrix() {
     const next = { ...matrixData };
     colors.forEach((c) => {
       sizes.forEach((s) => {
-        const key = `${s}_${c}`;
-        const item = next[key] || { stock_qty: 0, additional_price: 0 };
-        next[key] = {
-          ...item,
-          barcode: `CLOTH-${selectedProduct}-${s}-${c.slice(0, 3).toUpperCase()}`,
-        };
+        const key = matrixKey(s, c);
+        const item = next[key] || { stock_qty: 0, additional_price: 0, barcode: '', sku: '' };
+        // Never overwrite a barcode the shop already printed/uses.
+        if (!item.barcode) {
+          next[key] = {
+            ...item,
+            barcode: `CLOTH-${selectedProduct}-${s}-${c.slice(0, 3).toUpperCase()}`,
+          };
+        }
       });
     });
     setMatrixData(next);
-    toast.success('Barcodes generated for all matrix combinations');
+    toast.success('Barcodes generated for combinations without one');
   };
 
   const curProduct = products.find((p) => String(p.id) === String(selectedProduct));
@@ -243,7 +266,7 @@ export default function UniformMatrix() {
     const baseRate = Number(curProduct.sale_rate) || 0;
     colors.forEach((c) => {
       sizes.forEach((s) => {
-        const key = `${s}_${c}`;
+        const key = matrixKey(s, c);
         const item = matrixData[key];
         const stock = Number(item?.stock_qty) || 0;
         if (labelSelection === 'all' || stock > 0) {
@@ -362,7 +385,8 @@ export default function UniformMatrix() {
           <div className="flex items-center gap-4 text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-neutral-700/50 p-2.5 rounded-lg flex-1">
             <span>Category: <strong>{curProduct.category || 'Apparel'}</strong></span>
             <span>Base Sale Price: <strong>{fmtRs(curProduct.sale_rate)}</strong></span>
-            <span>Total Variant Stock: <strong>{curProduct.stock_qty || 0} pcs</strong></span>
+            <span>Matrix Total (live): <strong>{matrixTotal(matrixData)} pcs</strong></span>
+            <span>Saved Product Stock: <strong>{effectiveStock(curProduct)} pcs</strong></span>
           </div>
         )}
       </div>
@@ -393,6 +417,9 @@ export default function UniformMatrix() {
                   </div>
                 </th>
               ))}
+              <th className="p-3 font-bold text-center min-w-[70px] bg-indigo-50/60 dark:bg-indigo-950/30">
+                Row Total
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-200 dark:divide-neutral-700">
@@ -432,7 +459,7 @@ export default function UniformMatrix() {
                 </td>
 
                 {sizes.map((size) => {
-                  const key = `${size}_${color}`;
+                  const key = matrixKey(size, color);
                   const cell = matrixData[key] || { stock_qty: '', additional_price: '', barcode: '' };
                   const hasStock = Number(cell.stock_qty) > 0;
                   return (
@@ -477,9 +504,25 @@ export default function UniformMatrix() {
                     </td>
                   );
                 })}
+                <td className="p-2 text-center font-black font-mono bg-indigo-50/60 dark:bg-indigo-950/30">
+                  {sizes.reduce((sum, s) => sum + (Number(matrixData[matrixKey(s, color)]?.stock_qty) || 0), 0)}
+                </td>
               </tr>
             ))}
           </tbody>
+          <tfoot>
+            <tr className="bg-gray-50 dark:bg-neutral-900 border-t border-gray-200 dark:border-neutral-700">
+              <td className="p-3 font-bold border-r border-gray-200 dark:border-neutral-700">Size Total</td>
+              {sizes.map((s) => (
+                <td key={s} className="p-2 text-center font-black font-mono border-r border-gray-200 dark:border-neutral-700">
+                  {colors.reduce((sum, c) => sum + (Number(matrixData[matrixKey(s, c)]?.stock_qty) || 0), 0)}
+                </td>
+              ))}
+              <td className="p-2 text-center font-black font-mono bg-indigo-100/70 dark:bg-indigo-900/40">
+                {matrixTotal(matrixData)}
+              </td>
+            </tr>
+          </tfoot>
         </table>
       </div>
 
