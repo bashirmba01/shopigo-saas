@@ -77,8 +77,8 @@ router.post('/', async (req, res) => {
   try {
     const hasVariants = Array.isArray(b.variants) && b.variants.some((v) => v && v.variant_name);
     const ir = await query(
-      `INSERT INTO products (tenant_id, name, name_ur, sku, barcode, category, unit, purchase_rate, sale_rate, mrp, stock_qty, min_stock, image_url, generic_name, batch_no, expiry_date, rack_location, pack, attributes, wholesale_rate, distributor_rate, wholesale_min_qty, is_active, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, true, $23) RETURNING id`,
+      `INSERT INTO products (tenant_id, name, name_ur, sku, barcode, category, unit, purchase_rate, sale_rate, mrp, stock_qty, min_stock, image_url, generic_name, batch_no, expiry_date, rack_location, pack, attributes, wholesale_rate, distributor_rate, wholesale_min_qty, track_serial, warranty_months, is_service, is_active, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, true, $26) RETURNING id`,
       [
         tid, String(b.name).trim(), b.name_ur ?? null, b.sku ?? null, b.barcode ?? null,
         b.category ?? null, b.unit || 'pcs', Number(b.purchase_rate) || 0,
@@ -89,6 +89,7 @@ router.post('/', async (req, res) => {
         b.generic_name ?? null, b.batch_no ?? null, b.expiry_date ?? null, b.rack_location ?? null,
         b.pack || 'all', b.attributes ? JSON.stringify(b.attributes) : null,
         b.wholesale_rate ?? null, b.distributor_rate ?? null, Number(b.wholesale_min_qty) || 0,
+        b.track_serial === true || b.track_serial === 1, Math.max(0, Number(b.warranty_months) || 0), b.is_service === true || b.is_service === 1,
         nowIso(),
       ]
     );
@@ -132,7 +133,7 @@ router.put('/:id', async (req, res) => {
   if (!er.rows[0]) return res.status(404).json({ error: 'Product not found' });
 
   const b = req.body || {};
-  const fields = ['name', 'name_ur', 'sku', 'barcode', 'category', 'unit', 'purchase_rate', 'sale_rate', 'mrp', 'stock_qty', 'min_stock', 'image_url', 'generic_name', 'batch_no', 'expiry_date', 'rack_location', 'pack', 'attributes', 'wholesale_rate', 'distributor_rate', 'wholesale_min_qty', 'is_active'];
+  const fields = ['name', 'name_ur', 'sku', 'barcode', 'category', 'unit', 'purchase_rate', 'sale_rate', 'mrp', 'stock_qty', 'min_stock', 'image_url', 'generic_name', 'batch_no', 'expiry_date', 'rack_location', 'pack', 'attributes', 'wholesale_rate', 'distributor_rate', 'wholesale_min_qty', 'track_serial', 'warranty_months', 'is_service', 'is_active'];
   const sets = [];
   const params = [];
   for (const f of fields) {
@@ -141,7 +142,8 @@ router.put('/:id', async (req, res) => {
         return res.status(400).json({ error: 'name cannot be empty' });
       }
       sets.push(`${f} = $${params.length + 1}`);
-      if (f === 'is_active') params.push(!!b[f]);
+      if (f === 'is_active' || f === 'track_serial' || f === 'is_service') params.push(b[f] === true || b[f] === 1);
+      else if (f === 'warranty_months') params.push(Math.max(0, Number(b[f]) || 0));
       else if (f === 'image_url') params.push(imageUrlOrNull(b[f]));
       else if (f === 'attributes') params.push(typeof b[f] === 'object' && b[f] !== null ? JSON.stringify(b[f]) : b[f]);
       else params.push(b[f]);
