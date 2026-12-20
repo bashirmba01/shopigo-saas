@@ -19,6 +19,7 @@ import rateLimit from 'express-rate-limit';
 import { query, nowIso } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireRole, requireTenant } from '../auth.js';
+import { logAudit } from '../audit.js';
 import {
   CODE_TO_PACK, isV2Key, verifyLicenseKeyV2, verifyLegacyKey, legacyEnabled,
   licenseKeyHash, maskLicenseKey,
@@ -78,23 +79,30 @@ function graceUntilOf(expiresAt) {
   return new Date(exp + GRACE_DAYS * 24 * 60 * 60 * 1000);
 }
 
+// Pure license state machine (unit-testable; checkLicense wraps it with
+// the DB read). Suspended/unknown statuses block immediately and data is
+// never deleted; expiry blocks only after the 7-day grace window.
+export function licenseState(lic, nowMs = Date.now()) {
+  if (!lic) return { ok: false, reason: 'no_license', state: 'no_license' };
+  const status = String(lic.status || '').toLowerCase();
+  if (status === 'suspended') return { ok: false, reason: 'suspended', state: 'suspended' };
+  if (status !== 'active') return { ok: false, reason: 'inactive', state: status || 'inactive' };
+  const graceUntil = graceUntilOf(lic.expires_at);
+  if (graceUntil) {
+    if (nowMs > graceUntil.getTime()) {
+      return { ok: false, reason: 'expired', state: 'expired', grace_until: graceUntil.toISOString() };
+    }
+    if (nowMs > new Date(lic.expires_at).getTime()) {
+      return { ok: true, state: 'grace', in_grace: true, grace_until: graceUntil.toISOString() };
+    }
+  }
+  return { ok: true, state: 'active' };
+}
+
 export async function checkLicense() {
   // SaaS mode: licenses don't exist — always pass.
   if (!isInstaller()) return { ok: true };
-  const lic = await getInstallerLicense();
-  if (!lic) return { ok: false, reason: 'no_license' };
-  if (lic.status === 'suspended') return { ok: false, reason: 'suspended' };
-  const graceUntil = graceUntilOf(lic.expires_at);
-  if (graceUntil) {
-    const now = Date.now();
-    if (now > graceUntil.getTime()) {
-      return { ok: false, reason: 'expired', grace_until: graceUntil.toISOString() };
-    }
-    if (now > new Date(lic.expires_at).getTime()) {
-      return { ok: true, in_grace: true, grace_until: graceUntil.toISOString() };
-    }
-  }
-  return { ok: true };
+  return licenseState(await getInstallerLicense());
 }
 
 // Cheap best-effort stamp of the last successful license check.
@@ -207,31 +215,39 @@ router.get('/edition-info', async (req, res) => {
   }
 });
 
+// Packs a trial may start: every licensable pack plus the Shopigo
+// suite packs the frontend offers. Anything else is rejected instead
+// of being stored as a bogus business_pack.
+export const TRIAL_PACKS = new Set([
+  ...Object.values(CODE_TO_PACK),
+  'hardware', 'electronics', 'distribution', 'cosmetics', 'campus', 'general',
+]);
+
 // POST /api/license/start-trial {pack, device_id} — PUBLIC: 7-day trial per PC once
 router.post('/start-trial', licenseWriteLimiter, async (req, res) => {
   const pack = String((req.body || {}).pack || 'chakki').trim().toLowerCase();
   const deviceId = String((req.body || {}).device_id || '').trim();
+  if (!TRIAL_PACKS.has(pack)) {
+    return res.status(400).json({ error: `Unknown pack: ${pack}`, reason: 'invalid_pack' });
+  }
   const tid = await getDefaultTenantId();
   if (tid == null) {
     return res.status(409).json({ error: 'No tenant is configured on this box yet', reason: 'no_tenant' });
   }
 
-  const sRes = await query('SELECT key, value FROM settings WHERE tenant_id = $1', [tid]);
-  const sMap = {};
-  for (const r of sRes.rows) sMap[r.key] = r.value;
-
-  if (sMap.trial_started_at) {
+  // Atomic claim: the trial start row is insert-only, so two concurrent
+  // start-trial calls cannot both win (or extend the trial by racing).
+  const now = nowIso();
+  const claim = await query(
+    `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'trial_started_at', $2) ON CONFLICT (tenant_id, key) DO NOTHING`,
+    [tid, now]
+  );
+  if (!claim.rowCount) {
     return res.status(403).json({
       error: '7-Day Free Trial has already been used on this PC / system.',
       reason: 'trial_already_used',
     });
   }
-
-  const now = nowIso();
-  await query(
-    `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'trial_started_at', $2) ON CONFLICT (tenant_id, key) DO UPDATE SET value = excluded.value`,
-    [tid, now]
-  );
   await query(
     `INSERT INTO settings (tenant_id, key, value) VALUES ($1, 'trial_pack', $2) ON CONFLICT (tenant_id, key) DO UPDATE SET value = excluded.value`,
     [tid, pack]
@@ -287,7 +303,14 @@ router.post('/activate', licenseWriteLimiter, async (req, res) => {
       }
       verdict = verifyLegacyKey(key, deviceId);
     }
-    if (!verdict.ok) {
+    // An expired-but-in-grace key still activates: the stored expires_at
+    // lets checkLicense apply the same 7-day grace as pre-issued keys.
+    const expiredInGrace =
+      !verdict.ok &&
+      verdict.reason === 'expired' &&
+      verdict.expires_at &&
+      Date.now() <= new Date(verdict.expires_at).getTime() + GRACE_DAYS * 24 * 60 * 60 * 1000;
+    if (!verdict.ok && !expiredInGrace) {
       const status = verdict.reason === 'hwid_mismatch' || verdict.reason === 'expired' ? 403 : 400;
       return res.status(status).json({
         error: verdict.reason === 'hwid_mismatch'
@@ -314,12 +337,25 @@ router.post('/activate', licenseWriteLimiter, async (req, res) => {
     // row (seeded/legacy) is migrated to its hash on activation.
     const keyHash = licenseKeyHash(key);
     const existingLic = await query(
-      'SELECT id FROM licenses WHERE license_key = $1 OR license_key = $2',
+      'SELECT id, status, tenant_id FROM licenses WHERE license_key = $1 OR license_key = $2',
       [keyHash, key]
     );
     let licId;
     if (existingLic.rows[0]) {
-      licId = existingLic.rows[0].id;
+      const existing = existingLic.rows[0];
+      // A vendor suspension is never undone by re-entering the key, and
+      // a key bound to another tenant is not claimable here.
+      if (existing.status === 'suspended') {
+        return res.status(403).json({
+          error: 'This license is suspended — contact support',
+          reason: 'suspended',
+          license_expired: true,
+        });
+      }
+      if (existing.tenant_id != null && existing.tenant_id !== tid) {
+        return res.status(404).json({ error: 'Invalid license key', reason: 'no_license' });
+      }
+      licId = existing.id;
       await query(
         "UPDATE licenses SET license_key = $1, status = 'active', expires_at = $2, max_devices = $3, last_check_at = $4, tenant_id = $5 WHERE id = $6",
         [keyHash, expiresAt, counters, nowIso(), tid, licId]
@@ -332,9 +368,19 @@ router.post('/activate', licenseWriteLimiter, async (req, res) => {
       licId = ins.rows[0].id;
     }
 
-    // Record device
+    // Record device — the signed counter cap is enforced exactly like
+    // the pre-issued path (an already-registered device always passes).
     const exDev = await query('SELECT id FROM license_devices WHERE license_id = $1 AND device_id = $2', [licId, deviceId]);
     if (!exDev.rows[0]) {
+      const used = await devicesUsed(licId);
+      if (used >= counters) {
+        return res.status(403).json({
+          error: 'Device limit reached',
+          reason: 'device_limit',
+          devices_used: used,
+          max_devices: counters,
+        });
+      }
       await query('INSERT INTO license_devices (license_id, device_id) VALUES ($1, $2)', [licId, deviceId]);
     }
 
@@ -366,7 +412,8 @@ router.post('/activate', licenseWriteLimiter, async (req, res) => {
       product_code: verdict.product_code,
       expires_at: expiresAt,
       status: 'active',
-      devices_used: 1,
+      in_grace: Boolean(expiredInGrace),
+      devices_used: await devicesUsed(licId),
       max_devices: counters,
       message: `License activated! Permanently locked to ${targetPack.toUpperCase()} edition.`,
     });
@@ -466,12 +513,18 @@ router.get('/status', requireAuth, requireTenant, async (req, res) => {
     });
   }
   const graceUntil = graceUntilOf(lic.expires_at);
+  const state = licenseState(lic);
   res.json({
     mode: 'installer',
     key_masked: /^[0-9a-f]{64}$/.test(String(lic.license_key || ''))
       ? `sha256:${String(lic.license_key).slice(0, 8)}…`
       : maskKey(lic.license_key),
     status: lic.status,
+    // Computed state (active | grace | expired | suspended | inactive)
+    // so clients never render "Active" for a past-grace license whose
+    // stored status is still 'active'.
+    state: state.state,
+    in_grace: Boolean(state.in_grace),
     expires_at: lic.expires_at,
     grace_until: graceUntil ? graceUntil.toISOString() : null,
     devices_used: await devicesUsed(lic.id),
@@ -519,6 +572,11 @@ router.patch('/admin', requireAuth, requireTenant, requireRole('admin'), async (
   }
   params.push(lic.id);
   await query(`UPDATE licenses SET ${sets.join(', ')} WHERE id = $${params.length}`, params);
+  // Vendor operations (renew/suspend/cap) are audited like every other
+  // privileged mutation; suspension never deletes tenant data.
+  try {
+    await logAudit(req.user.id, 'license.admin', 'licenses', lic.id, { expires_at, status, max_devices }, req.user.tenantId);
+  } catch {}
   const updated = await query('SELECT * FROM licenses WHERE id = $1', [lic.id]);
   const l = updated.rows[0];
   res.json({ ok: true, status: l.status, expires_at: l.expires_at, max_devices: Number(l.max_devices) });
