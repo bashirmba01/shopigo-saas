@@ -2,6 +2,7 @@
 import { query, getClient, nowIso, flags01 } from '../db.js';
 import { newRouter } from '../http.js';
 import { requireAuth, requireTenant } from '../auth.js';
+import { priceChanges } from '../advancedAnalytics.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant);
@@ -106,6 +107,13 @@ router.post('/', async (req, res) => {
         }
       }
     }
+    // Price history: record initial prices (old_value NULL).
+    for (const ch of priceChanges(null, { sale_rate: b.sale_rate, purchase_rate: b.purchase_rate, mrp: b.mrp })) {
+      await query(
+        'INSERT INTO price_history (tenant_id, product_id, field, old_value, new_value, changed_by, changed_by_name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+        [tid, productId, ch.field, ch.old_value, ch.new_value, req.user.id || null, req.user.username || null]
+      );
+    }
     const pr = await query('SELECT * FROM products WHERE tenant_id = $1 AND id = $2', [tid, productId]);
     res.status(201).json(await productWithVariants(pr.rows[0]));
   } catch (err) {
@@ -160,6 +168,13 @@ router.put('/:id', async (req, res) => {
       const vcr = await query('SELECT COUNT(*) AS c FROM product_variants WHERE tenant_id = $1 AND product_id = $2', [tid, id]);
       if ((Number(vcr.rows[0]?.c) || 0) > 0) await syncVariantStock(query, tid, id);
     }
+    // Price history: audit every sale/purchase/MRP change.
+    for (const ch of priceChanges(er.rows[0], b)) {
+      await query(
+        'INSERT INTO price_history (tenant_id, product_id, field, old_value, new_value, changed_by, changed_by_name) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+        [tid, id, ch.field, ch.old_value, ch.new_value, req.user.id || null, req.user.username || null]
+      );
+    }
     // Replace variants when an array is supplied
     if (Array.isArray(b.variants)) {
       const client = await getClient();
@@ -202,6 +217,36 @@ router.delete('/:id', async (req, res) => {
   if (!er.rows[0]) return res.status(404).json({ error: 'Product not found' });
   await query('UPDATE products SET is_active = false WHERE tenant_id = $1 AND id = $2', [tid, id]);
   res.json({ ok: true, id });
+});
+
+// GET /api/products/:id/price-history
+router.get('/:id/price-history', async (req, res) => {
+  const tid = req.user.tenantId;
+  const id = Number(req.params.id);
+  const pr = await query('SELECT id, name FROM products WHERE tenant_id = $1 AND id = $2', [tid, id]);
+  if (!pr.rows.length) return res.status(404).json({ error: 'Product not found' });
+  const r = await query(
+    `SELECT id, field, old_value, new_value, changed_by_name, created_at
+     FROM price_history WHERE tenant_id = $1 AND product_id = $2 ORDER BY id DESC LIMIT 100`,
+    [tid, id]
+  );
+  res.json({ product_id: id, product_name: pr.rows[0].name, data: r.rows });
+});
+
+// GET /api/products/price-changes?from&to — tenant-wide price audit
+router.get('/price-changes/all', async (req, res) => {
+  const tid = req.user.tenantId;
+  const from = req.query.from || '2000-01-01';
+  const to = req.query.to || '2099-12-31';
+  const r = await query(
+    `SELECT ph.id, ph.product_id, p.name AS product_name, ph.field, ph.old_value, ph.new_value,
+            ph.changed_by_name, ph.created_at
+     FROM price_history ph JOIN products p ON p.id = ph.product_id AND p.tenant_id = $1
+     WHERE ph.tenant_id = $1 AND ph.created_at::date BETWEEN $2 AND $3
+     ORDER BY ph.id DESC LIMIT 500`,
+    [tid, from, to]
+  );
+  res.json({ from, to, data: r.rows });
 });
 
 export default router;
