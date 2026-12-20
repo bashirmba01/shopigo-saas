@@ -35,7 +35,10 @@
     "rep.ok": "OK",
     "rep.low": "Low",
     "rep.out": "Out",
-    "rep.loadError": "Could not load report"
+    "rep.loadError": "Could not load report",
+    "rep.scope": "Scope",
+    "rep.scopePack": "Current business type",
+    "rep.scopeAll": "All products"
   },
   "ur": {
     "rep.nav": "رپورٹس",
@@ -72,10 +75,14 @@
     "rep.ok": "ٹھیک",
     "rep.low": "کم",
     "rep.out": "ختم",
-    "rep.loadError": "رپورٹ لوڈ نہیں ہو سکی"
+    "rep.loadError": "رپورٹ لوڈ نہیں ہو سکی",
+    "rep.scope": "دائرہ",
+    "rep.scopePack": "موجودہ کاروباری قسم",
+    "rep.scopeAll": "تمام پروڈکٹس"
   }
 } */
 import { useEffect, useMemo, useState } from 'react';
+import { getActiveShopigoPack } from '../utils/packFilter';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid,
 } from 'recharts';
@@ -158,6 +165,8 @@ export default function Reports() {
   const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [scopePack, setScopePack] = useState(true);
+  const activePack = getActiveShopigoPack();
 
   const fontCls = lang === 'ur' ? 'font-urdu' : '';
   const active = REPORTS.find((r) => r.id === activeId);
@@ -173,6 +182,7 @@ export default function Reports() {
           params.set('to', to);
         }
         if (active.days) params.set('days', days);
+        if (scopePack && activePack !== 'all' && ['product', 'profit', 'stock'].includes(active.id)) params.set('pack', activePack);
         const qs = params.toString();
         const data = await api(`${active.endpoint}${qs ? `?${qs}` : ''}`);
         if (!alive) return;
@@ -190,7 +200,7 @@ export default function Reports() {
       }
     })();
     return () => { alive = false; };
-  }, [activeId, from, to, days]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeId, from, to, days, scopePack]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const chartData = useMemo(() => {
     if (!active.chart || !rows.length) return [];
@@ -374,6 +384,18 @@ export default function Reports() {
                   <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="font-mono" dir="ltr" />
                 </Field>
               </>
+            )}
+            {['product', 'profit', 'stock'].includes(active.id) && activePack !== 'all' && (
+              <Field label={t('rep.scope')}>
+                <div className="flex rounded-xl border border-line dark:border-white/10 overflow-hidden">
+                  <button type="button" onClick={() => setScopePack(true)} className={cx('px-3 py-2 text-xs font-bold', scopePack ? 'bg-emerald-600 text-white' : 'text-gray-600 dark:text-gray-300')}>
+                    <span className={fontCls}>{t('rep.scopePack')}</span>
+                  </button>
+                  <button type="button" onClick={() => setScopePack(false)} className={cx('px-3 py-2 text-xs font-bold', !scopePack ? 'bg-emerald-600 text-white' : 'text-gray-600 dark:text-gray-300')}>
+                    <span className={fontCls}>{t('rep.scopeAll')}</span>
+                  </button>
+                </div>
+              </Field>
             )}
             {active.days && (
               <Field label={t('rep.days')}>
