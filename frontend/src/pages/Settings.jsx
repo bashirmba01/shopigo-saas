@@ -1125,7 +1125,7 @@ export default function Settings() {
 
   const [renewMonths, setRenewMonths] = useState(1);
   const [renewRef, setRenewRef] = useState('');
-  const [renewSent, setRenewSent] = useState(false);
+  const [renewOutcome, setRenewOutcome] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -1160,9 +1160,13 @@ export default function Settings() {
   const requestRenewal = async () => {
     setSubBusy(true);
     try {
-      await submitRenewRequest(billingApi.renewRequest, renewMonths, renewRef);
-      setRenewSent(true);
-      toast.success(t('sub.requestSent'));
+      const outcome = await submitRenewRequest(billingApi.renewRequest, renewMonths, renewRef);
+      setRenewOutcome(outcome.kind);
+      toast.success(t(
+        outcome.kind === 'already-pending' ? 'sub.requestAlreadyPending'
+          : outcome.kind === 'queued' ? 'sub.requestQueued'
+            : 'sub.requestSent'
+      ));
     } catch (err) {
       if (err?.message !== 'UNAUTHORIZED') toast.error(err.message);
     } finally {
@@ -2778,8 +2782,12 @@ export default function Settings() {
                 />
               </Field>
             </div>
-            {renewSent ? (
-              <AlertInline>{t('sub.requestSent')}</AlertInline>
+            {renewOutcome ? (
+              <AlertInline>{t(
+                renewOutcome === 'already-pending' ? 'sub.requestAlreadyPending'
+                  : renewOutcome === 'queued' ? 'sub.requestQueued'
+                    : 'sub.requestSent'
+              )}</AlertInline>
             ) : (
               <Button onClick={requestRenewal} disabled={subBusy}>
                 {subBusy ? t('sub.sending') : t('sub.requestRenewal')}
