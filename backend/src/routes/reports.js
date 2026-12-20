@@ -6,6 +6,7 @@ import { requireAuth, requireTenant } from '../auth.js';
 import { todayKey } from '../saleService.js';
 import { businessDateSql, tenantTimezone } from '../businessDate.js';
 import { addDays, expiryReport } from './batches.js';
+import { profitByProduct, profitByCategory, stockInsights } from '../advancedAnalytics.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant);
@@ -156,6 +157,83 @@ router.get('/stock', async (req, res) => {
 router.get('/expiry', async (req, res) => {
   const days = Math.max(1, Number(req.query.days) || 90);
   res.json(await expiryReport(req.user.tenantId, days));
+});
+
+// Shared per-product revenue/COGS aggregation for profit analytics.
+async function productProfitRows(tid, from, to) {
+  const r = await query(
+    `SELECT p.id AS product_id, p.name AS product_name, p.category AS category,
+            COALESCE(SUM(si.qty * COALESCE(si.unit_multiplier, 1)), 0) AS qty,
+            COALESCE(SUM(si.total), 0) AS revenue,
+            COALESCE(SUM(si.qty * COALESCE(si.unit_multiplier, 1) * COALESCE(p.purchase_rate, 0)), 0) AS cogs
+     FROM sale_items si
+     JOIN sales s ON s.id = si.sale_id AND s.tenant_id = $1
+     JOIN products p ON p.id = si.product_id AND p.tenant_id = $1
+     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3
+     GROUP BY p.id, p.name, p.category`,
+    [tid, from, to]
+  );
+  return r.rows;
+}
+
+// GET /api/reports/profit-by-product?from&to
+router.get('/profit-by-product', async (req, res) => {
+  const { from, to } = range(req);
+  const rows = await productProfitRows(req.user.tenantId, from, to);
+  res.json({ from, to, ...profitByProduct(rows) });
+});
+
+// GET /api/reports/profit-by-category?from&to
+router.get('/profit-by-category', async (req, res) => {
+  const { from, to } = range(req);
+  const rows = await productProfitRows(req.user.tenantId, from, to);
+  res.json({ from, to, ...profitByCategory(rows) });
+});
+
+// GET /api/reports/stock-insights?days=30&deadDays=90
+router.get('/stock-insights', async (req, res) => {
+  const tid = req.user.tenantId;
+  const windowDays = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+  const deadDays = Math.min(730, Math.max(1, Number(req.query.deadDays) || 90));
+  const to = todayKey();
+  const from = addDays(to, -(windowDays - 1));
+  const pr = await query(
+    `SELECT id, name, category, stock_qty, purchase_rate, sale_rate, created_at
+     FROM products WHERE tenant_id = $1 AND is_active = true`,
+    [tid]
+  );
+  const sr = await query(
+    `SELECT si.product_id,
+            COALESCE(SUM(si.qty * COALESCE(si.unit_multiplier, 1)), 0) AS qty,
+            COALESCE(SUM(si.total), 0) AS revenue,
+            MAX(s.created_at) AS last_sold_at
+     FROM sale_items si
+     JOIN sales s ON s.id = si.sale_id AND s.tenant_id = $1
+     WHERE si.tenant_id = $1 AND ${NOT_VOID} AND ${await bizDate(tid)} BETWEEN $2 AND $3
+     GROUP BY si.product_id`,
+    [tid, from, to]
+  );
+  const sold = new Map();
+  for (const row of sr.rows) {
+    sold.set(row.product_id, {
+      qty: Number(row.qty) || 0,
+      revenue: Number(row.revenue) || 0,
+      lastSoldAt: row.last_sold_at ? new Date(row.last_sold_at).getTime() : null,
+    });
+  }
+  // Dead-stock needs last sale ever, not just inside the window.
+  const lr = await query(
+    `SELECT si.product_id, MAX(s.created_at) AS last_sold_at
+     FROM sale_items si JOIN sales s ON s.id = si.sale_id AND s.tenant_id = $1
+     WHERE si.tenant_id = $1 AND ${NOT_VOID} GROUP BY si.product_id`,
+    [tid]
+  );
+  for (const row of lr.rows) {
+    const cur = sold.get(row.product_id) || { qty: 0, revenue: 0, lastSoldAt: null };
+    cur.lastSoldAt = row.last_sold_at ? new Date(row.last_sold_at).getTime() : cur.lastSoldAt;
+    sold.set(row.product_id, cur);
+  }
+  res.json(stockInsights(pr.rows, sold, { windowDays, deadDays }));
 });
 
 export default router;
