@@ -15,11 +15,27 @@
 // `fetchImpl` is injectable so the unit tests can mock the network
 // without real credentials. Defaults to the global fetch (Node >= 18).
 
+// Meta rejects template parameters containing newlines/tabs, long
+// space runs, or empty values, and caps a parameter at 1024 chars.
+// Sanitize every parameter before it reaches the payload.
+export function sanitizeWaParam(value) {
+  const cleaned = String(value ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .trim()
+    .slice(0, 1024)
+    .trim();
+  return cleaned || '-';
+}
+
 // Build the Graph API payload for one message. Pure — unit-tested.
 // - templateName set + 'hello_world': template with no parameters
-//   (Meta's built-in test template has no {{variables}}).
-// - templateName set (custom): template with the alert body as the
-//   single {{1}} body parameter (Meta caps a parameter at 1024 chars).
+//   (Meta's built-in test template has no {{variables}}), even when
+//   cfg.params is provided.
+// - templateName set + cfg.params (non-empty array): ordered
+//   multi-variable template parameters {{1}}..{{n}}, sanitized.
+// - templateName set (custom, no params): legacy behavior — the
+//   alert body as the single {{1}} body parameter.
 // - no templateName: free-form text (24h-window only).
 export function buildWhatsAppPayload(to, body, cfg = {}) {
   const templateName = String(cfg.templateName || '').trim();
@@ -29,10 +45,13 @@ export function buildWhatsAppPayload(to, body, cfg = {}) {
       language: { code: String(cfg.templateLang || 'en_US').trim() || 'en_US' },
     };
     if (templateName !== 'hello_world') {
+      const params = Array.isArray(cfg.params) && cfg.params.length
+        ? cfg.params.map(sanitizeWaParam)
+        : [sanitizeWaParam(body)];
       template.components = [
         {
           type: 'body',
-          parameters: [{ type: 'text', text: String(body || '').slice(0, 1024) }],
+          parameters: params.map((text) => ({ type: 'text', text })),
         },
       ];
     }
@@ -79,5 +98,10 @@ export async function sendWhatsAppAlert(to, body, cfg = {}) {
     return { ok: false, error: `WhatsApp API error: ${detail}${displayName ? ` (${displayName})` : ''}` };
   }
   const messageId = payload && payload.messages && payload.messages[0] && payload.messages[0].id;
-  return { ok: true, provider: 'whatsapp-cloud', messageId: messageId || null };
+  return {
+    ok: true,
+    provider: 'whatsapp-cloud',
+    messageId: messageId || null,
+    templateName: String(cfg.templateName || '').trim() || null,
+  };
 }
