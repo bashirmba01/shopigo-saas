@@ -311,6 +311,7 @@ function SectionTitle({ children, fontCls }) {
 // ---------- ALERTS TAB (WhatsApp / SMS) ----------
 const ALERT_TPL_ORDER = [
   'udhar_reminder',
+  'payment_received',
   'low_stock',
   'expiry_alert',
   'receipt_share',
@@ -318,6 +319,7 @@ const ALERT_TPL_ORDER = [
 ];
 const ALERT_TPL_VARS = {
   udhar_reminder: '{{shop}} {{name}} {{amount}} {{date}}',
+  payment_received: '{{shop}} {{name}} {{amount}} {{balance}}',
   low_stock: '{{shop}} {{name}} {{qty}} {{min}}',
   expiry_alert: '{{shop}} {{count}} {{items}}',
   receipt_share: '{{shop}} {{invoice}} {{date}} {{amount}} {{name}}',
@@ -485,6 +487,10 @@ function AlertsTab({ t, toast, fontCls, isAdmin }) {
           wa_display_name: cfg.wa_display_name || '',
           wa_template_name: cfg.wa_template_name || '',
           wa_template_lang: cfg.wa_template_lang || 'en_US',
+          wa_tpl_udhar_reminder: cfg.wa_tpl_udhar_reminder ?? 'udhar_reminder',
+          wa_tpl_payment_received: cfg.wa_tpl_payment_received ?? 'payment_received',
+          wa_tpl_sale_receipt: cfg.wa_tpl_sale_receipt ?? 'sale_receipt',
+          wa_payment_received_auto: !!cfg.wa_payment_received_auto,
           sms_url: cfg.sms_url || '',
           sms_method: cfg.sms_method || 'GET',
           owner_phone: cfg.owner_phone || '',
@@ -575,6 +581,36 @@ function AlertsTab({ t, toast, fontCls, isAdmin }) {
               {cfg.wa_access_token_set && !token && (
                 <p className="text-xs text-green-700 dark:text-green-400 font-bold mt-1">{t('alerts.waAccessTokenSet')}</p>
               )}
+            </div>
+            {/* Per-event Meta templates (templates pack): each event
+                sends its own approved template with ordered variables.
+                Blank = fall back to the single template name above. */}
+            <div className="sm:col-span-2 border border-line dark:border-white/10 rounded-[10px] p-4 space-y-4">
+              <span className={cx('text-sm font-bold text-gray-700 dark:text-gray-300', fontCls)}>
+                {t('alerts.waEventTemplates')}
+              </span>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <Field label={t('alerts.waTplUdhar')} hint={t('alerts.waTplEventHint')}>
+                  <Input id="wa_tpl_udhar_reminder" value={cfg.wa_tpl_udhar_reminder ?? 'udhar_reminder'} onChange={setC('wa_tpl_udhar_reminder')}
+                    className="font-mono" dir="ltr" disabled={!isAdmin} placeholder="udhar_reminder" />
+                </Field>
+                <Field label={t('alerts.waTplPayment')} hint={t('alerts.waTplEventHint')}>
+                  <Input id="wa_tpl_payment_received" value={cfg.wa_tpl_payment_received ?? 'payment_received'} onChange={setC('wa_tpl_payment_received')}
+                    className="font-mono" dir="ltr" disabled={!isAdmin} placeholder="payment_received" />
+                </Field>
+                <Field label={t('alerts.waTplReceipt')} hint={t('alerts.waTplEventHint')}>
+                  <Input id="wa_tpl_sale_receipt" value={cfg.wa_tpl_sale_receipt ?? 'sale_receipt'} onChange={setC('wa_tpl_sale_receipt')}
+                    className="font-mono" dir="ltr" disabled={!isAdmin} placeholder="sale_receipt" />
+                </Field>
+                <div className="flex items-end pb-1">
+                  <Toggle
+                    checked={!!cfg.wa_payment_received_auto}
+                    onChange={(v) => setCfg((c) => ({ ...c, wa_payment_received_auto: v }))}
+                    label={t('alerts.waPaymentAuto')}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted">{t('alerts.waPaymentAutoHint')}</p>
             </div>
           </div>
         )}
@@ -681,6 +717,7 @@ function AlertsTab({ t, toast, fontCls, isAdmin }) {
             <div><strong>status:</strong> {testResult.status}</div>
             <div><strong>provider:</strong> {testResult.provider}</div>
             <div><strong>to:</strong> {testResult.to}</div>
+            {testResult.wa_template_name && <div><strong>template:</strong> {testResult.wa_template_name}</div>}
             {testResult.error && <div><strong>error:</strong> {testResult.error}</div>}
             {testResult.messageId && <div><strong>messageId:</strong> {testResult.messageId}</div>}
           </div>
