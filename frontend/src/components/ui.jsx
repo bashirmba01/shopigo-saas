@@ -213,8 +213,8 @@ export function StatCard({ title, value, format, sub, icon, tone = 'accent' }) {
   return (
     <div className="card lift p-4 sm:p-5 flex items-start justify-between gap-3 sm:gap-4 min-w-0">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-muted truncate">{title}</p>
-        <p className="text-[22px] sm:text-[32px] leading-tight font-extrabold font-mono text-ink mt-1 truncate">
+        <p className="text-sm font-medium text-muted leading-snug break-words">{title}</p>
+        <p className="text-[20px] sm:text-[28px] leading-tight font-extrabold font-mono text-ink mt-1 break-words">
           <AnimatedCounter value={value} format={format} />
         </p>
         {sub && <p className="text-xs text-muted mt-1">{sub}</p>}
