@@ -177,6 +177,18 @@ test('dashboard: chart chunk warmed at mount so charts paint with data', () => {
   assert.match(dashboardSrc, /import\('\.\.\/components\/DashboardCharts'\)/);
 });
 
+test('dashboard: store wallet cash matches drawer cash, not sales tender split', () => {
+  // Live QA: Counter Liquidity showed Rs 345 after a Rs 200 khata
+  // receipt, but the Store Liquidity Wallet still said Cash in hand
+  // Rs 145 because it recomputed cash from paymentSplit.
+  assert.match(dashboardSrc, /const khataCashToday = Number\(stats\?\.khataCashToday \|\| 0\);/);
+  assert.match(dashboardSrc, /const cashAmt = walletCash;/);
+  assert.match(dashboardSrc, /const bankAmt = walletBank;/);
+  assert.match(dashboardSrc, /const khataAmt = totalReceivables;/);
+  assert.match(dashboardSrc, /Khata cash received today/);
+  assert.doesNotMatch(dashboardSrc, /const cashAmt = liveSplit\.filter\(\(p\) => p\.method === 'cash'\)/);
+});
+
 test('css: card-rise entrance is transform-only (no opacity gate)', () => {
   const m = cssSrc.match(/@keyframes card-rise \{([^}]*)\}/);
   assert.ok(m, 'card-rise keyframes exist');
