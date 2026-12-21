@@ -8,6 +8,7 @@ import { businessTodayFor } from '../businessDate.js';
 import { round2, ledgerPaymentResult, writeOffResult } from '../money.js';
 import { logAudit } from '../audit.js';
 import { validateProofUrl, validateProofType } from '../proof.js';
+import { enqueueAlert, getAlertSetting, WA_PAYMENT_AUTO_SETTING } from '../alerts/index.js';
 
 const router = newRouter();
 router.use(requireAuth, requireTenant);
@@ -154,7 +155,7 @@ async function runLedgerTx(tid, id, amount, ref, note, method = 'cash', proof = 
 router.post('/:id/pay', async (req, res) => {
   const id = Number(req.params.id);
   const tid = req.user.tenantId;
-  const cr = await query('SELECT id, name FROM customers WHERE tenant_id = $1 AND id = $2', [tid, id]);
+  const cr = await query('SELECT id, name, phone FROM customers WHERE tenant_id = $1 AND id = $2', [tid, id]);
   if (!cr.rows[0]) return res.status(404).json({ error: 'Customer not found' });
   const amount = round2((req.body || {}).amount);
   const ref = (req.body || {}).ref || null;
@@ -174,6 +175,24 @@ router.post('/:id/pay', async (req, res) => {
   const result = await runLedgerTx(tid, id, amount, ref, note, method, proof);
 
   try { await logAudit(req.user.id, 'customer.pay', 'customers', id, { amount, ref, proof_type: proof?.type || null }, tid); } catch {}
+  // WhatsApp payment_received auto-send — only when the owner turned
+  // the per-event toggle ON (default OFF). Best-effort: enqueueAlert
+  // never throws, so the payment response is unaffected either way.
+  try {
+    const auto = await getAlertSetting(query, tid, WA_PAYMENT_AUTO_SETTING, '0');
+    if (auto === '1') {
+      await enqueueAlert(query, tid, {
+        to: cr.rows[0].phone,
+        templateKey: 'payment_received',
+        force: true,
+        vars: {
+          name: cr.rows[0].name,
+          amount: amount.toLocaleString('en-PK'),
+          balance: Math.max(0, Number(result.balance) || 0).toLocaleString('en-PK'),
+        },
+      });
+    }
+  } catch { /* alert must never break the payment flow */ }
   // balance < 0 means the customer overpaid: the excess is an advance
   // held against future sales, reported explicitly.
   res.status(201).json({ ok: true, customer_id: id, amount, balance: result.balance, advance: result.advance, proof_url: proof?.url || null });

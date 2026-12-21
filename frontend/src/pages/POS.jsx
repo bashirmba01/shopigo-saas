@@ -3355,7 +3355,15 @@ export default function POS() {
                   const waMsg = `*${store?.shop_name || 'Shopigo Store'}*\nInvoice: #${receipt?.invoice_no || ''}\n${itemsSummary}\n*Total: ${fmtRs(receipt?.total || 0)}*\nThank you for shopping!`;
                   await api('/api/alerts/receipt-share', {
                     method: 'POST',
-                    body: { sale_id: receipt?.sale_id, invoice_no: receipt?.invoice_no, to: waShare.phone.trim() },
+                    body: {
+                      sale_id: receipt?.sale_id,
+                      invoice_no: receipt?.invoice_no,
+                      to: waShare.phone.trim(),
+                      // sale_receipt template params (offline fallback
+                      // has no backend sale row to read these from)
+                      total: receipt?.total,
+                      customer_name: receipt?.customer_name || '',
+                    },
                   });
                   const url = waLink(waShare.phone.trim(), waMsg);
                   if (url) window.open(url, '_blank');

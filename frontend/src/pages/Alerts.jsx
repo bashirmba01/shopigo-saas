@@ -206,7 +206,12 @@ export default function Alerts() {
                     <td className="td font-mono text-sm" dir="ltr">{m.to_phone || m.to || '—'}</td>
                     <td className="td"><Badge>{m.channel}</Badge></td>
                     <td className="td font-mono text-sm">{m.provider || '—'}</td>
-                    <td className="td font-mono text-sm">{m.template_key || '—'}</td>
+                    <td className="td font-mono text-sm">
+                      {m.template_key || '—'}
+                      {m.wa_template_name && (
+                        <span className="block text-xs text-muted" dir="ltr">{m.wa_template_name}</span>
+                      )}
+                    </td>
                     <td className="td">{statusBadge(m.status)}</td>
                     <td className="td text-end font-mono">{m.attempts}</td>
                     <td className="td text-sm text-red-700 dark:text-red-300 max-w-[240px] truncate" title={m.error || ''}>
