@@ -140,6 +140,7 @@ export default function Login() {
       goAfterLogin(loggedUser);
     } catch (err) {
       if (err?.message === 'NETWORK_ERROR') setError(t('login.network'));
+      else if (err?.status === 429) setError(t('login.rateLimited'));
       else if (err?.status === 403 && err?.data?.suspended) setError(t('login.suspended'));
       else setError(t('login.invalid'));
       setShakeKey((k) => k + 1);
@@ -172,7 +173,7 @@ export default function Login() {
       } catch { /* noop */ }
       window.location.href = data.user?.role === 'cashier' ? '/pos' : '/';
     } catch (err) {
-      setPinError(err?.message === 'NETWORK_ERROR' ? t('pin.networkError') : t('pin.error'));
+      setPinError(err?.message === 'NETWORK_ERROR' ? t('pin.networkError') : err?.status === 429 ? t('pin.rateLimited') : t('pin.error'));
       setPin('');
       setShakeKey((k) => k + 1);
     } finally {
