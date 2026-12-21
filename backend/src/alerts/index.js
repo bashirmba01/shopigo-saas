@@ -23,6 +23,7 @@ import { sendSmsWebhookAlert } from './providers/sms-webhook.js';
 // ---------------------------------------------------------------------------
 export const TEMPLATE_KEYS = [
   'udhar_reminder',
+  'payment_received',
   'low_stock',
   'expiry_alert',
   'receipt_share',
@@ -38,6 +39,8 @@ export const DEFAULT_TEMPLATES = {
     'Low stock alert — {{shop}}: "{{name}}" ka stock sirf {{qty}} reh gaya hai (minimum {{min}}). Barah-e-karam dobara order karein.',
   expiry_alert:
     'Expiry alert — {{shop}}: {{count}} batch(es) ki expiry qareeb hai:\n{{items}}',
+  payment_received:
+    'Assalam-o-Alaikum {{name}}, aapki Rs {{amount}} ki payment {{shop}} ko mil gayi hai. Aapka baqi balance ab Rs {{balance}} hai. Shukriya.',
   receipt_share:
     '{{shop}}\nInvoice: {{invoice}}\nDate: {{date}}\nTotal: Rs {{amount}}\nAdaigi ka shukriya! (شکریہ)',
   dayclose_summary:
@@ -93,6 +96,89 @@ export function renderTemplate(body, vars = {}) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Per-event WhatsApp (Meta) templates — templates pack 2026-12-20.
+// Each pack event maps to its own approved Meta template name setting
+// with the pack name as default. A blank per-event field falls back to
+// the legacy single template field (alerts.wa_template_name) with the
+// legacy single-{{1}} payload; a resolved per-event template sends the
+// ordered multi-variable params built below.
+// ---------------------------------------------------------------------------
+export const WA_TEMPLATE_EVENTS = {
+  udhar_reminder: { setting: 'alerts.wa_tpl_udhar_reminder', fallback: 'udhar_reminder' },
+  payment_received: { setting: 'alerts.wa_tpl_payment_received', fallback: 'payment_received' },
+  receipt_share: { setting: 'alerts.wa_tpl_sale_receipt', fallback: 'sale_receipt' },
+};
+
+// Setting that auto-sends payment_received on khata payment save.
+// Default OFF — only the exact stored value '1' enables it.
+export const WA_PAYMENT_AUTO_SETTING = 'alerts.wa_payment_received_auto';
+
+export function resolveWaTemplate(perEventValue, legacyValue) {
+  const perEvent = String(perEventValue ?? '').trim();
+  if (perEvent) return { name: perEvent, multiParams: true };
+  const legacy = String(legacyValue ?? '').trim();
+  if (legacy) return { name: legacy, multiParams: false };
+  return { name: '', multiParams: false };
+}
+
+function toAmountNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  const n = Number(String(value ?? '').replace(/[^0-9.\-]/g, ''));
+  return Number.isFinite(n) ? n : 0;
+}
+
+// Amount parameter: comma-grouped, WITHOUT 'Rs' (the approved template
+// body already contains Rs before the variable). Accepts a raw number
+// or an already-formatted string like '2,500'.
+export function formatAmountParam(value) {
+  const n = toAmountNumber(value);
+  return n.toLocaleString('en-US', {
+    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+// Date parameter like '25 December 2026'. Accepts 'YYYY-MM-DD', an ISO
+// timestamp, or a Date. Invalid input -> '' (sanitized to '-' later).
+export function formatDateParam(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return `${value.getUTCDate()} ${MONTH_NAMES[value.getUTCMonth()]} ${value.getUTCFullYear()}`;
+  }
+  const m = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return '';
+  const month = Number(m[2]);
+  if (month < 1 || month > 12) return '';
+  return `${Number(m[3])} ${MONTH_NAMES[month - 1]} ${m[1]}`;
+}
+
+// Ordered Meta template params per pack event ({{1}}..{{4}}).
+// `vars` must include shop (enqueueAlert injects it). Returns null for
+// template keys that are not pack events.
+export function buildWaParamsFor(templateKey, vars = {}) {
+  const name = String(vars.name ?? '').trim();
+  const shop = String(vars.shop ?? '').trim();
+  switch (templateKey) {
+    case 'udhar_reminder':
+      // {{1}} customer, {{2}} shop, {{3}} udhar amount, {{4}} due date
+      return [name, shop, formatAmountParam(vars.amount), formatDateParam(vars.due_date ?? vars.date)];
+    case 'payment_received':
+      // {{1}} customer, {{2}} amount paid, {{3}} shop, {{4}} remaining
+      // balance (an overpayment advance is not a negative baqi balance)
+      return [name, formatAmountParam(vars.amount), shop, formatAmountParam(Math.max(0, toAmountNumber(vars.balance)))];
+    case 'receipt_share':
+      // {{1}} customer, {{2}} shop, {{3}} invoice number, {{4}} total
+      return [name || 'Customer', shop, String(vars.invoice ?? '').trim(), formatAmountParam(vars.amount)];
+    default:
+      return null;
+  }
+}
+
 async function ensureTemplates(run, tenantId) {
   for (const key of TEMPLATE_KEYS) {
     await run(
@@ -120,6 +206,7 @@ export async function enqueueAlert(run, tenantId, { to, channel, templateKey, va
     const ch = channel || channelForProvider(provider);
 
     let finalBody = body;
+    let shopName = '';
     if (finalBody === null || finalBody === undefined) {
       if (!templateKey || !TEMPLATE_KEYS.includes(templateKey)) {
         return { ok: false, skipped: 'unknown template' };
@@ -139,9 +226,9 @@ export async function enqueueAlert(run, tenantId, { to, channel, templateKey, va
       );
       const tpl = tr.rows[0];
       if (!tpl || !tpl.is_active) return { ok: false, skipped: 'template inactive' };
-      const shop = (await getAlertSetting(run, tenantId, 'store_name', ''))
+      shopName = (await getAlertSetting(run, tenantId, 'store_name', ''))
         || (await getAlertSetting(run, tenantId, 'shop_name', ''));
-      finalBody = renderTemplate(tpl.body, { shop, ...vars });
+      finalBody = renderTemplate(tpl.body, { shop: shopName, ...vars });
     }
 
     // Recipient: explicit `to`, else the owner phone for owner-targeted
@@ -153,10 +240,33 @@ export async function enqueueAlert(run, tenantId, { to, channel, templateKey, va
     const phone = normalizePhone(recipient);
     if (!phone) return { ok: false, skipped: 'no/invalid recipient phone' };
 
+    // Pack events carry their resolved Meta template name + ordered
+    // params on the queue row, so dispatch (and any retry) sends
+    // exactly what was resolved at enqueue time and the log records
+    // the actual template used. Non-event rows keep NULLs and take
+    // the legacy single-template path at dispatch.
+    let waTemplateName = null;
+    let waParams = null;
+    const waEvent = templateKey ? WA_TEMPLATE_EVENTS[templateKey] : null;
+    if (waEvent && ch === 'whatsapp') {
+      if (!shopName) {
+        shopName = (await getAlertSetting(run, tenantId, 'store_name', ''))
+          || (await getAlertSetting(run, tenantId, 'shop_name', ''));
+      }
+      const perEvent = await getAlertSetting(run, tenantId, waEvent.setting, waEvent.fallback);
+      const legacy = await getAlertSetting(run, tenantId, 'alerts.wa_template_name', '');
+      const resolved = resolveWaTemplate(perEvent, legacy);
+      waTemplateName = resolved.name;
+      if (resolved.multiParams) {
+        const params = buildWaParamsFor(templateKey, { shop: shopName, ...vars });
+        waParams = params ? JSON.stringify(params) : null;
+      }
+    }
+
     const ir = await run(
-      `INSERT INTO message_queue (tenant_id, to_phone, channel, template_key, body, status, attempts, provider, created_at)
-       VALUES ($1, $2, $3, $4, $5, 'pending', 0, $6, $7) RETURNING id`,
-      [tenantId, phone, ch, templateKey || null, String(finalBody || ''), provider, nowIso()]
+      `INSERT INTO message_queue (tenant_id, to_phone, channel, template_key, body, status, attempts, provider, created_at, wa_template_name, wa_params)
+       VALUES ($1, $2, $3, $4, $5, 'pending', 0, $6, $7, $8, $9) RETURNING id`,
+      [tenantId, phone, ch, templateKey || null, String(finalBody || ''), provider, nowIso(), waTemplateName, waParams]
     );
     return { ok: true, id: ir.rows[0].id };
   } catch (err) {
@@ -184,14 +294,31 @@ export async function dispatchAlert(tenantId, row, fetchImpl) {
     if (row.channel !== 'whatsapp') {
       return { ok: false, error: `provider whatsapp-cloud cannot send channel '${row.channel}'` };
     }
-    return sendWhatsAppAlert(row.to_phone, row.body, {
+    // Rows enqueued with a resolved per-event template carry it (and
+    // its params) on the row; older / non-event rows (NULL) resolve
+    // the legacy single template field here, as before.
+    const hasStoredTemplate = row.wa_template_name !== null && row.wa_template_name !== undefined;
+    let params;
+    if (hasStoredTemplate && row.wa_params) {
+      try {
+        const parsed = JSON.parse(row.wa_params);
+        if (Array.isArray(parsed)) params = parsed;
+      } catch { /* corrupt params -> legacy single-param payload */ }
+    }
+    const templateNameUsed = hasStoredTemplate
+      ? row.wa_template_name
+      : await getAlertSetting(run, tenantId, 'alerts.wa_template_name', '');
+    const result = await sendWhatsAppAlert(row.to_phone, row.body, {
       phoneNumberId: await getAlertSetting(run, tenantId, 'alerts.wa_phone_number_id', ''),
       accessToken: await getAlertSetting(run, tenantId, 'alerts.wa_access_token', ''),
       displayName: await getAlertSetting(run, tenantId, 'alerts.wa_display_name', ''),
-      templateName: await getAlertSetting(run, tenantId, 'alerts.wa_template_name', ''),
+      templateName: templateNameUsed,
       templateLang: await getAlertSetting(run, tenantId, 'alerts.wa_template_lang', 'en_US'),
+      params,
       fetchImpl,
     });
+    // The log records the actual template attempted, success or not.
+    return { ...result, templateName: result.templateName ?? (String(templateNameUsed || '').trim() || null) };
   }
   if (provider === 'sms-webhook') {
     if (row.channel !== 'sms') {
