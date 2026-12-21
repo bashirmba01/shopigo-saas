@@ -183,3 +183,30 @@ test('css: card-rise entrance is transform-only (no opacity gate)', () => {
   assert.doesNotMatch(m[1], /opacity/, 'entrance must not gate visibility on opacity');
   assert.match(m[1], /translateY/);
 });
+
+// ---------- Live QA missing-label regressions ----------
+test('i18n: QA-found labels resolve in en/ur/ur-roman (no raw keys)', () => {
+  const keys = [
+    'cust.openingBalance', 'cust.advance',
+    'cfg.assignedRoute', 'cfg.vehicleNo', 'cfg.vehicleType',
+    'po.return', 'po.returnHint', 'po.toReturn', 'po.confirmReturn',
+    'po.nothingToReturn', 'po.returnSaved', 'po.returned',
+    'pos.promoInvalid',
+    'rep.scope', 'rep.scopeAll', 'rep.scopePack',
+  ];
+  for (const lang of ['en', 'ur', 'ur-roman']) {
+    for (const k of keys) {
+      assert.ok(STRINGS[lang][k], `${lang} missing ${k}`);
+      assert.notEqual(STRINGS[lang][k], k, `${lang} ${k} renders as raw key`);
+    }
+  }
+  assert.equal(STRINGS.en['cust.advance'], 'Advance (customer paid extra)');
+  assert.equal(STRINGS['ur-roman']['pos.promoInvalid'], 'Ye promo code is bill par nahi lagta.');
+});
+
+test('dayclose: expense category options use dc.cat.* labels, stored values stay cat.*', () => {
+  const dayCloseSrc = read('../pages/DayClose.jsx');
+  assert.match(dayCloseSrc, /EXPENSE_CATS = \['cat\.rent', 'cat\.salary', 'cat\.utility', 'cat\.transport', 'cat\.other'\]/);
+  assert.match(dayCloseSrc, /t\(`dc\.\$\{c\}`\)/, 'option label resolves through dc.cat.* keys');
+  assert.doesNotMatch(dayCloseSrc, /<option key=\{c\} value=\{c\}>\{t\(c\)\}<\/option>/, 'bare cat.* key must not render');
+});
