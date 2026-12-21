@@ -2938,6 +2938,22 @@ export async function handleCloudFallback(path, method, body) {
         todayCogs += Number(it.cost_rate ?? p?.purchase_rate ?? 0) * netQty * Number(it.unit_multiplier || 1);
       }
     }
+    // Khata cash received today (later ledger payments, cash method).
+    // Mirrors the backend day-close filter: POS-checkout credit rows
+    // already count via the sale's cash leg, write-offs and void
+    // reversals put no cash in the drawer. Legacy rows without a
+    // method count as cash.
+    const khataCashToday = Math.round((ledgerRows || [])
+      .filter((e) => {
+        if (localDateKey(e.date || e.created_at) !== today) return false;
+        if (!(Number(e.credit) > 0)) return false;
+        if (String(e.method || 'cash').toLowerCase() !== 'cash') return false;
+        const note = String(e.note || '');
+        if (note.startsWith('POS Payment') || note.startsWith('Write-off') || note.startsWith('Sale voided')) return false;
+        if (String(e.ref || '').startsWith('VOID-')) return false;
+        return true;
+      })
+      .reduce((sum, e) => sum + Number(e.credit || 0), 0) * 100) / 100;
     const todayExpenses = allExpenses
       .filter((e) => localDateKey(e.date || e.created_at) === today)
       .reduce((sum, e) => sum + Number(e.amount || 0), 0);
@@ -3058,7 +3074,11 @@ export async function handleCloudFallback(path, method, body) {
       netProfit: todayNetProfit,
       transactions: transCount,
       avgBill: transCount ? Math.round(todaySales / transCount) : 0,
-      cashInHand: Math.round(cashTotal * 100) / 100,
+      // Drawer cash = net cash sales + khata cash received today
+      // (paymentSplit stays the sales tender mix for the chart).
+      cashInHand: Math.round((cashTotal + khataCashToday) * 100) / 100,
+      khataCashToday,
+      bankInHand: Math.round(cardTotal * 100) / 100,
       bankTotal: Math.round(cardTotal * 100) / 100,
       totalReceivable,
       totalPayable,
