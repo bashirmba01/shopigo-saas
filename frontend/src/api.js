@@ -64,6 +64,10 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     try {
       return await handleCloudFallback(path, method, body);
     } catch (fallbackErr) {
+      // Definitive fallback verdicts (bad credentials, rate limit) keep
+      // their status so callers can show the real reason instead of a
+      // misleading network error.
+      if (fallbackErr.status) throw fallbackErr;
       const e = new Error('NETWORK_ERROR');
       e.cause = err;
       throw e;
