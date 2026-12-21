@@ -75,32 +75,6 @@ async function refreshTenantToken() {
   return '';
 }
 
-// Tenant-authenticated fetch for the SaaS snapshot sync endpoints
-// (/api/shopigo/sync*). The backend requires a session token there:
-// without Authorization it answers 401 "session token required", so a
-// bare x-tenant-domain call silently syncs nothing (products created
-// on one device never reach another). Mirror the renewal flow: attach
-// the stored tenant token (license key fallback), and on 401 exchange
-// it via /api/saas/tenant-token/refresh and retry once.
-async function fetchTenantSync(url, init = {}) {
-  const attempt = (tenantToken) => fetch(url, {
-    ...init,
-    headers: {
-      ...(init.headers || {}),
-      'x-tenant-domain': getShopigoTenantDomain(),
-      ...renewAuthHeaders({ tenantToken, licenseKey: getCachedLicenseKey() }),
-    },
-  });
-  let tenantToken = getStoredTenantToken();
-  if (!isTenantTokenUsable(tenantToken)) tenantToken = (await refreshTenantToken()) || tenantToken;
-  let res = await attempt(tenantToken);
-  if (res.status === 401) {
-    const fresh = await refreshTenantToken();
-    if (fresh) res = await attempt(fresh);
-  }
-  return res;
-}
-
 // Direct delivery of a renewal request to the SaaS backend. Returns
 // { delivered: 'sent' | 'already-pending' } on server acceptance, throws
 // a status-carrying error on definitive 4xx rejection, and returns
@@ -416,10 +390,11 @@ export async function pushSnapshotToCloud() {
         tables[key] = await db[key].toArray();
       }
     }
-    const res = await fetchTenantSync(`${CLOUD_SYNC_BASE}/api/shopigo/sync-batch`, {
+    const res = await fetch(`${CLOUD_SYNC_BASE}/api/shopigo/sync-batch`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'x-tenant-domain': tenantId,
       },
       body: JSON.stringify({
         tenant_id: tenantId,
@@ -534,8 +509,9 @@ export async function pullRemoteShopigoSnapshot() {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
   try {
     const tenantId = getShopigoTenantDomain();
-    const res = await fetchTenantSync(
-      `${CLOUD_SYNC_BASE}/api/shopigo/sync?tenant_id=${encodeURIComponent(tenantId)}`
+    const res = await fetch(
+      `${CLOUD_SYNC_BASE}/api/shopigo/sync?tenant_id=${encodeURIComponent(tenantId)}`,
+      { headers: { 'x-tenant-domain': tenantId } }
     );
     if (!res.ok) return null;
     const data = await res.json();
