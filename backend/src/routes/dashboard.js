@@ -100,6 +100,40 @@ router.get('/stats', async (req, res) => {
     paymentSplit = psr.rows.map((r) => ({ method: r.method, total: Number(r.total) || 0 }));
   }
 
+  // Drawer cash today: cash legs tendered on today's sales (refunds
+  // ride as negative legs) + khata cash received today. Mirrors the
+  // day-close breakdown filters so the dashboard liquidity card and
+  // the Z-report agree.
+  let cashInHand = 0;
+  let bankInHand = 0;
+  let khataCashToday = 0;
+  try {
+    const legDate = businessDateSql('s.created_at', tz);
+    const lr2 = await query(
+      `SELECT sp.method, COALESCE(SUM(sp.amount), 0) AS t
+       FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id AND s.tenant_id = $1
+       WHERE sp.tenant_id = $1 AND COALESCE(s.voided, false) = false AND ${legDate} = $2
+       GROUP BY sp.method`,
+      [tid, todayKey]
+    );
+    for (const r of lr2.rows) {
+      if (r.method === 'cash') cashInHand += Number(r.t) || 0;
+      if (r.method === 'card' || r.method === 'bank') bankInHand += Number(r.t) || 0;
+    }
+    const kr = await query(
+      `SELECT COALESCE(SUM(credit), 0) AS t FROM customer_ledger
+       WHERE tenant_id = $1 AND date = $2 AND credit > 0
+         AND COALESCE(method, 'cash') = 'cash'
+         AND COALESCE(note, '') NOT LIKE 'POS Payment%'
+         AND COALESCE(note, '') NOT LIKE 'Write-off%'
+         AND COALESCE(note, '') NOT LIKE 'Sale voided%'
+         AND COALESCE(ref, '') NOT LIKE 'VOID-%'`,
+      [tid, todayKey]
+    );
+    khataCashToday = Number(kr.rows[0].t) || 0;
+    cashInHand += khataCashToday;
+  } catch { /* older installs without sale_payments: card falls back to split */ }
+
   let ageingBuckets = computeKhataAgeing([]);
   try {
     const lr = await query(
@@ -140,6 +174,9 @@ router.get('/stats', async (req, res) => {
     hourly,
     topProducts,
     paymentSplit,
+    cashInHand: Math.round(cashInHand * 100) / 100,
+    bankInHand: Math.round(bankInHand * 100) / 100,
+    khataCashToday: Math.round(khataCashToday * 100) / 100,
     khataAgeing: ageingBuckets,
   });
 });
