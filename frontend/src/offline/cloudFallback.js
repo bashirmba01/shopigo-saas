@@ -15,7 +15,7 @@ import {
   scheduleDueState, scheduleSummary, shiftExpectedCash, shiftDifference, priceChanges,
 } from '../utils/advanced';
 import { provisionOfflineVerifier, verifyOfflineLogin } from './offlineAuth';
-import { normalizePhonePk, buildWaPayload, waErrorDetail, normalizeAlertLogRow, buildTestResult } from '../utils/waAlert';
+import { normalizePhonePk, buildWaPayload, waErrorDetail, normalizeAlertLogRow, buildTestResult, resolveWaTemplateFromCfg, buildWaParamsFor } from '../utils/waAlert';
 import { getActiveShopigoPack, getProductPack, packMatches, normalizeShopigoPack } from '../utils/packFilter';
 import { defaultCategoriesForPack } from '../utils/packs.js';
 import { validateSaleSerials } from '../utils/serialSale.js';
@@ -1585,6 +1585,67 @@ export async function handleCloudFallback(path, method, body) {
         created_at: new Date().toISOString(),
       });
       scheduleCloudSync();
+      // WhatsApp payment_received auto-send — only when the owner
+      // turned the per-event toggle ON (default OFF). Best-effort:
+      // the payment result above is already saved either way.
+      try {
+        const waCfg = (await metaGet('alerts_config', { provider: 'log' })) || {};
+        if (waCfg.wa_payment_received_auto) {
+          const waPhone = normalizePhonePk(cust.phone);
+          const remaining = Math.max(0, nextBal);
+          const waMessage = `Assalam-o-Alaikum ${cust.name || ''}, aapki Rs ${amt.toLocaleString('en-PK')} ki payment mil gayi hai. Aapka baqi balance ab Rs ${remaining.toLocaleString('en-PK')} hai. Shukriya.`;
+          const resolved = resolveWaTemplateFromCfg(waCfg, 'payment_received');
+          const params = resolved.multiParams
+            ? buildWaParamsFor('payment_received', {
+              name: cust.name || '',
+              amount: amt,
+              shop: (() => { try { return localStorage.getItem('shopigo_store_name') || ''; } catch { return ''; } })(),
+              balance: remaining,
+            })
+            : undefined;
+          const provider = waCfg.provider || 'log';
+          let result = { ok: true, templateName: resolved.name || null };
+          if (!waPhone) {
+            result = { ok: false, error: 'no/invalid recipient phone', templateName: resolved.name || null };
+          } else if (provider === 'whatsapp-cloud') {
+            if (!waCfg.wa_phone_number_id) result = { ok: false, error: 'Missing alerts.wa_phone_number_id', templateName: resolved.name || null };
+            else if (!waCfg.wa_access_token) result = { ok: false, error: 'Missing alerts.wa_access_token', templateName: resolved.name || null };
+            else {
+              try {
+                const res = await fetch(`https://graph.facebook.com/v21.0/${waCfg.wa_phone_number_id}/messages`, {
+                  method: 'POST',
+                  headers: { Authorization: `Bearer ${waCfg.wa_access_token}`, 'Content-Type': 'application/json' },
+                  body: JSON.stringify(buildWaPayload(waPhone, waMessage, { ...waCfg, wa_template_name: resolved.name, params })),
+                });
+                let payload = null;
+                try { payload = await res.json(); } catch { /* non-JSON error body */ }
+                result = res.ok
+                  ? { ok: true, templateName: resolved.name || null }
+                  : { ok: false, error: `WhatsApp API error: ${waErrorDetail(payload, res.status)}`, templateName: resolved.name || null };
+              } catch (err) {
+                result = { ok: false, error: `network: ${err?.message || err}`, templateName: resolved.name || null };
+              }
+            }
+          }
+          const existing = (await metaGet('alerts_log', [])) || [];
+          const entry = normalizeAlertLogRow({
+            id: `al_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            created_at: new Date().toISOString(),
+            channel: 'whatsapp',
+            to_phone: waPhone || String(cust.phone || ''),
+            template_key: 'payment_received',
+            body: waMessage,
+            status: result.ok ? 'sent' : 'failed',
+            attempts: 1,
+            error: result.ok ? null : result.error,
+            provider,
+            wa_template_name: result.templateName || null,
+            wa_params: params ? JSON.stringify(params) : null,
+            sent_at: result.ok ? new Date().toISOString() : null,
+          });
+          await metaSet('alerts_log', [entry, ...existing].slice(0, 300));
+        }
+      } catch { /* alert must never break the payment flow */ }
       return { ok: true, balance: nextBal, advance: nextBal < 0 ? round2(-nextBal) : 0 };
     }
 
@@ -4091,25 +4152,32 @@ export async function handleCloudFallback(path, method, body) {
     return next[0];
   };
 
-  const sendWaViaMeta = async (cfg, to, message) => {
+  const waShopName = () => {
+    try { return localStorage.getItem('shopigo_store_name') || ''; } catch { return ''; }
+  };
+
+  // waOpts: {templateName, params} for per-event template sends;
+  // omitted -> legacy single-template behavior from cfg.
+  const sendWaViaMeta = async (cfg, to, message, waOpts = {}) => {
     const phone = normalizePhonePk(to);
     if (!phone) return { ok: false, error: `Invalid recipient phone: ${to || '(empty)'}` };
     if (!cfg.wa_phone_number_id) return { ok: false, error: 'Missing alerts.wa_phone_number_id' };
     if (!cfg.wa_access_token) return { ok: false, error: 'Missing alerts.wa_access_token' };
+    const templateName = waOpts.templateName !== undefined ? waOpts.templateName : cfg.wa_template_name;
     let res;
     try {
       res = await fetch(`https://graph.facebook.com/v21.0/${cfg.wa_phone_number_id}/messages`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${cfg.wa_access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildWaPayload(phone, message, cfg)),
+        body: JSON.stringify(buildWaPayload(phone, message, { ...cfg, wa_template_name: templateName, params: waOpts.params })),
       });
     } catch (err) {
-      return { ok: false, error: `network: ${err?.message || err}` };
+      return { ok: false, error: `network: ${err?.message || err}`, templateName: templateName || null };
     }
     let payload = null;
     try { payload = await res.json(); } catch { /* non-JSON error body */ }
-    if (!res.ok) return { ok: false, error: `WhatsApp API error: ${waErrorDetail(payload, res.status)}` };
-    return { ok: true, messageId: payload?.messages?.[0]?.id || null };
+    if (!res.ok) return { ok: false, error: `WhatsApp API error: ${waErrorDetail(payload, res.status)}`, templateName: templateName || null };
+    return { ok: true, messageId: payload?.messages?.[0]?.id || null, templateName: templateName || null };
   };
 
   if (cleanPath === '/api/alerts/config') {
@@ -4124,7 +4192,17 @@ export async function handleCloudFallback(path, method, body) {
     }
     const cfg = (await metaGet('alerts_config', { provider: 'log', enabled: {} })) || {};
     const { wa_access_token: _t, ...pub } = cfg;
-    return { provider: 'log', enabled: {}, wa_template_name: '', ...pub, wa_access_token_set: !!cfg.wa_access_token, wa_template_lang: cfg.wa_template_lang || 'en_US' };
+    // Per-event pack defaults sit UNDER the stored values: a stored ''
+    // (explicitly blanked) wins and falls back to wa_template_name.
+    return {
+      provider: 'log', enabled: {}, wa_template_name: '',
+      wa_tpl_udhar_reminder: 'udhar_reminder',
+      wa_tpl_payment_received: 'payment_received',
+      wa_tpl_sale_receipt: 'sale_receipt',
+      wa_payment_received_auto: false,
+      ...pub,
+      wa_access_token_set: !!cfg.wa_access_token, wa_template_lang: cfg.wa_template_lang || 'en_US',
+    };
   }
 
   if (cleanPath === '/api/alerts/templates') {
@@ -4158,10 +4236,19 @@ export async function handleCloudFallback(path, method, body) {
     const provider = cfg.provider || 'log';
     let result = { ok: true };
     if (provider === 'whatsapp-cloud' && row.channel === 'whatsapp') {
-      result = await sendWaViaMeta(cfg, row.to_phone, row.body);
+      // Resend with the template + params recorded on the row when
+      // present, so a retry sends exactly what the first attempt did.
+      let params;
+      if (row.wa_params) {
+        try { const p = JSON.parse(row.wa_params); if (Array.isArray(p)) params = p; } catch { /* legacy payload */ }
+      }
+      result = await sendWaViaMeta(cfg, row.to_phone, row.body, {
+        templateName: row.wa_template_name !== null && row.wa_template_name !== undefined ? row.wa_template_name : undefined,
+        params,
+      });
     }
     const next = list.map((x) => (String(x.id) === String(id)
-      ? { ...x, status: result.ok ? 'sent' : 'failed', attempts: (x.attempts || 0) + 1, error: result.ok ? null : result.error, provider, sent_at: result.ok ? new Date().toISOString() : x.sent_at }
+      ? { ...x, status: result.ok ? 'sent' : 'failed', attempts: (x.attempts || 0) + 1, error: result.ok ? null : result.error, provider, wa_template_name: x.wa_template_name || result.templateName || null, sent_at: result.ok ? new Date().toISOString() : x.sent_at }
       : x));
     await metaSet('alerts_log', next);
     return { ok: true };
@@ -4194,11 +4281,13 @@ export async function handleCloudFallback(path, method, body) {
       attempts: 1,
       error: result.ok ? null : result.error,
       provider,
+      wa_template_name: result.templateName || null,
       sent_at: result.ok ? new Date().toISOString() : null,
     });
     return buildTestResult({
       id: row.id, to: row.to_phone, channel, provider,
       ok: result.ok, error: result.error, messageId: result.messageId,
+      waTemplateName: result.templateName || null,
     });
   }
 
@@ -4217,9 +4306,24 @@ export async function handleCloudFallback(path, method, body) {
         continue;
       }
       const message = `Assalam-o-Alaikum ${c.name}! Aap ka udhar balance Rs ${Number(c.balance ?? 0).toLocaleString('en-PK')} hai. Barah-e-karam jald ada farmaein. Shukriya!`;
+      // Per-event template (pack: udhar_reminder) with ordered params;
+      // due date = earliest open credit-sale due date, else today.
+      let dueDate = todayKey();
+      try {
+        const sales = await db.sales_cache.toArray();
+        const dues = sales
+          .filter((s) => String(s.customer_id ?? '') === String(id) && Number(s.due_amount || 0) > 0 && s.due_date)
+          .map((s) => String(s.due_date).slice(0, 10))
+          .sort();
+        if (dues.length) dueDate = dues[0];
+      } catch { /* due date stays today */ }
+      const resolved = resolveWaTemplateFromCfg(cfg, 'udhar_reminder');
+      const params = resolved.multiParams
+        ? buildWaParamsFor('udhar_reminder', { name: c.name, shop: waShopName(), amount: Number(c.balance ?? 0), due_date: dueDate })
+        : undefined;
       const result = provider === 'whatsapp-cloud'
-        ? await sendWaViaMeta(cfg, phone, message)
-        : { ok: true };
+        ? await sendWaViaMeta(cfg, phone, message, { templateName: resolved.name, params })
+        : { ok: true, templateName: resolved.name || null };
       await appendAlertLog({
         channel: 'whatsapp',
         to_phone: phone,
@@ -4229,6 +4333,8 @@ export async function handleCloudFallback(path, method, body) {
         attempts: 1,
         error: result.ok ? null : result.error,
         provider,
+        wa_template_name: result.templateName || null,
+        wa_params: params ? JSON.stringify(params) : null,
         sent_at: result.ok ? new Date().toISOString() : null,
       });
       if (result.ok) queued += 1;
@@ -4242,11 +4348,27 @@ export async function handleCloudFallback(path, method, body) {
     const provider = cfg.provider || 'log';
     const phone = normalizePhonePk(body?.to);
     const message = body?.message || `Digital receipt shared for invoice ${body?.invoice_no || body?.sale_id || ''}`;
+    // Per-event template (pack: sale_receipt). Invoice/total/name come
+    // from the request when POS sends them, else the cached sale.
+    let sale = null;
+    try {
+      const sales = await db.sales_cache.toArray();
+      sale = sales.find((s) => String(s.id) === String(body?.sale_id) || String(s.sale_id ?? '') === String(body?.sale_id)) || null;
+    } catch { /* params fall back to request fields */ }
+    const resolved = resolveWaTemplateFromCfg(cfg, 'receipt_share');
+    const params = resolved.multiParams
+      ? buildWaParamsFor('receipt_share', {
+        name: body?.customer_name || sale?.customer_name || '',
+        shop: waShopName(),
+        invoice: body?.invoice_no || sale?.invoice_no || '',
+        amount: body?.total ?? sale?.total ?? 0,
+      })
+      : undefined;
     const result = !phone
       ? { ok: false, error: 'customer has no usable phone — pass `to` explicitly' }
       : provider === 'whatsapp-cloud'
-        ? await sendWaViaMeta(cfg, phone, message)
-        : { ok: true };
+        ? await sendWaViaMeta(cfg, phone, message, { templateName: resolved.name, params })
+        : { ok: true, templateName: resolved.name || null };
     const row = await appendAlertLog({
       channel: 'whatsapp',
       to_phone: phone || String(body?.to || ''),
@@ -4256,6 +4378,8 @@ export async function handleCloudFallback(path, method, body) {
       attempts: 1,
       error: result.ok ? null : result.error,
       provider,
+      wa_template_name: result.templateName || null,
+      wa_params: params ? JSON.stringify(params) : null,
       sent_at: result.ok ? new Date().toISOString() : null,
     });
     if (!result.ok) {
