@@ -388,6 +388,7 @@ export default function Dashboard() {
   const splitBank = liveSplit.filter((p) => ['card', 'bank'].includes(p.method)).reduce((sum, p) => sum + p.total, 0);
   const walletCash = Number.isFinite(Number(stats?.cashInHand)) && stats?.cashInHand != null ? Number(stats.cashInHand) : splitCash;
   const walletBank = Number.isFinite(Number(stats?.bankInHand)) && stats?.bankInHand != null ? Number(stats.bankInHand) : splitBank;
+  const khataCashToday = Number(stats?.khataCashToday || 0);
   const liveTop = (stats?.topProducts || [])
     .map((p) => ({
       name: p.name || p.product || p.product_name || 'Item',
@@ -1222,16 +1223,19 @@ export default function Dashboard() {
 
                 {/* Real wallet summary: where today's money sits */}
                 {(() => {
-                  const cashAmt = liveSplit.filter((p) => p.method === 'cash').reduce((s2, p) => s2 + p.total, 0);
-                  const bankAmt = liveSplit.filter((p) => ['card', 'bank'].includes(p.method)).reduce((s2, p) => s2 + p.total, 0);
-                  const khataAmt = liveSplit.filter((p) => ['credit', 'khata'].includes(p.method)).reduce((s2, p) => s2 + p.total, 0);
-                  const walletTotal = cashAmt + bankAmt + khataAmt;
+                  // Current positions, not the sales tender split: cash
+                  // is drawer cash (incl. khata receipts), khata is the
+                  // receivable still outstanding after payments.
+                  const cashAmt = walletCash;
+                  const bankAmt = walletBank;
+                  const khataAmt = totalReceivables;
+                  const walletTotal = Math.max(0, cashAmt) + Math.max(0, bankAmt) + Math.max(0, khataAmt);
                   const rows = [
                     { label: lang === 'ur-roman' ? 'Cash (naqd)' : 'Cash in hand', amt: cashAmt, bar: 'bg-emerald-500' },
                     { label: lang === 'ur-roman' ? 'Bank / Card' : 'Bank / Card', amt: bankAmt, bar: 'bg-sky-500' },
                     { label: lang === 'ur-roman' ? 'Khata (udhar)' : 'On khata (credit)', amt: khataAmt, bar: 'bg-amber-500' },
                   ];
-                  if (!walletTotal) {
+                  if (!walletTotal && !khataCashToday) {
                     return (
                       <p className="text-[11px] opacity-80 font-semibold">
                         {lang === 'ur-roman' ? 'Abhi koi wasooli nahi — pehli sale ke baad cash, bank aur khata ka hisaab yahan ayega' : 'No collections yet — cash, bank and khata split appears after the first sale'}
@@ -1247,13 +1251,13 @@ export default function Dashboard() {
                             <span className="font-mono">{fmtRs(r.amt)}</span>
                           </div>
                           <div className="h-1.5 rounded-full bg-black/15 dark:bg-white/15 overflow-hidden mt-0.5">
-                            <div className={`h-full rounded-full ${r.bar}`} style={{ width: `${Math.round((r.amt / walletTotal) * 100)}%` }} />
+                            <div className={`h-full rounded-full ${r.bar}`} style={{ width: `${walletTotal ? Math.max(0, Math.min(100, Math.round((r.amt / walletTotal) * 100))) : 0}%` }} />
                           </div>
                         </div>
                       ))}
                       <div className="flex items-center justify-between text-[11px] font-bold pt-1 border-t border-black/10 dark:border-white/15">
-                        <span>{lang === 'ur-roman' ? 'Khata lena hai (kul)' : 'Khata receivable (total)'}</span>
-                        <span className="font-mono">{fmtRs(totalReceivables)}</span>
+                        <span>{lang === 'ur-roman' ? 'Aaj khata cash wasool' : 'Khata cash received today'}</span>
+                        <span className="font-mono">{fmtRs(khataCashToday)}</span>
                       </div>
                     </div>
                   );
