@@ -211,15 +211,15 @@ export function StatCard({ title, value, format, sub, icon, tone = 'accent' }) {
     red: 'bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400',
   };
   return (
-    <div className="card lift p-4 sm:p-5 flex items-start justify-between gap-3 sm:gap-4 min-w-0">
+    <div className="card lift p-4 sm:p-5 flex items-start justify-between gap-2.5 sm:gap-4 min-w-0">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-muted leading-snug break-words">{title}</p>
-        <p className="text-[20px] sm:text-[28px] leading-tight font-extrabold font-mono text-ink mt-1 break-words">
+        <p className="text-[13px] sm:text-sm font-medium text-muted leading-snug">{title}</p>
+        <p className="text-[19px] sm:text-[27px] leading-tight font-extrabold font-mono text-ink mt-1 break-words">
           <AnimatedCounter value={value} format={format} />
         </p>
         {sub && <p className="text-xs text-muted mt-1">{sub}</p>}
       </div>
-      <div className={cx('w-10 h-10 sm:w-12 sm:h-12 rounded-[12px] grid place-items-center shrink-0', tones[tone])}>
+      <div className={cx('w-9 h-9 sm:w-11 sm:h-11 rounded-[12px] grid place-items-center shrink-0', tones[tone])}>
         {icon}
       </div>
     </div>

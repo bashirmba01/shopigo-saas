@@ -639,7 +639,7 @@ export default function DayClose() {
           <Field label={t('dc.category')}>
             <Select value={expCat} onChange={(e) => setExpCat(e.target.value)}>
               {EXPENSE_CATS.map((c) => (
-                <option key={c} value={c}>{t(c)}</option>
+                <option key={c} value={c}>{t(`dc.${c}`)}</option>
               ))}
             </Select>
           </Field>
