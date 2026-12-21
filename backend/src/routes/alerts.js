@@ -7,6 +7,8 @@ import { newRouter } from '../http.js';
 import { requireAuth, requireRole, requireTenant } from '../auth.js';
 import {
   TEMPLATE_KEYS,
+  WA_TEMPLATE_EVENTS,
+  WA_PAYMENT_AUTO_SETTING,
   enqueueAlert,
   dispatchAlert,
   getAlertSetting,
@@ -52,6 +54,12 @@ export async function initAlertsSchema() {
 
     -- Which provider handled (or will handle) the row, for the message log.
     ALTER TABLE message_queue ADD COLUMN IF NOT EXISTS provider TEXT;
+
+    -- Resolved per-event Meta template + ordered params (JSON) captured
+    -- at enqueue time, so the log records the actual template sent and
+    -- retries resend the same payload. NULL = legacy single-template row.
+    ALTER TABLE message_queue ADD COLUMN IF NOT EXISTS wa_template_name TEXT;
+    ALTER TABLE message_queue ADD COLUMN IF NOT EXISTS wa_params TEXT;
   `);
 }
 
@@ -77,6 +85,13 @@ router.get('/config', async (req, res) => {
     wa_display_name: await get('alerts.wa_display_name', ''),
     wa_template_name: await get('alerts.wa_template_name', ''),
     wa_template_lang: (await get('alerts.wa_template_lang', 'en_US')) || 'en_US',
+    // Per-event Meta template names (templates pack defaults when the
+    // setting was never saved; an explicitly blanked field returns ''
+    // and dispatch falls back to wa_template_name).
+    wa_tpl_udhar_reminder: await get(WA_TEMPLATE_EVENTS.udhar_reminder.setting, WA_TEMPLATE_EVENTS.udhar_reminder.fallback),
+    wa_tpl_payment_received: await get(WA_TEMPLATE_EVENTS.payment_received.setting, WA_TEMPLATE_EVENTS.payment_received.fallback),
+    wa_tpl_sale_receipt: await get(WA_TEMPLATE_EVENTS.receipt_share.setting, WA_TEMPLATE_EVENTS.receipt_share.fallback),
+    wa_payment_received_auto: (await get(WA_PAYMENT_AUTO_SETTING, '0')) === '1',
     sms_url: await get('alerts.sms_url', ''),
     sms_method: (await get('alerts.sms_method', 'GET')) || 'GET',
     owner_phone: await get('alerts.owner_phone', ''),
@@ -114,6 +129,28 @@ router.put('/config', requireRole('admin'), async (req, res) => {
       return res.status(400).json({ error: 'wa_template_lang must look like en_US' });
     }
     pairs.push(['alerts.wa_template_lang', lang]);
+  }
+  // Per-event Meta template names. Empty string is stored as-is: it
+  // means "fall back to the single wa_template_name field". Meta
+  // template names are lowercase letters, digits and underscores.
+  const tplField = (k, sk) => {
+    if (b[k] === undefined || b[k] === null) return true;
+    const v = String(b[k]).trim();
+    if (v && !/^[a-z0-9_]+$/.test(v)) return false;
+    pairs.push([sk, v]);
+    return true;
+  };
+  if (!tplField('wa_tpl_udhar_reminder', WA_TEMPLATE_EVENTS.udhar_reminder.setting)) {
+    return res.status(400).json({ error: 'wa_tpl_udhar_reminder must be lowercase letters, digits or underscores' });
+  }
+  if (!tplField('wa_tpl_payment_received', WA_TEMPLATE_EVENTS.payment_received.setting)) {
+    return res.status(400).json({ error: 'wa_tpl_payment_received must be lowercase letters, digits or underscores' });
+  }
+  if (!tplField('wa_tpl_sale_receipt', WA_TEMPLATE_EVENTS.receipt_share.setting)) {
+    return res.status(400).json({ error: 'wa_tpl_sale_receipt must be lowercase letters, digits or underscores' });
+  }
+  if (b.wa_payment_received_auto !== undefined && b.wa_payment_received_auto !== null) {
+    pairs.push([WA_PAYMENT_AUTO_SETTING, b.wa_payment_received_auto ? '1' : '0']);
   }
   str('sms_url', 'alerts.sms_url');
   str('owner_phone', 'alerts.owner_phone');
@@ -218,9 +255,10 @@ router.post('/test', requireRole('admin'), async (req, res) => {
   const provider = (await getAlertSetting(query, tid, 'alerts.provider', 'log')) || 'log';
   await query(
     `UPDATE message_queue SET status = $1, attempts = 1, error = $2, provider = $3,
+       wa_template_name = COALESCE(wa_template_name, $6),
        sent_at = CASE WHEN $1 = 'sent' THEN now() ELSE NULL END
      WHERE tenant_id = $4 AND id = $5`,
-    [finalStatus, result.ok ? null : result.error, result.provider || provider, tid, enq.id]
+    [finalStatus, result.ok ? null : result.error, result.provider || provider, tid, enq.id, result.templateName || null]
   );
   res.json({
     id: enq.id,
@@ -230,6 +268,7 @@ router.post('/test', requireRole('admin'), async (req, res) => {
     status: finalStatus,
     error: result.ok ? null : result.error,
     messageId: result.messageId || null,
+    wa_template_name: result.templateName || null,
   });
 });
 
@@ -251,7 +290,7 @@ router.get('/log', async (req, res) => {
   const where = `WHERE ${conds.join(' AND ')}`;
   const cr = await query(`SELECT COUNT(*) AS c FROM message_queue ${where}`, params);
   const rr = await query(
-    `SELECT id, to_phone, channel, template_key, body, status, attempts, error, provider, created_at, sent_at
+    `SELECT id, to_phone, channel, template_key, body, status, attempts, error, provider, wa_template_name, created_at, sent_at
      FROM message_queue ${where} ORDER BY id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset]
   );
@@ -296,10 +335,19 @@ router.post('/udhar-reminder', async (req, res) => {
     const c = cr.rows[0];
     if (!c) { skipped.push({ id, reason: 'not found' }); continue; }
     if (!(Number(c.balance) > 0)) { skipped.push({ id, name: c.name, reason: 'no balance due' }); continue; }
+    // Due date for the reminder: the earliest open credit-sale due
+    // date for this customer; today when no dated udhar sale exists.
+    const dr = await query(
+      `SELECT MIN(due_date) AS due_date FROM sales
+       WHERE tenant_id = $1 AND customer_id = $2 AND voided = false
+         AND COALESCE(due_amount, 0) > 0 AND due_date IS NOT NULL AND due_date <> ''`,
+      [tid, id]
+    );
+    const dueDate = (dr.rows[0] && dr.rows[0].due_date) || date;
     const r = await enqueueAlert(query, tid, {
       to: c.phone,
       templateKey: 'udhar_reminder',
-      vars: { name: c.name, amount: Number(c.balance).toLocaleString('en-PK'), date },
+      vars: { name: c.name, amount: Number(c.balance).toLocaleString('en-PK'), date: dueDate, due_date: dueDate },
     });
     if (r.ok) queued++;
     else skipped.push({ id, name: c.name, reason: r.skipped || 'skipped' });
@@ -316,7 +364,7 @@ router.post('/receipt-share', async (req, res) => {
   const saleId = Number((req.body || {}).sale_id);
   if (!saleId) return res.status(400).json({ error: 'sale_id is required' });
   const sr = await query(
-    `SELECT s.id, s.invoice_no, s.total, s.customer_name, s.customer_id, s.created_at, s.voided, c.phone AS customer_phone
+    `SELECT s.id, s.invoice_no, s.total, s.customer_name, s.customer_id, s.created_at, s.voided, c.phone AS customer_phone, c.name AS khata_customer_name
      FROM sales s LEFT JOIN customers c ON c.tenant_id = s.tenant_id AND c.id = s.customer_id
      WHERE s.tenant_id = $1 AND s.id = $2`,
     [tid, saleId]
@@ -339,7 +387,9 @@ router.post('/receipt-share', async (req, res) => {
       invoice: sale.invoice_no,
       date: String(sale.created_at || '').slice(0, 10),
       amount: Number(sale.total || 0).toLocaleString('en-PK'),
-      name: sale.customer_name || '',
+      // sale_receipt {{1}}: khata customer name, else the name typed
+      // at POS; the params builder falls back to 'Customer'.
+      name: sale.khata_customer_name || sale.customer_name || '',
     },
   });
   if (!r.ok) return res.status(400).json({ error: `could not queue: ${r.skipped}` });
@@ -382,9 +432,10 @@ async function processQueue() {
     await query(
       `UPDATE message_queue
        SET status = $1, error = $2, provider = COALESCE($3, provider),
+           wa_template_name = COALESCE(wa_template_name, $5),
            sent_at = CASE WHEN $1 = 'sent' THEN now() ELSE sent_at END
        WHERE id = $4`,
-      [done ? 'sent' : giveUp ? 'failed' : 'pending', done ? null : (result.error || 'send failed'), result.provider || null, row.id]
+      [done ? 'sent' : giveUp ? 'failed' : 'pending', done ? null : (result.error || 'send failed'), result.provider || null, row.id, result.templateName || null]
     );
   }
   return cr.rows.length;
