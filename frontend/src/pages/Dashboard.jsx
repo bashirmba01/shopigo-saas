@@ -380,10 +380,14 @@ export default function Dashboard() {
     }))
     .filter((p) => p.total > 0);
   const chartPaymentSplit = liveSplit;
-  // Cash/Bank liquidity from the real payment split (backend stats has
-  // no cashInHand field; offline stats does — paymentSplit covers both).
-  const walletCash = liveSplit.filter((p) => p.method === 'cash').reduce((sum, p) => sum + p.total, 0);
-  const walletBank = liveSplit.filter((p) => ['card', 'bank'].includes(p.method)).reduce((sum, p) => sum + p.total, 0);
+  // Cash/Bank liquidity = today's drawer cash (net cash sales + khata
+  // cash received), matching the day-close expected figure before
+  // expenses. Stats provides cashInHand/bankInHand; the sales payment
+  // split is only a fallback for older payloads.
+  const splitCash = liveSplit.filter((p) => p.method === 'cash').reduce((sum, p) => sum + p.total, 0);
+  const splitBank = liveSplit.filter((p) => ['card', 'bank'].includes(p.method)).reduce((sum, p) => sum + p.total, 0);
+  const walletCash = Number.isFinite(Number(stats?.cashInHand)) && stats?.cashInHand != null ? Number(stats.cashInHand) : splitCash;
+  const walletBank = Number.isFinite(Number(stats?.bankInHand)) && stats?.bankInHand != null ? Number(stats.bankInHand) : splitBank;
   const liveTop = (stats?.topProducts || [])
     .map((p) => ({
       name: p.name || p.product || p.product_name || 'Item',
