@@ -866,8 +866,17 @@ export async function handleCloudFallback(path, method, body) {
           err.status = 401;
           throw err;
         }
+        if (res.status === 429) {
+          // Rate-limited by the SaaS verifier: fail closed with the
+          // server's message. Falling through to local verification
+          // would both misreport this as bad credentials and let a
+          // stale local credential bypass the cloud lockout.
+          const err = new Error(d?.error || d?.message || 'Too many attempts. Please try again later.');
+          err.status = 429;
+          throw err;
+        }
       } catch (err) {
-        if (err && err.status === 401) throw err;
+        if (err && (err.status === 401 || err.status === 429)) throw err;
         // Network/unexpected error: fall through to local verification.
       }
     }

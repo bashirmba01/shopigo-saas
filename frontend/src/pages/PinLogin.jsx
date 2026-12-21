@@ -95,7 +95,7 @@ export default function PinLogin() {
       // Full reload so AuthProvider re-reads stored session.
       window.location.href = '/pos';
     } catch (err) {
-      const msg = err?.message === 'NETWORK_ERROR' ? t('pin.networkError') : t('pin.error');
+      const msg = err?.message === 'NETWORK_ERROR' ? t('pin.networkError') : err?.status === 429 ? t('pin.rateLimited') : t('pin.error');
       setError(msg);
       setPin('');
       setShakeKey((k) => k + 1);
