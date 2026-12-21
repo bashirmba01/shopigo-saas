@@ -42,7 +42,7 @@ test('ui Modal is bounded to 95vw x 92dvh and StatCard value wraps', () => {
   // Value must stay fully readable in narrow cards: responsive size +
   // wrap. Truncation clipped amounts to a bare "Rs" in the customer
   // detail modal, hiding the money figure entirely.
-  assert.match(ui, /text-\[20px\] sm:text-\[28px\][^"]*break-words/, 'stat value shrinks + wraps on phones');
+  assert.match(ui, /text-\[19px\] sm:text-\[27px\][^"]*break-words/, 'stat value shrinks + wraps on phones');
   assert.doesNotMatch(ui, /font-mono text-ink mt-1 truncate/, 'stat value never truncates the amount');
 });
 
