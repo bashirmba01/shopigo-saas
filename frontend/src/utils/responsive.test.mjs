@@ -34,12 +34,16 @@ test('Shell: drawer with backdrop + Esc + route close, dvh height, collapsed top
   assert.match(read('pages/Login.jsx'), /min-h-dvh/, 'standalone pages use dvh, not 100vh');
 });
 
-test('ui Modal is bounded to 95vw x 92dvh and StatCard value truncates', () => {
+test('ui Modal is bounded to 95vw x 92dvh and StatCard value wraps', () => {
   const ui = read('components/ui.jsx');
   assert.match(ui, /max-w-\[95vw\]/, 'modal max width 95vw');
   assert.match(ui, /max-h-\[92dvh\]/, 'modal max height 92dvh');
   assert.match(ui, /document\.body\.style\.overflow = 'hidden'/, 'modal locks background scroll');
-  assert.match(ui, /text-\[22px\] sm:text-\[32px\][^"]*truncate/, 'stat value shrinks + truncates on phones');
+  // Value must stay fully readable in narrow cards: responsive size +
+  // wrap. Truncation clipped amounts to a bare "Rs" in the customer
+  // detail modal, hiding the money figure entirely.
+  assert.match(ui, /text-\[20px\] sm:text-\[28px\][^"]*break-words/, 'stat value shrinks + wraps on phones');
+  assert.doesNotMatch(ui, /font-mono text-ink mt-1 truncate/, 'stat value never truncates the amount');
 });
 
 test('POS: 2-col product grid, cart below, sticky mobile checkout bar', () => {
