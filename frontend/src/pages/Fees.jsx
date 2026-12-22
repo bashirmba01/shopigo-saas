@@ -3,11 +3,15 @@ import { api, settingsApi, assetUrl, fmtRs, getCurrencySymbol } from '../api';
 import { useToast } from '../toast';
 import { Button, Field, Input, Select, Modal, cx } from '../components/ui';
 import { IconCash, IconReceipt, IconSearch, IconPrint } from '../components/icons';
+import { InlineAddModal, ADD_NEW_VALUE, addNewLabel } from '../components/InlineAdd';
+import { useLang } from '../lang';
 
 export default function Fees() {
   const toast = useToast();
   const [challans, setChallans] = useState([]);
   const [classrooms, setClassrooms] = useState([]);
+  const { lang } = useLang();
+  const [addClassOpen, setAddClassOpen] = useState(false);
   const [cfg, setCfg] = useState({});
   const [loading, setLoading] = useState(true);
 
@@ -574,13 +578,17 @@ export default function Fees() {
             <Select
               required
               value={genForm.classroom_id}
-              onChange={(e) => setGenForm({ ...genForm, classroom_id: e.target.value })}
+              onChange={(e) => {
+                if (e.target.value === ADD_NEW_VALUE) setAddClassOpen(true);
+                else setGenForm({ ...genForm, classroom_id: e.target.value });
+              }}
             >
               {classrooms.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} - Sec {c.section} ({fmtRs(c.monthly_tuition_fee)})
                 </option>
               ))}
+              <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Class', 'Class', 'کلاس')}</option>
             </Select>
           </Field>
 
@@ -885,6 +893,23 @@ export default function Fees() {
           </div>
         )}
       </Modal>
+      <InlineAddModal
+        open={addClassOpen}
+        onClose={() => setAddClassOpen(false)}
+        title={addNewLabel(lang, 'Class', 'Class', 'کلاس')}
+        lang={lang}
+        fields={[
+          { key: 'name', label: lang === 'ur-roman' ? 'Class ka naam' : 'Class name', required: true },
+          { key: 'section', label: 'Section' },
+        ]}
+        onSave={async (v) => {
+          const res = await api('/api/school/classrooms', { method: 'POST', body: { name: v.name.trim(), section: (v.section || '').trim(), monthly_tuition_fee: 0 } });
+          return res?.classroom || res;
+        }}
+        onCreated={(c) => {
+          if (c?.id) { setClassrooms((prev) => [...prev, c]); setGenForm((f) => ({ ...f, classroom_id: c.id })); }
+        }}
+      />
     </div>
   );
 }
