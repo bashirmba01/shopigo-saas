@@ -343,7 +343,7 @@ export default function Shell() {
         <aside className="hidden md:flex w-56 lg:w-64 shrink-0 sidebar-art preserve-dark dark flex-col select-none shadow-sm" data-sidebar-bg-mode={sidebarBg.effectiveMode} style={sidebarBgStyle}>
           {sidebarBrandWatermark}
           <Logo storeName={storeName} storeLogo={storeLogo} logoScale={logoScale} currentSuite={currentSuite} lang={lang} />
-          <nav className="flex-1 px-3 py-2.5 space-y-3 overflow-y-auto custom-scrollbar">
+          <nav className="flex-1 min-h-0 px-3 py-2.5 space-y-3 overflow-y-auto overscroll-contain custom-scrollbar">
             {NAV_GROUPS.map((group, gi) => {
               const visible = group.items.filter(
                 (item) =>
@@ -406,7 +406,7 @@ export default function Shell() {
           </nav>
 
           {/* Footer Profile & MBA Software Hub Watermark */}
-          <div className="sidebar-glass-strip border-t border-slate-200 dark:border-slate-800/80 p-3 bg-slate-50/70 dark:bg-slate-900/40 space-y-2.5">
+          <div className="sidebar-glass-strip shrink-0 border-t border-slate-200 dark:border-slate-800/80 p-3 bg-slate-50/70 dark:bg-slate-900/40 space-y-2.5">
             <NavLink
               to="/reports"
               className="preserve-dark block p-3 rounded-2xl bg-gradient-to-br from-[#0e1b16] to-[#08100d] border border-lime-400/25 text-white hover:border-lime-400/55 transition-all shadow-lg"
@@ -497,7 +497,7 @@ export default function Shell() {
                   ✕
                 </button>
               </div>
-              <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto overscroll-contain custom-scrollbar">
+              <nav className="flex-1 min-h-0 px-3 py-3 space-y-4 overflow-y-auto overscroll-contain custom-scrollbar">
                 {NAV_GROUPS.map((group, gi) => {
                   const visible = group.items.filter(
                     (item) =>
@@ -548,7 +548,7 @@ export default function Shell() {
                   );
                 })}
               </nav>
-              <div className="sidebar-glass-strip border-t border-slate-200 dark:border-slate-800/80 p-3 space-y-2 bg-slate-50/70 dark:bg-slate-900/40">
+              <div className="sidebar-glass-strip shrink-0 border-t border-slate-200 dark:border-slate-800/80 p-3 space-y-2 bg-slate-50/70 dark:bg-slate-900/40">
                 <NavLink
                   to="/editions"
                   onClick={() => setMobileMenuOpen(false)}
