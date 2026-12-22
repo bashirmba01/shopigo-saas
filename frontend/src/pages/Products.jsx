@@ -17,6 +17,7 @@ import {
   findDuplicateVariantNames, buildSizeColorVariants,
 } from '../utils/variants';
 import { code128Svg } from '../utils/code128';
+import { InlineAddModal, ADD_NEW_VALUE, addNewLabel } from '../components/InlineAdd';
 
 const EMPTY_FORM = {
   name: '', name_ur: '', sku: '', barcode: '', category: '',
@@ -241,6 +242,7 @@ export default function Products() {
   const [serials, setSerials] = useState([]);
   const [serialSearch, setSerialSearch] = useState('');
   const [serialForm, setSerialForm] = useState({ product_id: '', serial_no: '', warehouse_id: 'wh_shop', warranty_months: '12' });
+  const [inlineAdd, setInlineAdd] = useState(null);
   const [serialBusy, setSerialBusy] = useState(false);
 
   const loadLogistics = async () => {
@@ -787,23 +789,35 @@ export default function Products() {
             className="card p-4 grid sm:grid-cols-5 gap-3 items-end"
           >
             <Field label={lang === 'ur' ? 'پروڈکٹ' : 'Product'} className="sm:col-span-2">
-              <Select value={trfForm.product_id} onChange={(e) => setTrfForm((f) => ({ ...f, product_id: e.target.value }))} required>
+              <Select value={trfForm.product_id} onChange={(e) => {
+                  if (e.target.value === ADD_NEW_VALUE) setInlineAdd({ kind: 'product', target: 'trf' });
+                  else setTrfForm((f) => ({ ...f, product_id: e.target.value }));
+                }} required>
                 <option value="">{lang === 'ur' ? 'پروڈکٹ منتخب کریں' : 'Select Product...'}</option>
                 {scopeProducts.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} (Shop:{p.warehouse_stocks?.wh_shop ?? p.stock_qty ?? 0} | Godown:{p.warehouse_stocks?.wh_godown ?? 0})
                   </option>
                 ))}
+                <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Product', 'Product', 'پروڈکٹ')}</option>
               </Select>
             </Field>
             <Field label={lang === 'ur' ? 'کہاں سے' : 'From'}>
-              <Select value={trfForm.from_warehouse} onChange={(e) => setTrfForm((f) => ({ ...f, from_warehouse: e.target.value }))}>
+              <Select value={trfForm.from_warehouse} onChange={(e) => {
+                  if (e.target.value === ADD_NEW_VALUE) setInlineAdd({ kind: 'warehouse', target: 'from' });
+                  else setTrfForm((f) => ({ ...f, from_warehouse: e.target.value }));
+                }}>
                 {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Godown', 'Godown', 'گودام')}</option>
               </Select>
             </Field>
             <Field label={lang === 'ur' ? 'کہاں' : 'To'}>
-              <Select value={trfForm.to_warehouse} onChange={(e) => setTrfForm((f) => ({ ...f, to_warehouse: e.target.value }))}>
+              <Select value={trfForm.to_warehouse} onChange={(e) => {
+                  if (e.target.value === ADD_NEW_VALUE) setInlineAdd({ kind: 'warehouse', target: 'to' });
+                  else setTrfForm((f) => ({ ...f, to_warehouse: e.target.value }));
+                }}>
                 {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Godown', 'Godown', 'گودام')}</option>
               </Select>
             </Field>
             <div className="flex gap-2">
@@ -861,9 +875,13 @@ export default function Products() {
             className="card p-4 grid sm:grid-cols-4 gap-3 items-end"
           >
             <Field label={lang === 'ur' ? 'پروڈکٹ' : 'Serial/Warranty Product'}>
-              <Select value={serialForm.product_id} onChange={(e) => setSerialForm((f) => ({ ...f, product_id: e.target.value }))} required>
+              <Select value={serialForm.product_id} onChange={(e) => {
+                  if (e.target.value === ADD_NEW_VALUE) setInlineAdd({ kind: 'product', target: 'serial' });
+                  else setSerialForm((f) => ({ ...f, product_id: e.target.value }));
+                }} required>
                 <option value="">Select Product...</option>
                 {scopeProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Product', 'Product', 'پروڈکٹ')}</option>
               </Select>
             </Field>
             <Field label="IMEI / Serial No.">
@@ -1532,6 +1550,39 @@ export default function Products() {
         busy={deleting}
         onClose={() => setToDelete(null)}
         onConfirm={doDelete}
+      />
+
+      <InlineAddModal
+        open={inlineAdd?.kind === 'product'}
+        onClose={() => setInlineAdd(null)}
+        title={addNewLabel(lang, 'Product', 'Product', 'پروڈکٹ')}
+        lang={lang}
+        fields={[
+          { key: 'name', label: lang === 'ur-roman' ? 'Product ka naam' : 'Product name', required: true },
+          { key: 'sale_rate', label: lang === 'ur-roman' ? 'Farokht rate (Rs)' : 'Sale rate (Rs)', type: 'number', inputMode: 'decimal' },
+        ]}
+        onSave={async (v) => productsApi.create({ name: v.name.trim(), sale_rate: Number(v.sale_rate) || 0, purchase_rate: 0, stock_qty: 0 })}
+        onCreated={(p) => {
+          if (!p?.id) return;
+          setProducts((prev) => [p, ...prev]);
+          if (inlineAdd?.target === 'serial') setSerialForm((f) => ({ ...f, product_id: p.id }));
+          else setTrfForm((f) => ({ ...f, product_id: p.id }));
+          toast.success(lang === 'ur-roman' ? 'Product add ho gaya' : 'Product added');
+        }}
+      />
+      <InlineAddModal
+        open={inlineAdd?.kind === 'warehouse'}
+        onClose={() => setInlineAdd(null)}
+        title={addNewLabel(lang, 'Godown', 'Godown', 'گودام')}
+        lang={lang}
+        fields={[{ key: 'name', label: lang === 'ur-roman' ? 'Godown ka naam' : 'Godown name', required: true }]}
+        onSave={async (v) => api('/api/warehouses', { method: 'POST', body: { name: v.name.trim() } })}
+        onCreated={(w) => {
+          if (!w?.id) return;
+          setWarehouses((prev) => (prev.some((x) => x.id === w.id) ? prev : [...prev, w]));
+          setTrfForm((f) => ({ ...f, [inlineAdd?.target === 'to' ? 'to_warehouse' : 'from_warehouse']: w.id }));
+          toast.success(lang === 'ur-roman' ? 'Godown add ho gaya' : 'Godown added');
+        }}
       />
 
       <ImportModal

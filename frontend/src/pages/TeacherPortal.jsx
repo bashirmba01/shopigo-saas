@@ -440,7 +440,7 @@ export default function TeacherPortal() {
 
       {/* Tab 1: Fast Attendance */}
       {activeTab === 'attendance' && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-6 space-y-6 shadow-sm">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 sm:p-6 space-y-6 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">
@@ -449,7 +449,7 @@ export default function TeacherPortal() {
               <p className="text-xs text-gray-500">Tap P (Present), A (Absent), L (Late), or Lv (Leave) for each student.</p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <input
                 type="date"
                 value={attDate}
@@ -646,7 +646,7 @@ export default function TeacherPortal() {
 
       {/* Tab 3: Exam Marks Entry */}
       {activeTab === 'marks' && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-6 space-y-6 shadow-sm">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 sm:p-6 space-y-6 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">Exam Marks Entry</h2>

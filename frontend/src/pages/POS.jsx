@@ -21,6 +21,7 @@ import {
   IconCash, IconCard, IconSplit, IconCheck, IconBox, IconX, IconReceipt, IconPOS,
 } from '../components/icons';
 import ManagerPinModal from '../components/ManagerPinModal';
+import { InlineAddModal, ADD_NEW_VALUE, addNewLabel } from '../components/InlineAdd';
 import { useWindowedList } from '../utils/windowing';
 import {
   getProductPack,
@@ -543,6 +544,7 @@ export default function POS() {
   const [customerList, setCustomerList] = useState([]);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [newCustomerModal, setNewCustomerModal] = useState(false);
+  const [newWarehouseModal, setNewWarehouseModal] = useState(false);
   const [newCustForm, setNewCustForm] = useState({ name: '', phone: '', address: '', credit_limit: '50000' });
   const [savingCust, setSavingCust] = useState(false);
   const [dueDate, setDueDate] = useState(() => {
@@ -2302,7 +2304,9 @@ export default function POS() {
                 value={selectedCustomer ? selectedCustomer.id : (customer ? 'custom' : '')}
                 onChange={(e) => {
                   const val = e.target.value;
-                  if (!val) {
+                  if (val === ADD_NEW_VALUE) {
+                    setNewCustomerModal(true);
+                  } else if (!val) {
                     setSelectedCustomer(null);
                     setCustomer('');
                     if (priceTier !== 'auto') applyPriceTierToCart('auto');
@@ -2331,6 +2335,7 @@ export default function POS() {
                     </option>
                   );
                 })}
+                <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Customer', 'Customer', 'گاہک')}</option>
                 {customer && !selectedCustomer && (
                   <option value="custom">✍️ {customer} ({lang === 'ur' ? 'کسٹم نام' : lang === 'ur-roman' ? 'Apna Naam' : 'Custom Name'})</option>
                 )}
@@ -2405,12 +2410,16 @@ export default function POS() {
               <select
                 aria-label="Godown / Warehouse"
                 value={warehouseId}
-                onChange={(e) => setWarehouseId(e.target.value)}
+                onChange={(e) => {
+                  if (e.target.value === ADD_NEW_VALUE) setNewWarehouseModal(true);
+                  else setWarehouseId(e.target.value);
+                }}
                 className="min-w-0 min-h-[40px] text-[11px] font-bold px-2 py-1.5 rounded-lg border border-line dark:border-white/15 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300"
               >
                 {warehouses.map((w) => (
                   <option key={w.id} value={w.id}>🏭 {w.name}</option>
                 ))}
+                <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Godown', 'Godown', 'گودام')}</option>
               </select>
             </div>
           </div>
@@ -4235,6 +4244,22 @@ export default function POS() {
           </div>
         </form>
       </Modal>
+
+      <InlineAddModal
+        open={newWarehouseModal}
+        onClose={() => setNewWarehouseModal(false)}
+        title={addNewLabel(lang, 'Godown', 'Godown', 'گودام')}
+        lang={lang}
+        fields={[{ key: 'name', label: lang === 'ur' ? 'گودام کا نام' : lang === 'ur-roman' ? 'Godown ka naam' : 'Godown name', required: true, placeholder: 'e.g. Main Godown / Store Room' }]}
+        onSave={async (v) => api('/api/warehouses', { method: 'POST', body: { name: v.name.trim() } })}
+        onCreated={(w) => {
+          if (w?.id) {
+            setWarehouses((prev) => (prev.some((x) => x.id === w.id) ? prev : [...prev, w]));
+            setWarehouseId(w.id);
+          }
+          toast.success(lang === 'ur-roman' ? 'Godown add ho gaya' : 'Godown added');
+        }}
+      />
 
       {/* ===== DELETE CATEGORY CONFIRM MODAL ===== */}
       <ConfirmModal

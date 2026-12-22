@@ -3,11 +3,15 @@ import { api, fmtRs } from '../api';
 import { useToast } from '../toast';
 import { Button, Field, Input, Select, Modal, cx } from '../components/ui';
 import { IconSchool, IconSearch, IconUser } from '../components/icons';
+import { InlineAddModal, ADD_NEW_VALUE, addNewLabel } from '../components/InlineAdd';
+import { useLang } from '../lang';
 
 export default function Classrooms() {
   const toast = useToast();
   const [classrooms, setClassrooms] = useState([]);
   const [teachers, setTeachers] = useState([]);
+  const { lang } = useLang();
+  const [addTeacherOpen, setAddTeacherOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -290,7 +294,10 @@ export default function Classrooms() {
             <Field label="Class Teacher (Incharge)">
               <Select
                 value={form.class_teacher_id}
-                onChange={(e) => setForm({ ...form, class_teacher_id: e.target.value })}
+                onChange={(e) => {
+                  if (e.target.value === ADD_NEW_VALUE) setAddTeacherOpen(true);
+                  else setForm({ ...form, class_teacher_id: e.target.value });
+                }}
               >
                 <option value="">-- None Assigned --</option>
                 {teachers.map((t) => (
@@ -298,6 +305,7 @@ export default function Classrooms() {
                     {t.name} ({t.role})
                   </option>
                 ))}
+                <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Teacher', 'Teacher', 'استاد')}</option>
               </Select>
             </Field>
             <Field label="Class Student Capacity">
@@ -330,6 +338,19 @@ export default function Classrooms() {
           </div>
         </form>
       </Modal>
+      <InlineAddModal
+        open={addTeacherOpen}
+        onClose={() => setAddTeacherOpen(false)}
+        title={addNewLabel(lang, 'Teacher', 'Teacher', 'استاد')}
+        lang={lang}
+        onSave={async (v) => {
+          const res = await api('/api/employees', { method: 'POST', body: { name: v.name.trim(), phone: (v.phone || '').trim(), role: 'teacher' } });
+          return res?.employee || res;
+        }}
+        onCreated={(emp) => {
+          if (emp?.id) { setTeachers((prev) => [...prev, emp]); setForm((f) => ({ ...f, class_teacher_id: emp.id })); }
+        }}
+      />
     </div>
   );
 }

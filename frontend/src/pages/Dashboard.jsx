@@ -433,7 +433,7 @@ export default function Dashboard() {
       </div>
 
       {/* ── 6-CARD EXECUTIVE KPI GRID (Pharmigo Executive Style - Clean & Uncluttered) ── */}
-      <div className="grid gap-3 sm:gap-4 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]">
+      <div className="grid gap-3 sm:gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))]">
         {/* Card 1: Gross Sales / Today Revenue */}
         <Link
           to="/reports"
@@ -449,11 +449,11 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="text-xl sm:text-2xl font-black truncate text-slate-900 dark:text-white font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
+            <div className="text-base xl:text-lg font-black whitespace-nowrap leading-tight tabular-nums text-slate-900 dark:text-white font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
               {fmtRs(s.todaySales)}
             </div>
-            <div className="flex items-center gap-1.5 mt-1.5">
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold text-[10px] flex items-center gap-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold text-[10px] flex items-center gap-0.5 whitespace-nowrap shrink-0">
                 ⚡ {t('dash.live')}
               </span>
               <span className="text-[11px] text-muted font-medium truncate">
@@ -480,14 +480,14 @@ export default function Dashboard() {
           </div>
           <div>
             <div className={cx(
-              'text-xl sm:text-2xl font-black truncate font-mono tracking-tight group-hover:scale-[1.02] transition-transform',
+              'text-base xl:text-lg font-black whitespace-nowrap leading-tight tabular-nums font-mono tracking-tight group-hover:scale-[1.02] transition-transform',
               netProfitLoss >= 0 ? 'text-cyan-600 dark:text-cyan-400' : 'text-rose-600 dark:text-rose-400'
             )}>
               {fmtRs(netProfitLoss)}
             </div>
-            <div className="flex items-center gap-1.5 mt-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
               <span className={cx(
-                'px-1.5 py-0.5 rounded font-bold text-[10px]',
+                'px-1.5 py-0.5 rounded font-bold text-[10px] whitespace-nowrap shrink-0',
                 netProfitLoss >= 0
                   ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
                   : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
@@ -517,12 +517,12 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="text-xl sm:text-2xl font-black truncate text-blue-600 dark:text-blue-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
+            <div className="text-base xl:text-lg font-black whitespace-nowrap leading-tight tabular-nums text-blue-600 dark:text-blue-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
               {fmtRs(retailTotal)}
             </div>
-            <div className="flex items-center justify-between text-[11px] text-muted font-medium mt-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-muted font-medium mt-1.5">
               <span className="truncate">{`${t('dash.cost')}: ${fmtRs(costTotal)}`}</span>
-              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0">
+              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0 whitespace-nowrap">
                 {productsList.length} SKUs
               </span>
             </div>
@@ -544,7 +544,7 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="text-xl sm:text-2xl font-black truncate text-amber-600 dark:text-amber-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
+            <div className="text-base xl:text-lg font-black whitespace-nowrap leading-tight tabular-nums text-amber-600 dark:text-amber-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
               {fmtRs(totalReceivables)}
             </div>
             <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-1.5 flex items-center gap-1 group-hover:underline truncate">
@@ -568,7 +568,7 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="text-2xl font-black text-rose-700 dark:text-rose-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
+            <div className="text-base xl:text-lg font-black whitespace-nowrap tabular-nums text-rose-700 dark:text-rose-400 tracking-tight group-hover:scale-[1.02] transition-transform">
               {fmtRs(totalPayables)}
             </div>
             <p className="text-[11px] text-rose-700 dark:text-rose-400 font-medium mt-1.5 flex items-center gap-1 group-hover:underline truncate">
@@ -592,12 +592,12 @@ export default function Dashboard() {
             </div>
           </div>
           <div>
-            <div className="text-2xl font-black text-purple-600 dark:text-purple-400 font-mono tracking-tight group-hover:scale-[1.02] transition-transform">
+            <div className="text-base xl:text-lg font-black whitespace-nowrap tabular-nums text-purple-600 dark:text-purple-400 tracking-tight group-hover:scale-[1.02] transition-transform">
               {fmtRs(walletCash + walletBank)}
             </div>
-            <div className="flex items-center justify-between text-[11px] text-muted font-medium mt-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-muted font-medium mt-1.5">
               <span className="truncate">{`${t('dash.cashLabel')}: ${fmtRs(walletCash)}`}</span>
-              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 shrink-0">
+              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-600 dark:text-purple-400 shrink-0 whitespace-nowrap">
                 {t('dash.dayCloseLink')}
               </span>
             </div>

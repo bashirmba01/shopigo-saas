@@ -61,7 +61,7 @@ test('KPI grids wrap fully at 390px (no fixed 4/6-col base)', () => {
   const dash = read('pages/Dashboard.jsx');
   assert.match(
     dash,
-    /\[grid-template-columns:repeat\(auto-fit,minmax\(1[0-9]{2}px,1fr\)\)\]|grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6/,
+    /\[grid-template-columns:repeat\(auto-fit,minmax\((min\()?1[0-9]{2}px(,100%\))?,1fr\)\)\]|grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6/,
     'dashboard 6-KPI grid wraps on phones (auto-fit or 2-col)'
   );
   const rep = read('pages/Reports.jsx');
