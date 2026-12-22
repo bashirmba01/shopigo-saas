@@ -9,6 +9,7 @@ import {
   Button, Input, Field, Select, Modal, Skeleton, EmptyState, Badge, cx,
 } from '../components/ui';
 import { IconPlus, IconCheck, IconX } from '../components/icons';
+import { InlineAddModal, ADD_NEW_VALUE, addNewLabel } from '../components/InlineAdd';
 
 const PACK = 'services';
 const SLOT_START = 9 * 60; // 09:00
@@ -78,6 +79,7 @@ function ApptInner() {
   const [appts, setAppts] = useState([]);
   const [weekCounts, setWeekCounts] = useState({});
   const [staff, setStaff] = useState([]);
+  const [addStaffOpen, setAddStaffOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({ ...EMPTY_FORM, date: todayISO });
@@ -387,11 +389,15 @@ function ApptInner() {
             <Input type="number" min="5" value={form.duration_min} onChange={(e) => setForm((f) => ({ ...f, duration_min: e.target.value }))} className="font-mono text-end" />
           </Field>
           <Field label={t('appt.staff')}>
-            <Select value={form.employee_id} onChange={(e) => setForm((f) => ({ ...f, employee_id: e.target.value }))}>
+            <Select value={form.employee_id} onChange={(e) => {
+                if (e.target.value === ADD_NEW_VALUE) setAddStaffOpen(true);
+                else setForm((f) => ({ ...f, employee_id: e.target.value }));
+              }}>
               <option value="">{t('appt.selectStaff')}</option>
               {staff.map((s) => (
                 <option key={s.id} value={s.id}>{s.name || s.username}</option>
               ))}
+              <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Staff', 'Staff', 'اسٹاف')}</option>
             </Select>
             {staff.length === 0 && <span className="text-xs text-muted">{t('appt.noStaff')}</span>}
           </Field>
@@ -448,6 +454,19 @@ function ApptInner() {
           </div>
         )}
       </Modal>
+      <InlineAddModal
+        open={addStaffOpen}
+        onClose={() => setAddStaffOpen(false)}
+        title={addNewLabel(lang, 'Staff', 'Staff', 'اسٹاف')}
+        lang={lang}
+        onSave={async (v) => {
+          const res = await api('/api/employees', { method: 'POST', body: { name: v.name.trim(), phone: (v.phone || '').trim(), role: 'cashier' } });
+          return res?.employee || res;
+        }}
+        onCreated={(emp) => {
+          if (emp?.id) { setStaff((prev) => [...prev, emp]); setForm((f) => ({ ...f, employee_id: emp.id })); }
+        }}
+      />
     </div>
   );
 }
