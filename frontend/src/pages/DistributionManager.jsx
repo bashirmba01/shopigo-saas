@@ -12,6 +12,7 @@ import {
 } from '../components/icons';
 import GeoCameraModal from '../components/GeoCameraModal';
 import { toWaNumber } from '../utils/waUtils';
+import { InlineAddModal, ADD_NEW_VALUE, addNewLabel } from '../components/InlineAdd';
 
 const calcDistOrderTotal = (o) => {
   if (Array.isArray(o?.items) && o.items.length > 0) {
@@ -43,6 +44,7 @@ export default function DistributionManager() {
   const [stats, setStats] = useState(null);
   const [bookers, setBookers] = useState([]);
   const [distributors, setDistributors] = useState([]);
+  const [inlineAdd, setInlineAdd] = useState(null);
   const [selectedDistributorId, setSelectedDistributorId] = useState('');
   const [routes, setRoutes] = useState([]);
 
@@ -2434,6 +2436,7 @@ export default function DistributionManager() {
                       value={tripForm.driver_id}
                       onChange={(e) => {
                         const did = e.target.value;
+                        if (did === ADD_NEW_VALUE) { setInlineAdd('driver'); return; }
                         const found = distributors.find(d => String(d.id) === String(did));
                         if (found) {
                           setTripForm(prev => ({
@@ -2456,6 +2459,7 @@ export default function DistributionManager() {
                           {d.name} {d.vehicle_no ? `• ${d.vehicle_no}` : ''}
                         </option>
                       ))}
+                      <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Driver', 'Driver', 'ڈرائیور')}</option>
                     </select>
                   </div>
 
@@ -2504,7 +2508,10 @@ export default function DistributionManager() {
                       <label className="text-slate-400 block mb-1 font-bold">{t('Assigned Route', 'مقررہ روٹ')}</label>
                       <select
                         value={tripForm.assigned_route}
-                        onChange={(e) => setTripForm({ ...tripForm, assigned_route: e.target.value })}
+                        onChange={(e) => {
+                          if (e.target.value === ADD_NEW_VALUE) setInlineAdd('route');
+                          else setTripForm({ ...tripForm, assigned_route: e.target.value });
+                        }}
                         className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-cyan-300 font-bold outline-none"
                       >
                         <option value="">{t('-- Select Route --', '-- روٹ منتخب کریں --')}</option>
@@ -2513,6 +2520,7 @@ export default function DistributionManager() {
                           return rName ? <option key={rName} value={rName}>{rName}</option> : null;
                         })}
                         <option value="Special Delivery Route">Special Delivery Route</option>
+                        <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Route', 'Route', 'روٹ')}</option>
                       </select>
                     </div>
                   </div>
@@ -2828,6 +2836,39 @@ export default function DistributionManager() {
         title={vanMeterCameraMode === 'start' ? t('Departure Meter Reading Photo', 'روانگی میٹر ریڈنگ فوٹو') : t('Return Meter Reading Photo', 'واپسی میٹر ریڈنگ فوٹو')}
         subjectLabel={vanMeterCameraMode === 'start' ? `Start Meter: ${tripForm.vehicle_no}` : `End Meter: ${vanTripModal?.trip?.vehicle_no || tripForm.vehicle_no}`}
         showMapLink={true}
+      />
+      <InlineAddModal
+        open={inlineAdd === 'driver'}
+        onClose={() => setInlineAdd(null)}
+        title={addNewLabel(lang, 'Driver', 'Driver', 'ڈرائیور')}
+        lang={lang}
+        fields={[
+          { key: 'name', label: lang === 'ur-roman' ? 'Driver ka naam' : 'Driver name', required: true },
+          { key: 'phone', label: lang === 'ur-roman' ? 'Phone' : 'Phone', type: 'tel' },
+          { key: 'vehicle_no', label: lang === 'ur-roman' ? 'Gaari number' : 'Vehicle number' },
+        ]}
+        onSave={async (v) => {
+          const res = await api('/api/employees', { method: 'POST', body: { name: v.name.trim(), phone: (v.phone || '').trim(), role: 'distributor', vehicle_no: (v.vehicle_no || '').trim() || null } });
+          return res?.employee || res;
+        }}
+        onCreated={(emp) => {
+          if (!emp?.id) return;
+          setDistributors((prev) => [...prev, emp]);
+          setTripForm((prev) => ({ ...prev, driver_id: emp.id, driver_name: emp.name, driver_phone: emp.phone || '', vehicle_no: emp.vehicle_no || prev.vehicle_no }));
+        }}
+      />
+      <InlineAddModal
+        open={inlineAdd === 'route'}
+        onClose={() => setInlineAdd(null)}
+        title={addNewLabel(lang, 'Route', 'Route', 'روٹ')}
+        lang={lang}
+        fields={[{ key: 'name', label: lang === 'ur-roman' ? 'Route ka naam' : 'Route name', required: true }]}
+        onSave={async (v) => ({ name: v.name.trim() })}
+        onCreated={(r) => {
+          if (!r?.name) return;
+          setRoutes((prev) => (prev.some((x) => (typeof x === 'string' ? x : x?.name) === r.name) ? prev : [...prev, r]));
+          setTripForm((prev) => ({ ...prev, assigned_route: r.name }));
+        }}
       />
     </div>
   );
