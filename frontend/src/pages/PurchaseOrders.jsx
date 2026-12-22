@@ -128,6 +128,7 @@ import {
 } from '../components/ui';
 import { IconPlus, IconSearch, IconBox, IconCheck, IconTrash, IconChevronLeft } from '../components/icons';
 import { getActiveShopigoPack, getProductPack, packMatches } from '../utils/packFilter';
+import { InlineAddModal, ADD_NEW_VALUE, addNewLabel } from '../components/InlineAdd';
 
 const STATUSES = ['draft', 'sent', 'partial', 'received'];
 const STATUS_TONE = { draft: 'gray', sent: 'accent', partial: 'amber', received: 'green' };
@@ -142,6 +143,9 @@ function todayISO() {
 /* ---------------- New PO form ---------------- */
 
 function NewPOForm({ onClose, onSaved, t, toast }) {
+  const { lang } = useLang();
+  const [addSupplierOpen, setAddSupplierOpen] = useState(false);
+  const [addProductOpen, setAddProductOpen] = useState(false);
   const [suppliers, setSuppliers] = useState([]);
   const [supplierId, setSupplierId] = useState('');
   const [expectedDate, setExpectedDate] = useState(todayISO());
@@ -227,9 +231,13 @@ function NewPOForm({ onClose, onSaved, t, toast }) {
     <div className="space-y-4">
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label={t('po.supplier')}>
-          <Select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+          <Select value={supplierId} onChange={(e) => {
+            if (e.target.value === ADD_NEW_VALUE) setAddSupplierOpen(true);
+            else setSupplierId(e.target.value);
+          }}>
             <option value="">{t('po.selectSupplier')}</option>
             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Supplier', 'Supplier', 'سپلائر')}</option>
           </Select>
         </Field>
         <Field label={t('po.expectedDate')}>
@@ -246,7 +254,9 @@ function NewPOForm({ onClose, onSaved, t, toast }) {
               {searching ? (
                 <div className="p-3"><Skeleton className="h-10" /></div>
               ) : results.length === 0 ? (
-                <div className="p-3 text-sm text-muted">—</div>
+                <button type="button" onClick={() => setAddProductOpen(true)} className="w-full text-start px-4 py-3 min-h-[44px] font-bold text-sm text-emerald-600 dark:text-emerald-400 hover:bg-gray-50 dark:hover:bg-white/5">
+                  {addNewLabel(lang, 'Product', 'Product', 'پروڈکٹ')}
+                </button>
               ) : results.map((p) => (
                 <button
                   key={p.id}
@@ -262,6 +272,31 @@ function NewPOForm({ onClose, onSaved, t, toast }) {
           )}
         </div>
       </Field>
+
+      <InlineAddModal
+        open={addSupplierOpen}
+        onClose={() => setAddSupplierOpen(false)}
+        title={addNewLabel(lang, 'Supplier', 'Supplier', 'سپلائر')}
+        lang={lang}
+        onSave={async (v) => api('/api/suppliers', { method: 'POST', body: { name: v.name.trim(), phone: (v.phone || '').trim() } })}
+        onCreated={(sup) => {
+          if (sup?.id) { setSuppliers((prev) => [...prev, sup]); setSupplierId(sup.id); }
+          toast.success(lang === 'ur-roman' ? 'Supplier add ho gaya' : 'Supplier added');
+        }}
+      />
+      <InlineAddModal
+        open={addProductOpen}
+        onClose={() => setAddProductOpen(false)}
+        title={addNewLabel(lang, 'Product', 'Product', 'پروڈکٹ')}
+        lang={lang}
+        fields={[
+          { key: 'name', label: lang === 'ur-roman' ? 'Product ka naam' : 'Product name', required: true },
+          { key: 'purchase_rate', label: lang === 'ur-roman' ? 'Khareed rate (Rs)' : 'Purchase rate (Rs)', type: 'number', inputMode: 'decimal' },
+          { key: 'sale_rate', label: lang === 'ur-roman' ? 'Farokht rate (Rs)' : 'Sale rate (Rs)', type: 'number', inputMode: 'decimal' },
+        ]}
+        onSave={async (v) => productsApi.create({ name: v.name.trim(), purchase_rate: Number(v.purchase_rate) || 0, sale_rate: Number(v.sale_rate) || Number(v.purchase_rate) || 0, stock_qty: 0 })}
+        onCreated={(p) => { if (p?.id) addRow(p); toast.success(lang === 'ur-roman' ? 'Product add ho gaya' : 'Product added'); }}
+      />
 
       {rows.length > 0 && (
         <div className="overflow-x-auto card">
