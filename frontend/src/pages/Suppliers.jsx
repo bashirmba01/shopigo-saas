@@ -92,6 +92,7 @@ import {
 } from '../components/ui';
 import { IconPlus, IconSearch, IconBox, IconCash, IconTrash, IconTrend, IconPrint } from '../components/icons';
 import { ImportModal } from '../components/ImportModal';
+import { InlineAddModal, ADD_NEW_VALUE, addNewLabel } from '../components/InlineAdd';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
@@ -307,6 +308,7 @@ export default function Suppliers() {
   const [schedules, setSchedules] = useState([]);
   const [schedSummary, setSchedSummary] = useState(null);
   const [schedForm, setSchedForm] = useState({ supplier_id: '', due_date: '', amount: '', note: '' });
+  const [addSupplierOpen, setAddSupplierOpen] = useState(false);
   const [schedBusy, setSchedBusy] = useState(false);
   const loadSchedules = async () => {
     try {
@@ -433,9 +435,13 @@ export default function Suppliers() {
           )}
         </div>
         <form onSubmit={addSchedule} className="flex flex-wrap gap-2 print:hidden">
-          <Select value={schedForm.supplier_id} onChange={(e) => setSchedForm((s) => ({ ...s, supplier_id: e.target.value }))} className="min-w-[160px]">
+          <Select value={schedForm.supplier_id} onChange={(e) => {
+              if (e.target.value === ADD_NEW_VALUE) setAddSupplierOpen(true);
+              else setSchedForm((s) => ({ ...s, supplier_id: e.target.value }));
+            }} className="min-w-[160px]">
             <option value="">{lang === 'ur' ? 'سپلائر منتخب کریں' : 'Select supplier'}</option>
             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Supplier', 'Supplier', 'سپلائر')}</option>
           </Select>
           <Input type="date" value={schedForm.due_date} onChange={(e) => setSchedForm((s) => ({ ...s, due_date: e.target.value }))} className="font-mono" dir="ltr" />
           <Input type="number" min="0" placeholder={lang === 'ur' ? 'رقم' : 'Amount'} value={schedForm.amount}
@@ -773,6 +779,16 @@ export default function Suppliers() {
         onClose={() => setImportOpen(false)}
         type="suppliers"
         onDone={load}
+      />
+      <InlineAddModal
+        open={addSupplierOpen}
+        onClose={() => setAddSupplierOpen(false)}
+        title={addNewLabel(lang, 'Supplier', 'Supplier', 'سپلائر')}
+        lang={lang}
+        onSave={async (v) => api('/api/suppliers', { method: 'POST', body: { name: v.name.trim(), phone: (v.phone || '').trim() } })}
+        onCreated={(sup) => {
+          if (sup?.id) { setSuppliers((prev) => [...prev, sup]); setSchedForm((f) => ({ ...f, supplier_id: sup.id })); }
+        }}
       />
     </div>
   );
