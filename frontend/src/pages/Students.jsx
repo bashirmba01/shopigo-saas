@@ -4,6 +4,8 @@ import { useToast } from '../toast';
 import { Button, Field, Input, Select, Modal, ImageUpload, cx } from '../components/ui';
 import { IconUsers, IconSearch, IconSchool, IconUser, IconAward, IconReceipt, IconCheck } from '../components/icons';
 import { ImportModal } from '../components/ImportModal';
+import { InlineAddModal, ADD_NEW_VALUE, addNewLabel } from '../components/InlineAdd';
+import { useLang } from '../lang';
 
 function formatDateToWords(dateStr) {
   if (!dateStr) return '';
@@ -30,6 +32,8 @@ export default function Students() {
   const [students, setStudents] = useState([]);
   const [classrooms, setClassrooms] = useState([]);
   const [transportRoutes, setTransportRoutes] = useState([]);
+  const { lang } = useLang();
+  const [inlineAdd, setInlineAdd] = useState(null);
   const [cfg, setCfg] = useState({});
   const [loading, setLoading] = useState(true);
 
@@ -556,13 +560,17 @@ export default function Students() {
               <Select
                 required
                 value={form.classroom_id}
-                onChange={(e) => setForm({ ...form, classroom_id: e.target.value })}
+                onChange={(e) => {
+                  if (e.target.value === ADD_NEW_VALUE) setInlineAdd('classroom');
+                  else setForm({ ...form, classroom_id: e.target.value });
+                }}
               >
                 {classrooms.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} - Sec {c.section} ({fmtRs(c.monthly_tuition_fee)})
                   </option>
                 ))}
+                <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Class', 'Class', 'کلاس')}</option>
               </Select>
             </Field>
             <Field label="Roll Number">
@@ -670,7 +678,10 @@ export default function Students() {
             <Field label="Assigned Transport Route (وین یا بس روٹ)">
               <Select
                 value={form.transport_route_id}
-                onChange={(e) => setForm({ ...form, transport_route_id: e.target.value })}
+                onChange={(e) => {
+                  if (e.target.value === ADD_NEW_VALUE) setInlineAdd('route');
+                  else setForm({ ...form, transport_route_id: e.target.value });
+                }}
               >
                 <option value="">No Transport / Walking (کوئی نہیں)</option>
                 {transportRoutes.map((tr) => (
@@ -678,6 +689,7 @@ export default function Students() {
                     🚌 {tr.route_name} - {tr.vehicle_no || ''} ({fmtRs(tr.monthly_fare)}/mo)
                   </option>
                 ))}
+                <option value={ADD_NEW_VALUE}>{addNewLabel(lang, 'Transport Route', 'Route', 'روٹ')}</option>
               </Select>
             </Field>
             <Field label="Student Status">
@@ -1326,6 +1338,42 @@ export default function Students() {
         onClose={() => setImportOpen(false)}
         type="students"
         onDone={loadData}
+      />
+      <InlineAddModal
+        open={inlineAdd === 'classroom'}
+        onClose={() => setInlineAdd(null)}
+        title={addNewLabel(lang, 'Class', 'Class', 'کلاس')}
+        lang={lang}
+        fields={[
+          { key: 'name', label: lang === 'ur-roman' ? 'Class ka naam (maslan Class 5)' : 'Class name (e.g. Class 5)', required: true },
+          { key: 'section', label: lang === 'ur-roman' ? 'Section' : 'Section' },
+        ]}
+        onSave={async (v) => {
+          const res = await api('/api/school/classrooms', { method: 'POST', body: { name: v.name.trim(), section: (v.section || '').trim(), monthly_tuition_fee: 0 } });
+          return res?.classroom || res;
+        }}
+        onCreated={(c) => {
+          if (c?.id) { setClassrooms((prev) => [...prev, c]); setForm((f) => ({ ...f, classroom_id: c.id })); }
+        }}
+      />
+      <InlineAddModal
+        open={inlineAdd === 'route'}
+        onClose={() => setInlineAdd(null)}
+        title={addNewLabel(lang, 'Transport Route', 'Route', 'روٹ')}
+        lang={lang}
+        fields={[
+          { key: 'route_name', label: lang === 'ur-roman' ? 'Route ka naam' : 'Route name', required: true },
+          { key: 'vehicle_no', label: lang === 'ur-roman' ? 'Gaari number' : 'Vehicle number', required: true },
+          { key: 'driver_name', label: lang === 'ur-roman' ? 'Driver ka naam' : 'Driver name', required: true },
+          { key: 'monthly_fare', label: lang === 'ur-roman' ? 'Mahana kiraya (Rs)' : 'Monthly fare (Rs)', type: 'number', inputMode: 'decimal' },
+        ]}
+        onSave={async (v) => {
+          const res = await api('/api/school/transport', { method: 'POST', body: { route_name: v.route_name.trim(), vehicle_no: v.vehicle_no.trim(), driver_name: v.driver_name.trim(), monthly_fare: Number(v.monthly_fare) || 0 } });
+          return res?.route || res;
+        }}
+        onCreated={(r) => {
+          if (r?.id) { setTransportRoutes((prev) => [...prev, r]); setForm((f) => ({ ...f, transport_route_id: String(r.id) })); }
+        }}
       />
     </div>
   );
