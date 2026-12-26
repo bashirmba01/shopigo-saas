@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { getShopigoTenantDomain, shopigoSaasService } from '../services/saasSubscriptionService';
 import { useLang } from '../lang';
+import { RecoveryKeyGateOverlay } from './RecoveryKeyGate';
 
 export default function SaasLockModal({ cache, onUnlocked }) {
   const { lang } = useLang();
@@ -11,6 +12,7 @@ export default function SaasLockModal({ cache, onUnlocked }) {
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [pendingRecoveryKey, setPendingRecoveryKey] = useState('');
 
   const isRevoked = Boolean(cache?.isRevoked || cache?.status === 'revoked');
   const canStartTrial = !isRevoked && (!cache || cache.status === 'unactivated');
@@ -40,7 +42,9 @@ export default function SaasLockModal({ cache, onUnlocked }) {
     setMsg(null);
     const res = await shopigoSaasService.startTrial(cache?.clientName);
     setLoading(false);
-    if (res.success) {
+    if (res.success && res.recoveryKey) {
+      setPendingRecoveryKey(res.recoveryKey);
+    } else if (res.success) {
       onUnlocked();
     } else {
       setMsg({ ok: false, text: res.message });
@@ -60,6 +64,22 @@ export default function SaasLockModal({ cache, onUnlocked }) {
       setMsg({ ok: false, text: res.message });
     }
   };
+
+  if (pendingRecoveryKey) {
+    return (
+      <RecoveryKeyGateOverlay
+        recoveryKey={pendingRecoveryKey}
+        heading="Aap ki Recovery Key"
+        proceedLabel="Portal Mein Jayein"
+        onProceed={async () => {
+          setPendingRecoveryKey('');
+          shopigoSaasService.clearRecoveryGate();
+          await shopigoSaasService.syncSaasDomainStatus();
+          onUnlocked();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="preserve-dark fixed inset-0 z-[120] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4 text-slate-100">
