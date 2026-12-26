@@ -5,6 +5,7 @@ import { useLang } from '../lang';
 import { useTheme } from '../theme';
 import { api, assetUrl, TOKEN_KEY, USER_KEY } from '../api';
 import { getShopigoTenantDomain, shopigoSaasService } from '../services/saasSubscriptionService';
+import { RecoveryKeyGateOverlay } from '../components/RecoveryKeyGate';
 
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 const LANG_LABEL = { en: 'English', 'ur-roman': 'Roman Urdu', ur: 'اردو' };
@@ -48,6 +49,7 @@ export default function Login() {
   const [recoveryNewPwd, setRecoveryNewPwd] = useState('');
   const [recoveryMsg, setRecoveryMsg] = useState(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [pendingRecoveryKey, setPendingRecoveryKey] = useState(null);
 
   const isUr = lang === 'ur';
   const fontCls = isUr ? 'font-urdu' : '';
@@ -87,12 +89,19 @@ export default function Login() {
     // provisioned on the next successful sign-in — plaintext passwords
     // are never stored locally.
     try { localStorage.removeItem('shopigo_admin_custom_pwd'); } catch { /* noop */ }
-    setUsername('admin');
-    setPassword(np);
-    setMode('password');
-    setShowRecovery(false);
-    setRecoveryToken('');
-    setError('');
+    const finishReset = () => {
+      setUsername('admin');
+      setPassword(np);
+      setMode('password');
+      setShowRecovery(false);
+      setRecoveryToken('');
+      setError('');
+    };
+    if (up.recoveryKey) {
+      setPendingRecoveryKey({ key: up.recoveryKey, proceed: finishReset });
+    } else {
+      finishReset();
+    }
   };
 
   useEffect(() => {
@@ -119,6 +128,17 @@ export default function Login() {
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
+
+  if (pendingRecoveryKey) {
+    return (
+      <RecoveryKeyGateOverlay
+        recoveryKey={pendingRecoveryKey.key}
+        heading="Aap ki Nayi Recovery Key"
+        proceedLabel="Login Par Jayein"
+        onProceed={() => { const p = pendingRecoveryKey.proceed; setPendingRecoveryKey(null); p(); }}
+      />
+    );
+  }
 
   if (isAuthed) {
     return <Navigate to={user?.role === 'order_booker' ? '/order-booker' : user?.role === 'distributor' ? '/distribution' : user?.role === 'cashier' ? '/pos' : '/'} replace />;
