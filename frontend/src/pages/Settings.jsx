@@ -206,6 +206,8 @@ import {
   EmptyState, Badge, AlertInline, ImageUpload, cx,
 } from '../components/ui';
 import { LicenseCard } from './License';
+import { shopigoSaasService } from '../services/saasSubscriptionService';
+import { RecoveryKeyGateOverlay, RecoveryKeySettingsCard } from '../components/RecoveryKeyGate';
 import { IconPlus, IconGear, IconUser } from '../components/icons';
 import { autoBackupService } from '../services/autoBackupService';
 import CashMemoInvoice, { CASHMEMO_PRESETS } from '../components/CashMemoInvoice';
@@ -846,6 +848,7 @@ export default function Settings() {
 
   // My password
   const [oldPw, setOldPw] = useState('');
+  const [rotatedRecoveryKey, setRotatedRecoveryKey] = useState('');
   const [newPw, setNewPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
@@ -1256,7 +1259,10 @@ export default function Settings() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ domain: tenantDom, username: 'admin', currentPassword: oldPw.trim(), newPassword: newPw.trim() }),
-          }).catch(() => {});
+          })
+            .then((r) => r.json().catch(() => ({})))
+            .then((d) => { if (d?.recoveryKey) setRotatedRecoveryKey(d.recoveryKey); })
+            .catch(() => {});
         }
       } catch {}
       setOldPw('');
@@ -3388,6 +3394,21 @@ export default function Settings() {
               {pwBusy ? '…' : t('set.update')}
             </Button>
           </form>
+
+          {/* Recovery Key card (admin only): hash-only on server, rotate with re-entry */}
+          <RecoveryKeySettingsCard
+            isAdmin={isAdmin}
+            defaultUsername={user?.username || 'admin'}
+            onRotate={(u, p) => shopigoSaasService.rotateRecoveryKey(u, p)}
+          />
+          {rotatedRecoveryKey && (
+            <RecoveryKeyGateOverlay
+              recoveryKey={rotatedRecoveryKey}
+              heading="Aap ki Nayi Recovery Key"
+              proceedLabel="Band Karein"
+              onProceed={() => setRotatedRecoveryKey('')}
+            />
+          )}
         </div>
       )}
 

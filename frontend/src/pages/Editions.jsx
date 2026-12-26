@@ -8,6 +8,7 @@ import { useLang } from '../lang';
 import { useToast } from '../toast';
 import { getDeviceId } from './License';
 import AIAssistantWidget from '../components/AIAssistantWidget';
+import { RecoveryKeyGate } from '../components/RecoveryKeyGate';
 
 export const EDITIONS = [
   {
@@ -205,6 +206,7 @@ export default function Editions() {
 
   const [trialForm, setTrialForm] = useState({ ownerName: '', shopName: '', phone: '', city: '', password: '' });
   const [trialResult, setTrialResult] = useState(null);
+  const [trialKeySaved, setTrialKeySaved] = useState(false);
   const PACK_PRODUCT_CODE = { pharmacy: 'PHM', academic: 'SCH', hospitality: 'RES', shopigo: 'SHP' };
   const handleSaasTrialSignup = async (e) => {
     e.preventDefault();
@@ -227,6 +229,7 @@ export default function Editions() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok === false) throw new Error(data.error || 'Signup failed. Please retry.');
+      setTrialKeySaved(false);
       setTrialResult(data);
       if (data.portalReady) toast.success(isUr ? '🎉 آپ کا 30 دن کا مفت ٹرائل پورٹل تیار ہے!' : '🎉 Your 30-day free trial portal is ready!');
       else toast.success(isUr ? 'درخواست موصول ہو گئی — منظوری کے بعد پورٹل فعال ہوگا۔' : 'Request received — your portal activates after approval.');
@@ -584,11 +587,17 @@ export default function Editions() {
                   <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 space-y-2 text-xs">
                     <p className="font-black text-emerald-300">{trialResult.portalReady ? (isUr ? '🎉 پورٹل تیار ہے!' : '🎉 Your portal is ready!') : (isUr ? 'درخواست موصول ہو گئی' : 'Request received')}</p>
                     <p className="text-slate-300 leading-relaxed">{trialResult.message}</p>
-                    {trialResult.demoUrl && (
-                      <a href={trialResult.demoUrl} target="_blank" rel="noopener noreferrer" className="block font-mono font-bold text-emerald-300 hover:underline break-all" dir="ltr">{trialResult.demoUrl}</a>
-                    )}
-                    {trialResult.recoveryKey && (
-                      <p className="font-mono text-[11px] text-amber-300 break-all">Recovery Key: {trialResult.recoveryKey}</p>
+                    {trialResult.recoveryKey && !trialKeySaved ? (
+                      <RecoveryKeyGate
+                        recoveryKey={trialResult.recoveryKey}
+                        heading="Aap ki Recovery Key"
+                        proceedLabel="Portal Link Dekhayein"
+                        onProceed={() => setTrialKeySaved(true)}
+                      />
+                    ) : (
+                      trialResult.demoUrl && (
+                        <a href={trialResult.demoUrl} target="_blank" rel="noopener noreferrer" className="block font-mono font-bold text-emerald-300 hover:underline break-all" dir="ltr">{trialResult.demoUrl}</a>
+                      )
                     )}
                     {trialResult.licenseKey && (
                       <p className="font-mono text-[11px] text-amber-300 break-all">License Key: {trialResult.licenseKey}</p>
