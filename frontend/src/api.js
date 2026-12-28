@@ -167,8 +167,10 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
 // ---- Resource helpers -------------------------------------------------
 
 export const authApi = {
-  login: (username, password) =>
-    api('/api/auth/login', { method: 'POST', body: { username, password } }),
+  // Domain optional: omitted on first attempt so the server can find the
+  // shop from username+password; sent only after a needsDomain reply.
+  login: (username, password, domain) =>
+    api('/api/auth/login', { method: 'POST', body: { username, password, ...(domain ? { domain } : {}) } }),
   changePassword: (oldPassword, newPassword) =>
     api('/api/auth/change-password', { method: 'POST', body: { oldPassword, newPassword } }),
 };
