@@ -22,8 +22,8 @@ export function AuthProvider({ children }) {
   // JWT login when online, and the offline fallback (cloud verification
   // or the salted-hash offline verifier) when it is not. Every failure
   // path fails closed.
-  const login = useCallback(async (username, password) => {
-    const data = await authApi.login(username, password);
+  const login = useCallback(async (username, password, domain) => {
+    const data = await authApi.login(username, password, domain);
     if (!data?.token) throw new Error('LOGIN_FAILED');
     // Provision/refresh the offline verifier (salted hash only — the
     // password itself is never stored).
