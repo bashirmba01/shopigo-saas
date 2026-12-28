@@ -2,7 +2,7 @@
 // Serves zero-latency Dexie (IndexedDB) persistence on Cloudflare Pages / PWA and synchronizes
 // multi-tenant store snapshots cleanly with https://api.mbasofthub.com/api/shopigo/sync*.
 import { db, metaGet, metaSet } from './db';
-import { getShopigoTenantDomain, isShopigoCloudSaasMode, shopigoSaasService } from '../services/saasSubscriptionService';
+import { getShopigoTenantDomain, isShopigoCloudSaasMode, normalizeTenantDomainInput, setShopigoTenantDomain, shopigoSaasService } from '../services/saasSubscriptionService';
 import {
   hashPin, makePasswordHash, mergeFallbackUser, publicFallbackUser,
   shouldProvisionSeedPassword, validPinFormat, verifyFallbackPassword, verifyFallbackPin,
@@ -852,21 +852,38 @@ export async function handleCloudFallback(path, method, body) {
     const { username, password } = body || {};
     const u = String(username || '').trim().toLowerCase();
     const p = String(password || '');
+    // Domain optional in cloud mode (2026-12-28 defect): username+password
+    // find the shop server-side, so a wrong/stale domain no longer reads
+    // as wrong credentials. An explicit domain (needsDomain retry) and
+    // non-cloud (installer/local) logins keep the scoped check.
+    const explicitDomain = normalizeTenantDomainInput(body?.domain);
+    const scopedDomain = explicitDomain || (isShopigoCloudSaasMode() ? '' : getShopigoTenantDomain());
 
     if (u && p) {
       try {
         const res = await fetch(`${CLOUD_SYNC_BASE}/api/saas/verify-tenant-login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ domain: getShopigoTenantDomain(), username: u, password: p }),
+          body: JSON.stringify({
+            ...(scopedDomain ? { domain: scopedDomain } : {}),
+            username: u,
+            password: p,
+            productCode: 'SHP',
+          }),
         });
         const d = await res.json().catch(() => null);
         if (res.ok && d?.authenticated) {
+          // Auto-detected shop may differ from this portal's domain:
+          // follow it so data/sync land on the right shop.
+          const detectedDomain = normalizeTenantDomainInput(d.domain);
+          if (detectedDomain && detectedDomain !== getShopigoTenantDomain()) {
+            setShopigoTenantDomain(detectedDomain);
+          }
           const user = {
             id: d.user?.id || d.id || `usr_${u}`,
             username: d.username || d.user?.username || String(username).trim(),
             role: d.role || d.user?.role || 'admin',
-            tenant_id: d.tenant_id || d.tenant?.id || getShopigoTenantDomain(),
+            tenant_id: d.tenant_id || d.tenant?.id || detectedDomain || getShopigoTenantDomain(),
             branch_id: d.branch_id || 'br_main',
             phone: d.phone || d.tenant?.phone || null,
           };
@@ -884,10 +901,20 @@ export async function handleCloudFallback(path, method, body) {
           }
           return { token: `shopigo_cloud_session_${u}_${Date.now()}`, user, cloud_verified: true };
         }
+        if (d?.needsDomain) {
+          // Same username+password on more than one shop: UI asks for the
+          // domain and retries — not a credential failure, no local fallback.
+          const err = new Error(d.message || 'Ye username ek se zyada shop par hai — apni shop ka domain likhein.');
+          err.status = 400;
+          err.needsDomain = true;
+          err.serverMessage = err.message;
+          throw err;
+        }
         if (res.status === 401 || res.status === 403 || d?.rejected
           || (res.ok && d && d.authenticated === false && d.hasCloudAccount === true)) {
-          const err = new Error('Invalid username or password');
+          const err = new Error(d?.message || 'Username ya password sahi nahi hai — dobara check karke dalen.');
           err.status = 401;
+          err.serverMessage = d?.message || '';
           throw err;
         }
         if (res.status === 429) {
@@ -895,12 +922,13 @@ export async function handleCloudFallback(path, method, body) {
           // server's message. Falling through to local verification
           // would both misreport this as bad credentials and let a
           // stale local credential bypass the cloud lockout.
-          const err = new Error(d?.error || d?.message || 'Too many attempts. Please try again later.');
+          const err = new Error(d?.message || d?.error || 'Bohat zyada koshishain ho gayi hain — thodi dair baad dobara try karein.');
           err.status = 429;
+          err.serverMessage = d?.message || '';
           throw err;
         }
       } catch (err) {
-        if (err && (err.status === 401 || err.status === 429)) throw err;
+        if (err && (err.status === 401 || err.status === 429 || err.needsDomain)) throw err;
         // Network/unexpected error: fall through to local verification.
       }
     }
