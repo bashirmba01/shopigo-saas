@@ -288,7 +288,7 @@ export default function Editions() {
         toast.success(isUr ? `مبارک ہو! آف لائن 7 دن کا فری ٹرائل فعال ہو گیا!` : `7-Day Free Trial started for ${currentEdition.titleEn}!`);
         setTimeout(() => navigate('/login'), 800);
       } else {
-        toast.error(err.message || 'Failed to start trial');
+        toast.error(err.message || 'Trial shuru nahi ho saka — dobara koshish karein.');
       }
     } finally {
       setStartingTrial(false);
@@ -347,7 +347,7 @@ export default function Editions() {
           ? 'بیک اینڈ سرور آف لائن ہے۔ لائسنس ایکٹیویشن کے لیے سرور چلانا ضروری ہے (START_BACKEND_SERVER.bat)۔'
           : 'Backend server is offline. License activation needs the server running (START_BACKEND_SERVER.bat).');
       } else {
-        toast.error(err.message || 'License activation failed');
+        toast.error(err.message || 'License activate nahi ho saka — key dobara check karke dalen.');
       }
     } finally {
       setActivating(false);

@@ -4,7 +4,7 @@ import { useAuth } from '../auth';
 import { useLang } from '../lang';
 import { useTheme } from '../theme';
 import { api, assetUrl, TOKEN_KEY, USER_KEY } from '../api';
-import { getShopigoTenantDomain, shopigoSaasService } from '../services/saasSubscriptionService';
+import { classifySaasKey, getShopigoTenantDomain, SHOPIGO_GENERIC_DOMAIN, shopigoSaasService } from '../services/saasSubscriptionService';
 import { RecoveryKeyGateOverlay } from '../components/RecoveryKeyGate';
 
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -50,21 +50,61 @@ export default function Login() {
   const [recoveryMsg, setRecoveryMsg] = useState(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [pendingRecoveryKey, setPendingRecoveryKey] = useState(null);
+  const [loginDomain, setLoginDomain] = useState('');
+  const [showLoginDomain, setShowLoginDomain] = useState(false);
+  const [recoveryDomain, setRecoveryDomain] = useState('');
+  const [recoveryShop, setRecoveryShop] = useState(null);
+  const [recoveryDomainUsed, setRecoveryDomainUsed] = useState('');
 
   const isUr = lang === 'ur';
   const fontCls = isUr ? 'font-urdu' : '';
+
+  const doVerifyRecovery = async (val, domain) => {
+    setRecoveryBusy(true);
+    setRecoveryMsg(null);
+    const res = await shopigoSaasService.verifyRecoveryKey(val, { domain });
+    setRecoveryBusy(false);
+    setRecoveryVerified(res.verified);
+    setRecoveryToken(res.recoveryToken || '');
+    if (res.verified) {
+      setRecoveryShop(null);
+      setRecoveryDomainUsed(res.domain || domain || '');
+      setRecoveryMsg({
+        ok: true,
+        text: res.shopName ? `Shop mil gayi: ${res.shopName} — ${res.message}` : res.message,
+      });
+    } else {
+      // Recovery key without a usable domain: reveal the domain field.
+      if (res.needsDomain && !recoveryDomain) {
+        const cur = getShopigoTenantDomain();
+        if (cur !== SHOPIGO_GENERIC_DOMAIN) setRecoveryDomain(cur);
+      }
+      setRecoveryMsg({ ok: false, text: res.message });
+    }
+  };
 
   const handleVerifyRecovery = async (e) => {
     e.preventDefault();
     const val = recoveryInput.trim();
     if (!val) return;
-    setRecoveryBusy(true);
-    setRecoveryMsg(null);
-    const res = await shopigoSaasService.verifyRecoveryKey(val);
-    setRecoveryBusy(false);
-    setRecoveryVerified(res.verified);
-    setRecoveryToken(res.recoveryToken || '');
-    setRecoveryMsg({ ok: res.verified, text: res.message });
+    // License key: identify the shop first and confirm it, so a correct
+    // key on the wrong domain never reads as "key ghalat hai".
+    if (classifySaasKey(val) === 'license' && !recoveryShop) {
+      setRecoveryBusy(true);
+      setRecoveryMsg(null);
+      const found = await shopigoSaasService.resolveKey(val);
+      setRecoveryBusy(false);
+      if (found.found) {
+        setRecoveryShop(found);
+        return;
+      }
+      if (!found.offline) {
+        setRecoveryMsg({ ok: false, text: found.message });
+        return;
+      }
+      // Offline: server auto-detect on verify is the fallback.
+    }
+    await doVerifyRecovery(val, recoveryShop?.domain || recoveryDomain || undefined);
   };
 
   const handleSaveRecoveredPwd = async (e) => {
@@ -79,10 +119,11 @@ export default function Login() {
       username: 'admin',
       newPassword: np,
       recoveryToken,
+      domain: recoveryDomainUsed || undefined,
     });
     setRecoveryBusy(false);
     if (!up.ok) {
-      setRecoveryMsg({ ok: false, text: up.message || 'Password update rejected by server.' });
+      setRecoveryMsg({ ok: false, text: up.message || 'Password tabdeel nahi ho saka — dobara koshish karein.' });
       return;
     }
     // The server confirmed the new password. The offline verifier is
@@ -156,12 +197,19 @@ export default function Login() {
     setError('');
     setBusy(true);
     try {
-      const loggedUser = await login(username.trim(), password);
+      const loggedUser = await login(username.trim(), password, showLoginDomain ? loginDomain.trim() : undefined);
       goAfterLogin(loggedUser);
     } catch (err) {
       if (err?.message === 'NETWORK_ERROR') setError(t('login.network'));
-      else if (err?.status === 429) setError(t('login.rateLimited'));
+      else if (err?.needsDomain) {
+        // Username+password match more than one shop: ask for the domain.
+        setShowLoginDomain(true);
+        setError(err.serverMessage || 'Ye username ek se zyada shop par hai — apni shop ka domain likhein, maslan merishop.mbasofthub.com');
+      }
       else if (err?.status === 403 && err?.data?.suspended) setError(t('login.suspended'));
+      // Server's Roman Urdu reason beats a generic "invalid" every time.
+      else if (err?.serverMessage) setError(err.serverMessage);
+      else if (err?.status === 429) setError(t('login.rateLimited'));
       else setError(t('login.invalid'));
       setShakeKey((k) => k + 1);
     } finally { setBusy(false); }
@@ -419,9 +467,24 @@ export default function Login() {
                 </div>
                 {caps && <p className={`text-amber-700 dark:text-amber-400 text-[11px] mt-1 font-semibold ${fontCls}`}>{t('login.caps')}</p>}
               </div>
+              {showLoginDomain && (
+                <div>
+                  <label htmlFor="login-domain" className={`block text-slate-700 dark:text-slate-300 font-bold mb-1.5 ${fontCls}`}>Shop ka Domain</label>
+                  <input
+                    id="login-domain"
+                    type="text"
+                    value={loginDomain}
+                    onChange={(e) => setLoginDomain(e.target.value)}
+                    autoComplete="off"
+                    placeholder="merishop.mbasofthub.com"
+                    className="w-full py-3 px-3.5 rounded-xl bg-white dark:bg-black/30 border border-amber-400/60 text-ink placeholder:text-muted font-medium focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-mono"
+                  />
+                  <p className="text-[11px] text-muted mt-1">Apni shop ka domain likhein taake sahi shop khule.</p>
+                </div>
+              )}
               <button
                 type="submit"
-                disabled={busy || !username || !password}
+                disabled={busy || !username || !password || (showLoginDomain && !loginDomain.trim())}
                 className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 disabled:from-slate-300 disabled:to-slate-300 disabled:text-slate-500 dark:disabled:from-slate-700 dark:disabled:to-slate-700 dark:disabled:text-slate-400 disabled:shadow-none disabled:cursor-not-allowed disabled:opacity-70 text-white font-black text-xs tracking-wider uppercase shadow-xl shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 {busy ? (
@@ -570,12 +633,44 @@ export default function Login() {
                   type="text"
                   required
                   value={recoveryInput}
-                  onChange={(e) => setRecoveryInput(e.target.value)}
+                  onChange={(e) => {
+                    setRecoveryInput(e.target.value);
+                    setRecoveryShop(null);
+                    // Prefill the known shop domain for recovery keys.
+                    if (classifySaasKey(e.target.value) === 'recovery' && !recoveryDomain) {
+                      const cur = getShopigoTenantDomain();
+                      if (cur !== SHOPIGO_GENERIC_DOMAIN) setRecoveryDomain(cur);
+                    }
+                  }}
                   placeholder="MBA-REC-... or MBA-SAAS-SHP-..."
                   className="w-full bg-white dark:bg-black/40 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2.5 text-ink placeholder:text-muted font-mono"
                 />
-                <button type="submit" disabled={recoveryBusy || !recoveryInput.trim()} className={`w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer disabled:bg-slate-300 disabled:text-slate-500 dark:disabled:bg-slate-700 dark:disabled:text-slate-400 disabled:cursor-not-allowed disabled:opacity-70 ${fontCls}`}>>
-                  {recoveryBusy ? t('login.verifying') : t('login.verifyContinue')}
+                {classifySaasKey(recoveryInput) === 'license' && !recoveryShop && (
+                  <p className="text-[11px] text-muted">License Key par domain likhne ki zaroorat nahi — shop key se khud pehchan li jayegi.</p>
+                )}
+                {classifySaasKey(recoveryInput) === 'recovery' && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="recovery-domain" className="block font-bold text-slate-700 dark:text-slate-300">Shop ka Domain (lazmi)</label>
+                    <input
+                      id="recovery-domain"
+                      type="text"
+                      required
+                      value={recoveryDomain}
+                      onChange={(e) => setRecoveryDomain(e.target.value)}
+                      placeholder="merishop.mbasofthub.com"
+                      className="w-full bg-white dark:bg-black/40 border border-amber-400/60 rounded-xl px-3 py-2.5 text-ink placeholder:text-muted font-mono"
+                    />
+                    <p className="text-[11px] text-muted">Recovery Key ke liye apni shop ka domain lazmi hai. License Key (MBA-SAAS-) par domain ki zaroorat nahi hoti.</p>
+                  </div>
+                )}
+                {recoveryShop && (
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/40 space-y-1" data-testid="recovery-resolved-shop">
+                    <p className="font-black text-emerald-700 dark:text-emerald-300">Shop mil gayi: {recoveryShop.shopName || recoveryShop.domain}</p>
+                    <p className="text-[11px] text-muted">Domain: <span className="font-mono font-bold">{recoveryShop.domain}</span> — aage barhein?</p>
+                  </div>
+                )}
+                <button type="submit" disabled={recoveryBusy || !recoveryInput.trim() || (classifySaasKey(recoveryInput) === 'recovery' && !recoveryDomain.trim())} className={`w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer disabled:bg-slate-300 disabled:text-slate-500 dark:disabled:bg-slate-700 dark:disabled:text-slate-400 disabled:cursor-not-allowed disabled:opacity-70 ${fontCls}`}>
+                  {recoveryBusy ? t('login.verifying') : recoveryShop ? 'Han, Aage Barhein' : t('login.verifyContinue')}
                 </button>
               </form>
             ) : (

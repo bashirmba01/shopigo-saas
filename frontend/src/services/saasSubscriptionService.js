@@ -28,6 +28,45 @@ export function getShopigoTenantDomain() {
   }
 }
 
+export const SHOPIGO_GENERIC_DOMAIN = 'shopigo.mbasofthub.com';
+
+// User-typed domain (login/recovery needsDomain field): strip scheme,
+// path and port so "https://merishop.mbasofthub.com/login" still works.
+export function normalizeTenantDomainInput(value) {
+  return String(value || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/\.$/, '');
+}
+
+// MBA-SAAS- license keys identify their shop server-side (resolve-key /
+// auto-detect) so the domain is optional; MBA-REC- recovery keys are
+// hash-only and cannot be looked up, so their domain stays mandatory.
+export function classifySaasKey(keyInput) {
+  const k = String(keyInput || '').trim().toUpperCase();
+  if (k.startsWith('MBA-SAAS-')) return 'license';
+  if (k.startsWith('MBA-REC-')) return 'recovery';
+  return 'unknown';
+}
+
+// Switch this device/portal to the shop a key or login actually belongs
+// to (2026-12-28 defect: correct key on the wrong domain read as
+// "key ghalat hai"). Also rewrites a stale ?tenant= param, which would
+// otherwise win over storage on the next read.
+export function setShopigoTenantDomain(domain) {
+  const clean = normalizeTenantDomainInput(domain);
+  if (!clean || typeof window === 'undefined') return clean;
+  try {
+    sessionStorage.setItem('mba_shopigo_tenant', clean);
+    localStorage.setItem('mba_shopigo_tenant', clean);
+  } catch {}
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('tenant') && url.searchParams.get('tenant') !== clean) {
+      url.searchParams.set('tenant', clean);
+      window.history.replaceState(null, '', url.toString());
+    }
+  } catch {}
+  return clean;
+}
+
 try {
   if (typeof window !== 'undefined') getShopigoTenantDomain();
 } catch {}
@@ -82,33 +121,33 @@ function verifySaasKeyLocally(keyInput, domain) {
   const cleanKey = String(keyInput || '').trim().toUpperCase();
   const parts = cleanKey.split('-');
   if (parts.length !== 7 || parts[0] !== 'MBA' || parts[1] !== 'SAAS') {
-    return { valid: false, message: 'Invalid SaaS Key Format. Expected MBA-SAAS-SHP-... or MBA-SAAS-ALL-...' };
+    return { valid: false, message: 'Key ka format sahi nahi hai — key MBA-SAAS-SHP-... se shuru honi chahiye. Key dobara copy karke dalen.' };
   }
   const [, , productCode, expHex, limitsHex, keyDomainHash, keySig] = parts;
   if (!['SHP', 'SHOPIGO', 'BAG', 'CHK', 'GAR', 'GRO', 'RET', 'ALL'].includes(productCode)) {
-    return { valid: false, message: `Product Mismatch: Key is for ${productCode}, not Shopigo (SHP).` };
+    return { valid: false, message: `Ye key ${productCode} ki hai, Shopigo (SHP) ki nahi — sahi software ki key dalen.` };
   }
   const expectedHash = computeDomainHash8(domain);
   if (keyDomainHash !== expectedHash && keyDomainHash !== 'ANYCLOUD') {
-    return { valid: false, message: `Domain Mismatch: Key is bound to (${keyDomainHash}), not "${domain}" (${expectedHash}).` };
+    return { valid: false, message: `Ye key is domain (${domain}) ke liye nahi hai — key sahi ho sakti hai, bas shop ka domain mukhtalif hai. Apni shop ke sahi link se kholen, ya internet on karke dobara try karein taake shop key se khud pehchan li jaye.` };
   }
   if (keySig !== computeSaasSignature(productCode, expHex, limitsHex, keyDomainHash)) {
-    return { valid: false, message: 'Invalid SaaS License Signature.' };
+    return { valid: false, message: 'Key sahi nahi lag rahi — poori key dobara copy karke dalen, koi hissa reh na jaye.' };
   }
   if (expHex === 'FFFF') {
-    return { valid: true, expiresAt: 'lifetime', daysRemaining: 36500, message: `Lifetime Portal activated for ${domain}!` };
+    return { valid: true, expiresAt: 'lifetime', daysRemaining: 36500, message: `${domain} ka Lifetime Portal activate ho gaya hai!` };
   }
   const expEpoch = parseInt(expHex, 16);
   const expDate = new Date(expEpoch * 86400 * 1000);
   const daysRemaining = Math.ceil((expDate.getTime() - Date.now()) / (86400 * 1000));
   if (daysRemaining < 0) {
-    return { valid: false, message: `License Key expired on ${expDate.toISOString().split('T')[0]}.` };
+    return { valid: false, message: `Is key ki muddat ${expDate.toISOString().split('T')[0]} ko khatam ho chuki hai — renewal ke liye MBA SoftHub se rabta karein.` };
   }
   return {
     valid: true,
     expiresAt: expDate.toISOString().split('T')[0],
     daysRemaining,
-    message: `Cloud Portal "${domain}" activated until ${expDate.toISOString().split('T')[0]}!`,
+    message: `Cloud Portal "${domain}" ${expDate.toISOString().split('T')[0]} tak activate ho gaya hai!`,
   };
 }
 
@@ -214,108 +253,163 @@ class ShopigoSaasService {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        return { success: false, message: data.message || 'Trial cannot be started.' };
+        return { success: false, message: data.message || 'Trial shuru nahi ho saka — dobara koshish karein.' };
       }
       // Recovery-key gate: with a one-time key in the response, defer
       // sync/unlock until the gated key screen is confirmed, else this
       // screen unmounts before the key can be read.
       if (data.recoveryKey) this.recoveryGatePending = true;
       else await this.syncSaasDomainStatus();
-      return { success: true, message: data.message || '1-Month (30-Day) Free Trial activated!', recoveryKey: data.recoveryKey || undefined };
+      return { success: true, message: data.message || '1 Mahina (30 Din) ka Free Trial activate ho gaya hai!', recoveryKey: data.recoveryKey || undefined };
     } catch {
-      return { success: false, message: 'Server unreachable. Please try again.' };
+      return { success: false, message: 'Server se rabta nahi ho saka — internet check karke dobara koshish karein.' };
     }
   }
 
-  async activateKey(keyInput, clientName) {
-    const domain = getShopigoTenantDomain();
+  // Which shop was this license key issued to? Only answers for keys the
+  // server really issued; anything else is a generic Roman Urdu refusal
+  // (no info leak). Lets the UI confirm "Shop mil gayi: X" before
+  // activating, instead of blaming the key for a wrong domain.
+  async resolveKey(keyInput) {
     const cleanKey = String(keyInput || '').trim().toUpperCase();
+    try {
+      const res = await fetch(`${CLOUD_BACKEND_URL}/api/saas/resolve-key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: cleanKey, productCode: 'SHP' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.found && data?.domain) {
+        return {
+          found: true,
+          domain: normalizeTenantDomainInput(data.domain),
+          shopName: data.shopName || '',
+          status: data.status || '',
+          expiresAt: data.expiresAt || '',
+          message: data.message || '',
+        };
+      }
+      return { found: false, message: data?.message || 'Ye key kisi shop par nahi mili — key dobara check karke dalen.' };
+    } catch {
+      return { found: false, offline: true, message: 'Server se rabta nahi ho saka — internet check karke dobara koshish karein.' };
+    }
+  }
+
+  // Domain is optional for MBA-SAAS- keys: pass the resolve-key domain
+  // when the user confirmed it; even a wrong/absent domain is corrected
+  // server-side (autoDetected) and this portal switches to that shop.
+  async activateKey(keyInput, clientName, opts = {}) {
+    const cleanKey = String(keyInput || '').trim().toUpperCase();
+    const domain = normalizeTenantDomainInput(opts.domain) || getShopigoTenantDomain();
     const resolvedName = clientName || `${domain.split('.')[0].toUpperCase()} Store`;
+    const saveLocal = (local) => {
+      setShopigoTenantDomain(domain);
+      this.saveSaasCache({
+        domain,
+        clientName: resolvedName,
+        productCode: 'SHP',
+        status: 'active',
+        effectiveStatus: 'active',
+        isLocked: false,
+        isRevoked: false,
+        isTrial: false,
+        expiresAt: local.expiresAt || 'Active',
+        daysRemaining: local.daysRemaining ?? 365,
+        licenseKey: cleanKey,
+        lastSyncedAt: Date.now(),
+      });
+      this.notify();
+      return { success: true, message: local.message, domain };
+    };
     try {
       const res = await fetch(`${CLOUD_BACKEND_URL}/api/saas/activate-key`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ domain, key: cleanKey, productCode: 'SHP', clientName: resolvedName }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
+        const activatedDomain = normalizeTenantDomainInput(data.domain) || domain;
+        // Key belonged to another shop: follow it, so status/login/data
+        // all land on the shop the client actually paid for.
+        if (activatedDomain !== getShopigoTenantDomain()) setShopigoTenantDomain(activatedDomain);
         await this.syncSaasDomainStatus();
-        return { success: true, message: data.message || `Activated ${domain}!` };
+        return {
+          success: true,
+          domain: activatedDomain,
+          shopName: data.shopName || '',
+          autoDetected: Boolean(data.autoDetected),
+          message: data.message || `${activatedDomain} activate ho gaya hai!`,
+        };
       }
       if (res.status === 403 || /revoked/i.test(data?.message || '')) {
-        return { success: false, message: data?.message || 'Domain is revoked.' };
+        return { success: false, message: data?.message || 'Ye portal band (revoked) hai — MBA SoftHub se rabta karein.' };
       }
       const local = verifySaasKeyLocally(cleanKey, domain);
-      if (local.valid) {
-        this.saveSaasCache({
-          domain,
-          clientName: resolvedName,
-          productCode: 'SHP',
-          status: 'active',
-          effectiveStatus: 'active',
-          isLocked: false,
-          isRevoked: false,
-          isTrial: false,
-          expiresAt: local.expiresAt || 'Active',
-          daysRemaining: local.daysRemaining ?? 365,
-          licenseKey: cleanKey,
-          lastSyncedAt: Date.now(),
-        });
-        this.notify();
-        return { success: true, message: local.message };
-      }
+      if (local.valid) return saveLocal(local);
+      // Server's Roman Urdu reason first — never blame the key generically.
       return { success: false, message: data?.message || local.message };
     } catch {
       const local = verifySaasKeyLocally(cleanKey, domain);
-      if (local.valid) {
-        this.saveSaasCache({
-          domain,
-          clientName: resolvedName,
-          productCode: 'SHP',
-          status: 'active',
-          effectiveStatus: 'active',
-          isLocked: false,
-          isRevoked: false,
-          isTrial: false,
-          expiresAt: local.expiresAt || 'Active',
-          daysRemaining: local.daysRemaining ?? 365,
-          licenseKey: cleanKey,
-          lastSyncedAt: Date.now(),
-        });
-        this.notify();
-        return { success: true, message: local.message };
-      }
+      if (local.valid) return saveLocal(local);
       return { success: false, message: local.message };
     }
   }
 
-  async verifyRecoveryKey(keyInput) {
-    const domain = getShopigoTenantDomain();
+  // License key (MBA-SAAS-): domain optional — omitted domain is
+  // auto-detected server-side; pass opts.domain after a resolve-key
+  // confirmation. Recovery key (MBA-REC-): domain mandatory (hash-only,
+  // cannot be looked up) — needsDomain tells the UI to ask for it.
+  async verifyRecoveryKey(keyInput, opts = {}) {
     const cleanKey = String(keyInput || '').trim().toUpperCase();
-    if (!cleanKey) return { verified: false, message: 'Please enter your Portal Recovery Key (MBA-REC-...) or Cloud SaaS Key.' };
-
+    if (!cleanKey) return { verified: false, message: 'Apni Recovery Key (MBA-REC-...) ya License Key (MBA-SAAS-...) dalen.' };
+    const kind = classifySaasKey(cleanKey);
+    const current = getShopigoTenantDomain();
+    let domain = normalizeTenantDomainInput(opts.domain);
+    if (!domain && kind !== 'license' && current !== SHOPIGO_GENERIC_DOMAIN) domain = current;
+    if (kind !== 'license' && !domain) {
+      return {
+        verified: false,
+        needsDomain: true,
+        message: 'Recovery Key ke liye apni shop ka domain lazmi likhein — maslan merishop.mbasofthub.com. (License Key MBA-SAAS- par domain ki zaroorat nahi hoti.)',
+      };
+    }
     try {
       const res = await fetch(`${CLOUD_BACKEND_URL}/api/saas/verify-recovery`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ domain, recoveryKey: cleanKey, licenseKey: cleanKey, productCode: 'SHP' }),
+        body: JSON.stringify({
+          ...(domain ? { domain } : {}),
+          recoveryKey: cleanKey,
+          licenseKey: cleanKey,
+          productCode: 'SHP',
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.verified) {
+        const verifiedDomain = normalizeTenantDomainInput(data.domain) || domain || current;
+        if (verifiedDomain && verifiedDomain !== current) setShopigoTenantDomain(verifiedDomain);
         return {
           verified: true,
           recoveryToken: data.recoveryToken || '',
-          message: data.message || 'Portal ownership verified! Set your new Admin password below.',
+          domain: verifiedDomain,
+          shopName: data.shopName || '',
+          autoDetected: Boolean(data.autoDetected),
+          message: data.message || 'Shop ki pehchan ho gayi hai! Ab neeche naya Admin password set karein.',
         };
       }
-      return { verified: false, message: data?.message || 'Invalid Recovery Key or Cloud License Key.' };
+      return {
+        verified: false,
+        needsDomain: Boolean(data?.needsDomain),
+        message: data?.message || 'Key sahi nahi lagi — key aur domain dobara check karke dalen.',
+      };
     } catch {
-      return { verified: false, message: 'Unable to reach MBA SoftHub verification server. Check your internet connection.' };
+      return { verified: false, message: 'Server se rabta nahi ho saka — internet check karke dobara koshish karein.' };
     }
   }
 
-  async updatePasswordWithRecovery({ username = 'admin', newPassword, recoveryToken }) {
-    const domain = getShopigoTenantDomain();
+  async updatePasswordWithRecovery({ username = 'admin', newPassword, recoveryToken, domain: domainOverride }) {
+    const domain = normalizeTenantDomainInput(domainOverride) || getShopigoTenantDomain();
     try {
       const res = await fetch(`${CLOUD_BACKEND_URL}/api/saas/update-tenant-password`, {
         method: 'POST',
@@ -326,11 +420,11 @@ class ShopigoSaasService {
       if (res.ok && data?.ok) {
         // Backend rotates the recovery key here, returned once — the
         // caller MUST show it on the gated screen before login.
-        return { ok: true, message: data.message || 'Password updated successfully!', recoveryKey: data.recoveryKey || undefined };
+        return { ok: true, message: data.message || 'Password tabdeel ho gaya hai!', recoveryKey: data.recoveryKey || undefined };
       }
-      return { ok: false, message: data?.message || 'Could not update password. Please verify recovery key again.' };
+      return { ok: false, message: data?.message || 'Password tabdeel nahi ho saka — key dobara verify karke koshish karein.' };
     } catch {
-      return { ok: false, message: 'Server unreachable while saving new password.' };
+      return { ok: false, message: 'Server se rabta nahi ho saka — internet check karke dobara koshish karein.' };
     }
   }
 

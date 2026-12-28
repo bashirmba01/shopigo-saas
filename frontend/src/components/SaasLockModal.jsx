@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getShopigoTenantDomain, shopigoSaasService } from '../services/saasSubscriptionService';
+import { classifySaasKey, getShopigoTenantDomain, shopigoSaasService } from '../services/saasSubscriptionService';
 import { useLang } from '../lang';
 import { RecoveryKeyGateOverlay } from './RecoveryKeyGate';
 
@@ -13,6 +13,7 @@ export default function SaasLockModal({ cache, onUnlocked }) {
   const [msg, setMsg] = useState(null);
   const [copied, setCopied] = useState(false);
   const [pendingRecoveryKey, setPendingRecoveryKey] = useState('');
+  const [resolvedShop, setResolvedShop] = useState(null);
 
   const isRevoked = Boolean(cache?.isRevoked || cache?.status === 'revoked');
   const canStartTrial = !isRevoked && (!cache || cache.status === 'unactivated');
@@ -51,17 +52,39 @@ export default function SaasLockModal({ cache, onUnlocked }) {
     }
   };
 
-  const handleActivate = async (e) => {
-    e.preventDefault();
-    if (!keyInput.trim()) return;
+  const doActivate = async (resolvedDomain) => {
     setLoading(true);
     setMsg(null);
-    const res = await shopigoSaasService.activateKey(keyInput.trim(), cache?.clientName);
+    const res = await shopigoSaasService.activateKey(keyInput.trim(), cache?.clientName, { domain: resolvedDomain });
     setLoading(false);
     if (res.success) {
+      setResolvedShop(null);
       onUnlocked();
     } else {
       setMsg({ ok: false, text: res.message });
+    }
+  };
+
+  // License key first identifies its shop (resolve-key): a correct key on
+  // the wrong domain must read "Shop mil gayi", never "key ghalat hai".
+  const handleActivate = async (e) => {
+    e.preventDefault();
+    if (!keyInput.trim()) return;
+    if (classifySaasKey(keyInput) !== 'license') {
+      await doActivate(undefined);
+      return;
+    }
+    setLoading(true);
+    setMsg(null);
+    const found = await shopigoSaasService.resolveKey(keyInput.trim());
+    setLoading(false);
+    if (found.found) {
+      setResolvedShop(found);
+    } else if (found.offline) {
+      // No server: keep the offline local-key path working.
+      await doActivate(undefined);
+    } else {
+      setMsg({ ok: false, text: found.message });
     }
   };
 
@@ -140,8 +163,8 @@ export default function SaasLockModal({ cache, onUnlocked }) {
             <input
               type="text"
               value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
               placeholder="MBA-SAAS-SHP-..."
+              onChange={(e) => { setKeyInput(e.target.value); setResolvedShop(null); }}
               className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none focus:border-emerald-500"
             />
             <button
@@ -152,7 +175,44 @@ export default function SaasLockModal({ cache, onUnlocked }) {
               {tr('Activate', 'فعال کریں')}
             </button>
           </div>
+          <p className="text-[11px] text-slate-400">License Key par domain likhne ki zaroorat nahi — shop key se khud pehchan li jayegi.</p>
         </form>
+
+        {resolvedShop && (
+          <div className="p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-500/40 space-y-2.5" data-testid="resolved-shop-confirm">
+            <p className="text-sm font-black text-emerald-200">
+              Shop mil gayi: {resolvedShop.shopName || resolvedShop.domain}
+            </p>
+            <p className="text-[11px] text-slate-300">
+              Domain: <span className="font-mono font-bold text-emerald-300">{resolvedShop.domain}</span>
+              {resolvedShop.expiresAt ? ` • Muddat: ${resolvedShop.expiresAt}` : ''}
+            </p>
+            {resolvedShop.domain !== domain && (
+              <p className="text-[11px] text-amber-300">
+                Aap is waqt {domain} par hain, ye key {resolvedShop.domain} ki hai — activate karne par portal usi shop ka khul jayega.
+              </p>
+            )}
+            <p className="text-xs font-bold text-slate-200">Aage barhein?</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => doActivate(resolvedShop.domain)}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs cursor-pointer"
+              >
+                {loading ? 'Activate ho raha hai…' : 'Han, Activate Karein'}
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setResolvedShop(null)}
+                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 cursor-pointer"
+              >
+                Nahi, Key Badlein
+              </button>
+            </div>
+          </div>
+        )}
 
         {msg && (
           <div className={`p-2.5 rounded-xl border text-xs font-semibold ${msg.ok ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' : 'bg-rose-950/50 border-rose-500/40 text-rose-300'}`}>
